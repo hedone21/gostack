@@ -13,6 +13,7 @@ The goal, the experiment design or the measurement target, and an output directo
 
 ## Work
 
+0. If `.gostack/verify/index.md` exists, read it and the topic you need, and run that topic's doctor first. If a note is wrong, or a check works only after a failed try, fix or add it with the `gostack:verify-notes` skill.
 1. **Script**: put all settings at the top. Fix random seeds. Record the environment: commit, library versions, hardware, and the exact command.
 2. **Smoke test**: run the whole pipeline once on the smallest input. Do this before any full run.
 3. **Parser**: turn the raw output into one table (CSV or Markdown). Check the parser on the smoke output.

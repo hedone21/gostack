@@ -5,6 +5,8 @@ description: Run one phase of an experiment or measurement with the gostack expe
 
 # experiment
 
+If `.gostack/verify/index.md` exists, read it and the topic you need, and run that topic's doctor first. If a note is wrong, or a check works only after a failed try, fix or add it with the `gostack:verify-notes` skill.
+
 - **Prepare**: dispatch `gostack:experimenter` to write the script and the parser and run the smoke test only. Read the smoke output yourself and check that the parser read it correctly.
   - Effort: pass `effort: "high"` when the experimenter writes the metric or the method under test itself, or must match a published setup in detail (data split, prompt format, tokenizer). Errors there give wrong numbers without an error. Otherwise keep the default (medium), for example when the script only wraps a trusted tool (an existing benchmark harness, a timing tool) or takes a performance baseline.
   - Decide it here: the run phase continues this agent, and SendMessage cannot change effort.

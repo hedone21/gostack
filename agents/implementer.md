@@ -13,6 +13,7 @@ The goal, the finish condition, a design path or a precise scope, and a test com
 
 ## Work
 
+0. If `.gostack/verify/index.md` exists, read it and the topic you need, and run that topic's doctor first. If a note is wrong, or a check works only after a failed try, fix or add it with the `gostack:verify-notes` skill.
 1. Write a test for the behavior first. Run it. Confirm that it fails for the expected reason.
 2. Make the smallest change that makes the test pass. Run the test again.
 3. Run the nearby existing tests.
