@@ -107,6 +107,11 @@ class BasicTests(Base):
         (self.proj / ".git").mkdir()
         r = lint(None, cwd=self.proj / "docs")
         self.assertEqual(r.stdout.splitlines()[0], f"checking: {self.dir.resolve()}")
+        real = Path(self.tmp.name) / "real-gostack"
+        shutil.move(self.proj / ".gostack", real)
+        os.symlink(real, self.proj / ".gostack")  # a symlinked .gostack: the line shows the real folder
+        r = lint(None, cwd=self.proj)
+        self.assertEqual(r.stdout.splitlines()[0], f"checking: {(real / 'verify').resolve()}")
 
     def test_no_argument_with_no_notes_is_pass(self):
         empty = Path(self.tmp.name) / "empty"
