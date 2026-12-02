@@ -67,7 +67,7 @@ PATTERN_RULES = [
     ("token prefix", re.compile(r"\b(?:ghp_|github_pat_|sk-|hf_|AKIA|xox[bp]-)[A-Za-z0-9_-]{10}")),
 ]
 SUDO = re.compile(r"(?<![\w-])sudo(?![\w-])")
-STDIN_FLAG = re.compile(r"(?<![^\s`'\"(])(?:-[A-Za-z]*S[A-Za-z]*|--stdin)(?![^\s`'\");|&])")
+STDIN_FLAG = re.compile(r"(?<![^\s`'\"(])(?:-[A-RT-Za-z]*S[A-Za-z]*|--stdin)(?![^\s`'\");|&])")
 CHPASSWD = re.compile(r"(?<![\w-])chpasswd(?![\w-])")
 SPECIAL = re.compile(r"[\s$<>|&;()`]")
 OPS = ("<<<", "<<", "<(", ">>", ">&", "<&", "&>", "&&", "||", "|&", "|", "&", ";", "(", ")", "`", "<", ">")
@@ -100,7 +100,8 @@ class StdinScan:
 
     The line is split once into shell words and operators. Quotes stay inside words, so a command
     inside quotes (ssh h 'echo x | sudo -S true') is still seen. $( ... ) is one word, and its
-    body is scanned on its own. Every character is visited a fixed number of times."""
+    body is scanned on its own; a ( ) or { } group piped on counts for every command in it.
+    Each character is tokenized once."""
 
     def __init__(self, line):
         self.line = line
@@ -134,8 +135,8 @@ class StdinScan:
                 break
             c = line[i]
             if c == "$":
-                if line.startswith("$(", i):
-                    end = min(self.match.get(i + 1, hi), hi)
+                if line.startswith("$(", i) and i + 1 in self.match:  # an open $( with no ) is $ and (
+                    end = min(self.match[i + 1], hi)
                     subs.append((i + 2, end))
                     i = end + 1
                 else:
@@ -172,6 +173,19 @@ class StdinScan:
         into_sudo, into_chp = self.sudo_s_after(-1), self.last_chpasswd >= 0
         return (into_sudo or into_chp) and self.literal([toks[k + 1][1]], into_chp)
 
+    def group_hit(self, nxt, pending):
+        """A group closed just before token nxt: True if a literal from inside it is piped into sudo -S."""
+        if not pending or nxt is None or nxt[1] not in ("|", "|&"):
+            return False
+        into_sudo, into_chp = self.sudo_s_after(nxt[2]), self.last_chpasswd > nxt[2]
+        return (into_sudo or into_chp) and any(self.literal(a, into_chp) for a in pending)
+
+    def close_group(self, groups, nxt):
+        pending = groups.pop() if groups else []
+        if groups:
+            groups[-1] += pending
+        return self.group_hit(nxt, pending)
+
     def scan(self):
         work = [(0, len(self.line))]  # spans to scan: the line, then each $( ... ) body (no recursion)
         while work:
@@ -182,12 +196,17 @@ class StdinScan:
         return False
 
     def command_hit(self, toks):
-        k, prev = 0, None
+        k, prev, groups = 0, None, []  # groups: for each open ( or {, the source args inside it
         while k < len(toks):
             if toks[k][0] == "op":
-                if toks[k][1] == "<<<" and self.here_string(toks, k):
+                op = toks[k][1]
+                if op == "<<<" and self.here_string(toks, k):
                     return True
-                prev = toks[k][1]
+                if op in ("(", "<("):
+                    groups.append([])
+                elif op == ")" and self.close_group(groups, toks[k + 1] if k + 1 < len(toks) else None):
+                    return True
+                prev = op
                 k += 1
                 continue
             words, before, out_at = [], prev, None
@@ -207,6 +226,13 @@ class StdinScan:
                     words.pop()  # the 2 of 2>/dev/null
                 k += 2 if k + 1 < len(toks) and toks[k + 1][0] == "w" else 1
             end = toks[k] if k < len(toks) else None
+            if "{" in words:  # a { } group; words before it are a list marker or text
+                groups.append([])
+                words = words[words.index("{") + 1:]
+            if words == ["}"]:
+                if self.close_group(groups, end):
+                    return True
+                continue
             src = next((n for n, w in enumerate(words) if w.strip("'\"").rsplit("/", 1)[-1] in SOURCES), None)
             if src is None:
                 continue
@@ -216,6 +242,8 @@ class StdinScan:
             into_chp = piped and self.last_chpasswd > end[2]
             if (into_sudo or into_chp) and self.literal(words[src + 1:], into_chp):
                 return True
+            if groups:
+                groups[-1].append(words[src + 1:])
         return False
 
 
@@ -446,7 +474,7 @@ def find_notes(start):
     root = next((c for c in chain if (c / ".git").exists()), d)
     for cand in chain[:chain.index(root) + 1]:
         if (cand / ".gostack" / "verify").is_dir():
-            return cand / ".gostack" / "verify", True
+            return (cand / ".gostack" / "verify").resolve(), True
     return root / ".gostack" / "verify", False
 
 
