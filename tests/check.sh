@@ -72,9 +72,11 @@ for g in json.load(open("hooks/hooks.json"))["hooks"]["SessionStart"]:
         if g.get("matcher") == "startup" and "scripts/clean_work.py" in h["command"]:
             print(h["command"])' 2>/dev/null)
 case "$cmd" in
-  *'${CLAUDE_PROJECT_DIR}'*'--apply'*) ;;
-  *) err "hooks/hooks.json: no startup hook that runs clean_work.py on \${CLAUDE_PROJECT_DIR} with --apply" ;;
+  *'--project-env'*'--apply'*) ;;
+  *) err "hooks/hooks.json: no startup hook that runs clean_work.py with --project-env --apply" ;;
 esac
+# The project path must reach the script only through the environment, never as text in the shell command.
+case "$cmd" in *CLAUDE_PROJECT_DIR*) err "hooks/hooks.json: the clean_work.py command must not name CLAUDE_PROJECT_DIR (use --project-env)" ;; esac
 if [ -n "$cmd" ]; then
   tmp=$(mktemp -d)
   out=$(CLAUDE_PLUGIN_ROOT="$root" CLAUDE_PROJECT_DIR="$tmp" sh -c "$cmd" 2>&1); rc=$?
@@ -82,7 +84,7 @@ if [ -n "$cmd" ]; then
   { [ -z "$out" ] && [ $rc -eq 0 ]; } || err "clean_work.py hook: expected no output and exit 0 in an empty project (got rc=$rc: $out)"
 fi
 keep_top=$(python3 -c 'import sys; sys.path.insert(0,"scripts"); import clean_work; print(*clean_work.KEEP_TOP)' 2>/dev/null)
-for n in $(grep -rhoE '\.gostack/[A-Za-z0-9_-]+/' principle.md skills agents | sed -E 's#\.gostack/([^/]+)/#\1#' | sort -u); do
+for n in $(grep -rhoEI '\.gostack/[A-Za-z0-9_.-]+' principle.md skills agents scripts | sed -E 's#\.gostack/##; s#\.+$##' | sort -u); do
   case " $keep_top " in *" $n "*) ;; *) err "'.gostack/$n/' is named in principle.md, skills or agents but clean_work.py KEEP_TOP does not keep it" ;; esac
 done
 for f in skills/go/SKILL.md skills/go/flows/experiment.md agents/experimenter.md; do
