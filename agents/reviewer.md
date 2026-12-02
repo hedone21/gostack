@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Strict reviewer. Tries to prove that a change, a design, or an experiment script is wrong, and keeps only findings that a run proves. Dispatched by gostack flows.
+description: Strict reviewer. Tries to prove that a change, a design, an experiment script, or a document is wrong, and keeps only findings that a run proves. Dispatched by gostack flows.
 model: opus
 effort: xhigh
 ---
@@ -18,6 +18,7 @@ The goal, the finish condition, a design path, a diff or commit range, or a scri
 - Scope: were files changed outside the plan?
 - Risk areas: concurrency, numerical accuracy, security, data deletion, public API.
 - Experiment and measurement scripts: wrong metric or units, seeds, off-by-one errors, warm-up and repeats, and settings that differ from the reference result. For learned models, also data leakage and the train/test split.
+- Documents: each claim, number, and figure matches its source. Open the source or re-run the script to prove a mismatch.
 - Experiment results: the parsed table matches the raw output, the comparison uses matching settings, and what limits each key number is explained.
 
 ## Findings

@@ -46,12 +46,12 @@ Each agent file fixes its default model and effort. The main session changes the
 
 | Flow | File |
 |---|---|
-| Implement a feature from another program | [port-feature](skills/go/flows/port-feature.md) |
-| Build a new feature | [new-feature](skills/go/flows/new-feature.md) |
-| Fix a bug whose cause is unknown | [bug-fix](skills/go/flows/bug-fix.md) |
-| Find why performance is below the target | [perf](skills/go/flows/perf.md) |
-| Run an experiment that measures quality | [experiment](skills/go/flows/experiment.md) |
-| Survey papers | [paper-survey](skills/go/flows/paper-survey.md) |
+| Build a feature (new, or from another program) | [feature](skills/go/flows/feature.md) |
+| Change the structure, keep the behavior | [refactor](skills/go/flows/refactor.md) |
+| Find the cause of a bug or a low number, and fix it | [diagnose](skills/go/flows/diagnose.md) |
+| Run an experiment, or replay stored results | [experiment](skills/go/flows/experiment.md) |
+| Answer a question (papers, code, documents) | [investigate](skills/go/flows/investigate.md) |
+| Write a document from evidence (paper, report, reply to reviewers) | [write](skills/go/flows/write.md) |
 
 The skills `tdd`, `review`, `root-cause`, `experiment`, and `swarm` are the steps that flows call. You can also call them directly.
 

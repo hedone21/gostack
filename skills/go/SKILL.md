@@ -30,12 +30,12 @@ Read the flow file (an absolute path under this skill folder, not the project). 
 
 | Task | Flow |
 |---|---|
-| Implement a feature that exists in another program | `${CLAUDE_SKILL_DIR}/flows/port-feature.md` |
-| Build a new feature | `${CLAUDE_SKILL_DIR}/flows/new-feature.md` |
-| Fix a bug whose cause is unknown | `${CLAUDE_SKILL_DIR}/flows/bug-fix.md` |
-| Find why performance is below the target | `${CLAUDE_SKILL_DIR}/flows/perf.md` |
-| Run an experiment that measures quality (accuracy, error, or another metric) | `${CLAUDE_SKILL_DIR}/flows/experiment.md` |
-| Survey papers | `${CLAUDE_SKILL_DIR}/flows/paper-survey.md` |
+| Build a feature (new, or one that exists in another program) | `${CLAUDE_SKILL_DIR}/flows/feature.md` |
+| Change the structure and keep the behavior | `${CLAUDE_SKILL_DIR}/flows/refactor.md` |
+| Find the cause of a bug or a number below the target, and fix it | `${CLAUDE_SKILL_DIR}/flows/diagnose.md` |
+| Run an experiment that measures quality, or replay stored results | `${CLAUDE_SKILL_DIR}/flows/experiment.md` |
+| Answer a question: survey papers, code, or documents | `${CLAUDE_SKILL_DIR}/flows/investigate.md` |
+| Write a document from evidence (paper, report, reply to reviewers) | `${CLAUDE_SKILL_DIR}/flows/write.md` |
 
 If no flow fits, build a plan from the same agents and skills. Show the plan in 3 lines and continue.
 

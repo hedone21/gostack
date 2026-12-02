@@ -44,12 +44,12 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 
 | 흐름 | 파일 |
 |---|---|
-| 다른 프로그램의 기능 구현 | [port-feature](skills/go/flows/port-feature.md) |
-| 새로운 기능 구현 | [new-feature](skills/go/flows/new-feature.md) |
-| 버그 수정 (원인 모름) | [bug-fix](skills/go/flows/bug-fix.md) |
-| 성능 원인 분석 | [perf](skills/go/flows/perf.md) |
-| 품질 지표 실험 (정확도, 오차 등) | [experiment](skills/go/flows/experiment.md) |
-| 논문 조사 | [paper-survey](skills/go/flows/paper-survey.md) |
+| 기능 구현 (새 기능, 또는 다른 프로그램의 기능) | [feature](skills/go/flows/feature.md) |
+| 동작은 두고 구조만 변경 | [refactor](skills/go/flows/refactor.md) |
+| 버그나 낮은 수치의 원인 찾기와 수정 | [diagnose](skills/go/flows/diagnose.md) |
+| 실험 (새 run, 또는 저장된 결과의 재생) | [experiment](skills/go/flows/experiment.md) |
+| 질문에 답하기 (논문, 코드, 문서 조사) | [investigate](skills/go/flows/investigate.md) |
+| 증거로 문서 쓰기 (논문, 보고서, 심사 답변) | [write](skills/go/flows/write.md) |
 
 `tdd`, `review`, `root-cause`, `experiment`, `swarm` skill은 흐름이 부르는 단계입니다. 직접 불러도 됩니다.
 

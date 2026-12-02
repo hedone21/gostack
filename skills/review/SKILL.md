@@ -1,6 +1,6 @@
 ---
 name: review
-description: Get a strict review from the gostack reviewer agent, with the model chosen by risk, and handle a FAIL. Use after an implementation, a design, or an experiment script, before you report it as done. Not for trivial work.
+description: Get a strict review from the gostack reviewer agent, with the model chosen by risk, and handle a FAIL. Use after an implementation, a design, an experiment script, or a document, before you report it as done. Not for trivial work.
 ---
 
 # review
