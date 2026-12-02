@@ -18,7 +18,7 @@ Use the agent default (opus, xhigh) if any of these is true:
 3. The diff is large: more than 200 lines, or more than one module.
 4. The review is of a design.
 
-Otherwise pass `model: sonnet, effort: high`.
+Otherwise pass both `model: "sonnet"` and `effort: "high"`. Without `effort`, the agent runs at its default, xhigh.
 
 Decide this before the review. Do not wait for a sonnet reviewer to report low confidence.
 

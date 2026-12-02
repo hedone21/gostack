@@ -21,16 +21,19 @@ The user called the stack, so the work is not trivial. Always follow a flow, how
 
 ## 3. Pick a flow
 
-Read the flow file, then copy its steps into the todo list. A flow lists skills in order. Do not repeat a step that a skill already runs.
+Read the flow file (an absolute path under this skill folder, not the project), then copy its steps into the todo list. A flow lists skills in order.
+
+- For each step that names a `gostack:` skill, invoke that skill with the Skill tool and follow it. Do not do the step's work yourself, even when the answer looks obvious. The agents do the work, and you read their summaries and run the checks.
+- Do not repeat a step that a skill already runs.
 
 | Task | Flow |
 |---|---|
-| Implement a feature that exists in another program | `flows/port-feature.md` |
-| Build a new feature | `flows/new-feature.md` |
-| Fix a bug whose cause is unknown | `flows/bug-fix.md` |
-| Find why performance is below the target | `flows/perf.md` |
-| Run an experiment that measures quality (accuracy, error, or another metric) | `flows/experiment.md` |
-| Survey papers | `flows/paper-survey.md` |
+| Implement a feature that exists in another program | `${CLAUDE_SKILL_DIR}/flows/port-feature.md` |
+| Build a new feature | `${CLAUDE_SKILL_DIR}/flows/new-feature.md` |
+| Fix a bug whose cause is unknown | `${CLAUDE_SKILL_DIR}/flows/bug-fix.md` |
+| Find why performance is below the target | `${CLAUDE_SKILL_DIR}/flows/perf.md` |
+| Run an experiment that measures quality (accuracy, error, or another metric) | `${CLAUDE_SKILL_DIR}/flows/experiment.md` |
+| Survey papers | `${CLAUDE_SKILL_DIR}/flows/paper-survey.md` |
 
 If no flow fits, build a plan from the same agents and skills. Show the plan in 3 lines and continue.
 
