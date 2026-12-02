@@ -1,0 +1,1 @@
+{"agentType": "workflow-subagent", "isBuiltIn": false, "description": "wf step", "toolUseId": "toolu_x", "spawnDepth": 1, "model": "sonnet", "effort": "high", "finished": true}
