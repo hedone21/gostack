@@ -92,31 +92,70 @@ class BasicTests(Base):
         missing = self.proj / "nothing-here"
         r = lint(missing)
         self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertEqual(r.stdout.splitlines()[0], f"FAIL: {missing}: no such folder")
+        self.assertEqual(r.stdout.splitlines()[:2], [f"checking: {missing}", f"FAIL: {missing}: no such folder"])
         self.assertEqual(r.stdout.splitlines()[-1], "FAIL (1)")
         r = lint(self.dir / "index.md")  # a file is not a folder
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("no such folder", r.stdout)
+
+    def test_first_line_names_the_checked_folder(self):
+        r = lint(self.dir)
+        self.assertEqual(r.stdout.splitlines()[0], f"checking: {self.dir.resolve()}")
+        os.symlink(self.dir, self.proj / "notes-link")
+        r = lint(self.proj / "notes-link")
+        self.assertEqual(r.stdout.splitlines()[0], f"checking: {self.dir.resolve()}")
+        (self.proj / ".git").mkdir()
+        r = lint(None, cwd=self.proj / "docs")
+        self.assertEqual(r.stdout.splitlines()[0], f"checking: {self.dir.resolve()}")
 
     def test_no_argument_with_no_notes_is_pass(self):
         empty = Path(self.tmp.name) / "empty"
         empty.mkdir()
         r = lint(None, cwd=empty)
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(r.stdout.strip(), "PASS (no notes)")
+        self.assertEqual(r.stdout.splitlines(), [f"checking: {empty.resolve() / '.gostack' / 'verify'}",
+                                                 "PASS (no notes)"])
 
-    def test_no_argument_searches_upward(self):
+    def test_no_argument_searches_upward_to_the_git_root(self):
+        (self.proj / ".git").mkdir()
         self.assert_pass(lint(None, cwd=self.proj))
         self.add_gotcha("- password: hunter22")
         for sub in (".", "docs", ".gostack/verify"):
             with self.subTest(cwd=sub):
                 self.assert_fail(lint(None, cwd=self.proj / sub), "phone.md", "secret")
 
+    def test_no_git_checks_only_the_current_folder(self):
+        self.add_gotcha("- password: hunter22")
+        self.assert_fail(lint(None, cwd=self.proj), "phone.md", "secret")
+        r = lint(None, cwd=self.proj / "docs")  # no .git: the search does not leave the current folder
+        self.assertEqual(r.stdout.splitlines(), [f"checking: {(self.proj / 'docs').resolve() / '.gostack' / 'verify'}",
+                                                 "PASS (no notes)"])
+
+    def test_nearest_notes_folder_wins(self):
+        (self.proj / ".git").mkdir()
+        self.add_gotcha("- password: hunter22")
+        sub = self.proj / "crates" / "x"
+        shutil.copytree(FIX / "project", sub)
+        shutil.copytree(FIX / "notes", sub / ".gostack" / "verify")
+        r = lint(None, cwd=sub / "docs")
+        self.assert_pass(r)
+        self.assertEqual(r.stdout.splitlines()[0], f"checking: {(sub / '.gostack' / 'verify').resolve()}")
+
     def test_search_stops_at_the_git_root(self):
         (self.proj / "docs" / ".git").mkdir()  # docs is a repository inside the project
         r = lint(None, cwd=self.proj / "docs")
-        self.assertEqual(r.stdout.strip(), "PASS (no notes)")
+        self.assertEqual(r.stdout.splitlines()[-1], "PASS (no notes)")
         self.assertEqual(r.returncode, 0)
+
+    def test_file_name_that_is_not_utf8_fails_cleanly(self):
+        (self.dir / os.fsdecode(b"bad\xff.md")).write_text("x\n")
+        r = subprocess.run([sys.executable, str(SCRIPT), "lint", str(self.dir), "--today", TODAY],
+                           capture_output=True, timeout=60, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        out, err = r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+        self.assertNotIn("Traceback", out + err)
+        self.assertEqual(r.returncode, 1, out + err)
+        self.assertTrue(any(l.startswith("FAIL: bad") for l in out.splitlines()), out)
+        self.assertRegex(out.splitlines()[-1], r"^FAIL \(\d+\)$")
 
 
 class CapTests(Base):
