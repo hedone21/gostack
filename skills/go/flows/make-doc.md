@@ -12,9 +12,9 @@ The style source sets the look. It is a saved or named style. Pick one before st
 - User skill: a skill that the user-level instructions (for example `~/.claude/CLAUDE.md`) name for this format. Do not copy that rule into the project. The reviewer reads that skill's `SKILL.md` for the look.
 - Own style: the plan step (step 1) writes a plain style to the work folder as `style.md`.
 
-Task-only change: if the user says a style is for this task only, do not save it, and it is not a style source. Pick the style source from the list without it. Then apply the user's words on top of that source.
+Task-only change: if the user says a style is for this task only, do not save it. If it names a skill, that skill is the style source for this task. It replaces the project style and the user skill for this task. Do not change the project file. Otherwise, it is not a style source. Pick the style source from the list without it. Then apply the user's words on top of that source.
 
-Put the style source in every brief as a path or a skill name, with "Use no other style skill." If there is a task-only change, also put "Task-only change: <words>" in every brief. Where the two differ, the task-only change wins. The task-only change is not a style skill, so "Use no other style skill" stays true.
+Put the style source in every brief as a path or a skill name, with "Use no other style skill." If the task-only change has words other than a skill name, also put "Task-only change: `<words>`" in every brief. Where the two differ, the task-only change wins. "Use no other style skill" stays true: words name no skill, and a skill named for this task is the style source, so it is the one skill allowed.
 
 1. Plan: a `general-purpose` agent with `model: opus, effort: medium`. Own style: also write `<work folder>/style.md`. The outline: one message per slide or section, and for each number and figure, its source. Do not include a claim that has no source. Ask the user for the source, or leave the claim out.
 2. Build: a `general-purpose` agent with `model: sonnet, effort: medium`. Numbers, tables, and figures come from scripts that read the stored data, not from memory. The file opens with no network.
