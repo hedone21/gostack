@@ -11,6 +11,7 @@ Exit 0 in every case a hook may meet. Exit 2 only for a usage error.
 import argparse
 import os
 import stat
+import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
@@ -80,6 +81,36 @@ def scan(gostack, tracked_files, tracked_dirs):
         except OSError as err:
             warnings.append(f"could not scan {e.name}: {err.strerror or err}")
     return tasks, warnings
+
+
+def tracked(project):
+    """Git-tracked paths under .gostack as (files, dirs): tuples relative to .gostack, dirs are
+    the folders on the way to a file. None when the project is in a git repository and
+    `git ls-files` failed. Then the caller deletes nothing."""
+    p = Path(project)
+    if not any(os.path.lexists(q / ".git") for q in [p, *p.parents]):
+        return set(), set()
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+                        "GIT_NAMESPACE", "GIT_PREFIX")}
+    try:
+        r = subprocess.run(["git", "-C", str(p), "ls-files", "-z", "--", ".gostack"],
+                           capture_output=True, env=env, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    files, dirs = set(), set()
+    for raw in r.stdout.split(b"\0"):
+        if not raw:
+            continue
+        parts = tuple(os.fsdecode(raw).split("/"))
+        if parts[0] != ".gostack" or len(parts) < 2:
+            return None
+        parts = parts[1:]
+        files.add(parts)
+        dirs.update(parts[:i] for i in range(1, len(parts)))
+    return files, dirs
 
 
 def plan(tasks, now, days, cap, min_hours):
@@ -195,7 +226,14 @@ def main(argv=None):
     if not gostack.is_dir():
         return 0
     cap = int(a.max_mb * 1024 * 1024)
-    tasks, warnings = scan(gostack, set(), set())
+    if not any(e.is_dir(follow_symlinks=False) and e.name not in KEEP_TOP for e in os.scandir(gostack)):
+        return 0
+    git = tracked(a.project)
+    if git is None:
+        print("git ls-files failed: nothing deleted")
+        return 0
+    tracked_files, tracked_dirs = git
+    tasks, warnings = scan(gostack, tracked_files, tracked_dirs)
     p = plan(tasks, time.time(), a.days, cap, a.min_hours)
     if not a.apply:
         for t, why in p.delete:
@@ -208,7 +246,7 @@ def main(argv=None):
         return 0
     cleaned, errors = [], []
     for t, _ in p.delete:
-        errs = apply_task(t, set(), set())
+        errs = apply_task(t, tracked_files, tracked_dirs)
         if errs == []:
             cleaned.append(t)
         errors += errs or []

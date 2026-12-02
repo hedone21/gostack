@@ -4,7 +4,9 @@ Every test builds its own project in a temp folder and passes PROJECT explicitly
 Files are a few KB. Large symlink targets are sparse files (no RAM use).
 """
 import os
+import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "clean_work.py"
 DAY = 86400
+GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
 
 
 def env_clean(**extra):
@@ -98,6 +101,17 @@ class Base(unittest.TestCase):
             os.utime(d, (t, t))
             mt[d] = t
 
+    def git(self, *args, cwd=None):
+        return subprocess.run([*GIT, *args], cwd=cwd or self.proj, env=env_clean(), check=True,
+                              capture_output=True, text=True)
+
+    def track(self, *rels, repo=None):
+        repo = repo or self.proj
+        self.git("init", "-q", cwd=repo)
+        for rel in rels:
+            self.git("add", "-f", f".gostack/{rel}", cwd=repo)
+        self.git("commit", "-q", "--allow-empty", "-m", "m", cwd=repo)
+
     def clean(self, *args, apply=False):
         extra = ["--apply"] if apply else []
         return run(self.proj, *extra, *args)
@@ -110,7 +124,6 @@ class Usage(Base):
     def test_no_gostack_is_silent(self):
         (self.root / ".gostack").mkdir()  # parent folder: must not be touched
         self.task("x", {"a": 1}, 100)
-        import shutil
         shutil.rmtree(self.gs)
         r = self.clean()
         self.assertEqual((r.returncode, r.stdout), (0, ""))
@@ -422,6 +435,130 @@ class Apply(Base):
         if os.geteuid() != 0:
             self.assertIn("could not scan t", r.stdout)
             self.assertTrue((t / "sub" / "a.log").exists())
+
+
+class GitTracked(Base):
+    def test_tracked_file_stays_and_git_sees_no_deletion(self):
+        t = self.task("t", {"prereg.md": 1, "run.log": 3, "keep/k": 1}, 40)
+        self.task("u", {"x.log": 1}, 40)
+        self.track("t/prereg.md")
+        r = self.clean(apply=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((t / "prereg.md").exists())
+        self.assertFalse((t / "run.log").exists())
+        self.assertTrue((t / "keep" / "k").exists())
+        self.assertFalse((self.gs / "u").exists())
+        self.assertEqual(self.git("ls-files", "--deleted").stdout, "")
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=no").stdout, "")
+
+    def test_tracked_file_in_subfolder_keeps_only_its_path(self):
+        t = self.task("t", {"d/e/prereg.md": 1, "d/e/other.log": 2, "d/side.log": 2, "z/a.log": 2}, 40)
+        self.track("t/d/e/prereg.md")
+        self.clean(apply=True)
+        self.assertEqual(sorted(snapshot(t)), ["d", "d/e", "d/e/prereg.md"])
+
+    def test_dry_run_in_repo_lists_expired(self):
+        self.task("t", {"prereg.md": 1, "a.log": 1}, 40)
+        self.track("t/prereg.md")
+        self.assertEqual(would(self.clean()), ["t"])
+
+    def test_repo_above_project_is_found(self):
+        repo = self.root / "repo"
+        self.proj = repo / "sub"
+        self.gs = self.proj / ".gostack"
+        self.gs.mkdir(parents=True)
+        t = self.task("t", {"prereg.md": 1, "a.log": 1}, 40)
+        self.git("init", "-q", cwd=repo)
+        self.git("add", "-f", "sub/.gostack/t/prereg.md", cwd=repo)
+        self.git("commit", "-q", "-m", "m", cwd=repo)
+        self.clean(apply=True)
+        self.assertTrue((t / "prereg.md").exists())
+        self.assertFalse((t / "a.log").exists())
+
+    def test_git_env_variables_are_ignored(self):
+        t = self.task("t", {"prereg.md": 1, "a.log": 1}, 40)
+        self.track("t/prereg.md")
+        env = env_clean(GIT_DIR=str(self.root / "nope"), GIT_INDEX_FILE=str(self.root / "nope2"))
+        run(self.proj, "--apply", env=env)
+        self.assertTrue((t / "prereg.md").exists())
+        self.assertFalse((t / "a.log").exists())
+
+    def test_git_missing_deletes_nothing(self):
+        (self.proj / ".git").mkdir()
+        self.task("t", {"a.log": 1}, 40)
+        before = snapshot(self.gs)
+        r = run(self.proj, "--apply", env=env_clean(PATH=str(self.root)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("git ls-files failed", r.stdout)
+        self.assertEqual(snapshot(self.gs), before)
+
+    def test_broken_repo_deletes_nothing(self):
+        (self.proj / ".git").mkdir()  # empty: git is there, the repo is not
+        self.task("t", {"a.log": 1}, 40)
+        before = snapshot(self.gs)
+        r = self.clean(apply=True)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("git ls-files failed", r.stdout)
+        self.assertEqual(snapshot(self.gs), before)
+        self.assertNotIn("would delete", self.clean().stdout)
+
+    def test_not_a_repo_needs_no_git(self):
+        self.task("t", {"a.log": 1}, 40)
+        r = run(self.proj, "--apply", env=env_clean(PATH=str(self.root)))
+        self.assertIn("cleaned 1 work folder", r.stdout)
+
+    def test_no_task_folder_means_no_git_call(self):
+        (self.proj / ".git").mkdir()
+        (self.gs / "verify").mkdir()
+        r = self.clean(apply=True)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+
+class Invariant(Base):
+    """200 seeded random projects: keep items stay, only expired or evicted tasks lose temp, bound holds."""
+
+    def test_random_projects(self):
+        rng = random.Random(20261202)
+        for case in range(200):
+            self.tearDown()
+            self.setUp()
+            use_git = case % 4 == 0
+            tasks = {}
+            for i in range(rng.randint(1, 6)):
+                files = {f"t{j}.log": rng.randint(0, 20) for j in range(rng.randint(0, 4))}
+                if rng.random() < 0.4:
+                    files["keep/k.md"] = rng.randint(0, 20)
+                if use_git and rng.random() < 0.5:
+                    files["sub/pre.md"] = 1
+                    files["sub/other.log"] = rng.randint(1, 10)
+                age = rng.choice([0.01, 0.5, 2, 9, 13.5, 14.5, 20, 30]) * rng.uniform(0.9, 1.1)
+                tasks[f"s{i}"] = (self.task(f"s{i}", files, age), files, age)
+            if use_git:
+                self.track(*[f"{s}/sub/pre.md" for s, (_, f, _) in tasks.items() if "sub/pre.md" in f])
+            cap_kb = rng.choice([0, 5, 20, 60, 10000])
+            args = ["--max-mb", str(cap_kb / 1024)]
+            names = set(would(self.clean(*args)))
+            r = self.clean(*args, apply=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            recent_kb = 0
+            for slug, (path, files, age) in tasks.items():
+                temp = {k: v for k, v in files.items() if not k.startswith("keep/") and k != "sub/pre.md"}
+                for rel in files:
+                    if rel.startswith("keep/") or rel == "sub/pre.md":
+                        self.assertTrue((path / rel).exists(), f"case {case}: kept {slug}/{rel} was deleted")
+                gone = not any((path / rel).exists() for rel in temp)
+                if temp and sum(temp.values()) > 0 and gone:
+                    self.assertIn(slug, names, f"case {case}: {slug} deleted but not planned")
+                    self.assertGreater(age * DAY, 3600 * 24 * 0.9, f"case {case}: {slug} was recent")
+                if slug in names:
+                    self.assertTrue(gone, f"case {case}: {slug} planned but not deleted")
+                if not gone and age * DAY <= 3600 * 24 * 1.1:
+                    recent_kb += sum(temp.values())
+            left = sum(sum(v for k, v in files.items() if not k.startswith("keep/") and k != "sub/pre.md")
+                       for slug, (path, files, _) in tasks.items()
+                       if any((path / rel).exists() for rel in files
+                              if not rel.startswith("keep/") and rel != "sub/pre.md"))
+            self.assertLessEqual(left, cap_kb + recent_kb, f"case {case}: bound broken")
 
 
 if __name__ == "__main__":
