@@ -64,35 +64,5 @@ else
   err "skills/verify-notes/SKILL.md is missing"
 fi
 
-# 9. Work-folder cleanup: the startup hook runs the script, and the keep rules are wired in.
-cmd=$(python3 -c '
-import json
-for g in json.load(open("hooks/hooks.json"))["hooks"]["SessionStart"]:
-    for h in g["hooks"]:
-        if g.get("matcher") == "startup" and "scripts/clean_work.py" in h["command"]:
-            print(h["command"])' 2>/dev/null)
-case "$cmd" in
-  *'--project-env'*'--apply'*) ;;
-  *) err "hooks/hooks.json: no startup hook that runs clean_work.py with --project-env --apply" ;;
-esac
-# The project path must reach the script only through the environment, never as text in the shell command.
-case "$cmd" in *CLAUDE_PROJECT_DIR*) err "hooks/hooks.json: the clean_work.py command must not name CLAUDE_PROJECT_DIR (use --project-env)" ;; esac
-# --mtime-only is for tests: in the hook it would let a fresh cp -a / mv / tar x copy be deleted at once.
-! grep -qF -- '--mtime-only' hooks/hooks.json || err "hooks/hooks.json: must not pass --mtime-only to clean_work.py"
-if [ -n "$cmd" ]; then
-  tmp=$(mktemp -d)
-  out=$(CLAUDE_PLUGIN_ROOT="$root" CLAUDE_PROJECT_DIR="$tmp" sh -c "$cmd" 2>&1); rc=$?
-  rmdir "$tmp" 2>/dev/null
-  { [ -z "$out" ] && [ $rc -eq 0 ]; } || err "clean_work.py hook: expected no output and exit 0 in an empty project (got rc=$rc: $out)"
-fi
-keep_top=$(python3 -c 'import sys; sys.path.insert(0,"scripts"); import clean_work; print(*clean_work.KEEP_TOP)' 2>/dev/null)
-for n in $(grep -rhoEI '\.gostack/[A-Za-z0-9_.-]+' principle.md skills agents scripts | sed -E 's#\.gostack/##; s#\.+$##' | sort -u); do
-  case " $keep_top " in *" $n "*) ;; *) err "'.gostack/$n/' is named in principle.md, skills or agents but clean_work.py KEEP_TOP does not keep it" ;; esac
-done
-for f in skills/go/SKILL.md skills/go/flows/experiment.md agents/experimenter.md; do
-  grep -qF 'keep/' "$f" || err "$f: no mention of keep/"
-done
-grep -qF 'clean_work.py' principle.md || err "principle.md: no mention of clean_work.py"
-
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail

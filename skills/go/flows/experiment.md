@@ -6,7 +6,7 @@ The goal must cover the data or inputs, the metric, and the published or referen
 
 A replay applies a new rule to results that are already stored. It starts no new run.
 
-1. Design: `gostack:designer`. The protocol, the settings, and how the comparison works. Pre-register: write the candidates, the metric, the pass criteria, and how to choose among candidates to `<work folder>/keep/`. Commit the file with `git add -f`, because `.gostack/` is excluded from git. Commit it before the first result of this experiment is read. For a replay, that means before the first replay result, even though the stored data was seen before.
+1. Design: `gostack:designer`. The protocol, the settings, and how the comparison works. Pre-register: write the candidates, the metric, the pass criteria, and how to choose among candidates to the work folder. Commit the file with `git add -f`, because `.gostack/` is excluded from git. Commit it before the first result of this experiment is read. For a replay, that means before the first replay result, even though the stored data was seen before.
 2. Prepare: the `gostack:experiment` skill, prepare phase (script, parser, smoke test). For a replay, the smoke test is to reproduce the original stored result on the full stored data, or on a sample that you state. If it does not reproduce, stop and report.
 3. Review the script: the `gostack:review` skill.
 4. Run: the `gostack:experiment` skill, run phase. With many settings, use the `gostack:swarm` skill with one `gostack:experimenter` per setting instead. A replay runs on the stored data.
