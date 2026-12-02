@@ -25,16 +25,57 @@ STALE_DAYS = 30
 DOCTOR_LINE = re.compile(r"^`[^`]+` -> expect\s+\S")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
-# A heuristic, not a guarantee. Each pattern is tested on one line.
-SECRETS = [
-    ("password, token or key with a value",
-     re.compile(r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key)\s*[:=]\s*(?![$<])\S+")),
-    ("password piped into sudo -S",
-     re.compile(r"\b(?:echo|printf)\b[^|$]*\|\s*sudo\s+(?:-\S+\s+)*?(?:-[A-Za-z]*S[A-Za-z]*|--stdin)\b")),
-    ("sshpass with a literal password", re.compile(r"\bsshpass\s+-p\s*['\"]?(?![$<'\"])\S")),
+# Secret patterns: a heuristic, not a guarantee. Each pattern is tested on one line, so a secret on
+# the line AFTER its key (`password:` then `  hunter22`) is out of scope.
+# A value is exempt only when it is entirely a clean reference: $NAME, ${NAME}, "$NAME", "${NAME}",
+# or <NAME> with NAME in upper case and underscores. `${PW:-x}`, `$'x'`, and `<x1>` are not references.
+REF = re.compile(r'"?(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|<[A-Z_]+>)"?')
+KEYS = r"password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key"
+SUDO_S = r"\bsudo\b[^|;&]*?\s(?:-[A-Za-z]*S[A-Za-z]*|--stdin)(?=\s|$)"
+ARG = re.compile(r"""(?:"[^"]*"|'[^']*'|\S)+""")
+ECHO_FORMAT = re.compile(r"""(['"])%[sbd]?(?:\\n)?\1""")
+# (name, pattern, what to do with group "v"): None = the value must be a clean reference
+VALUE_RULES = [
+    ("password, token, or key with a value", re.compile(rf"(?i)(?:{KEYS})[A-Za-z0-9_-]*[\"']?\s*[:=]\s*(?P<v>\S+)"), None),
+    ("Authorization header with a literal", re.compile(r"(?i)\bAuthorization:\s*(?:Bearer|Basic)\s+(?P<v>\S+)"), None),
+    ("password in a URL", re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:(?P<v>[^\s/@]+)@"), None),
+    ("curl -u with a literal password",
+     re.compile(r"\bcurl\b[^|;&]*?\s(?:-u|--user)[\s=]+[\"']?(?P<v>[^\s\"']+)"), lambda v: v.partition(":")[2]),
+    ("--password with a literal", re.compile(r"--password\s+(?P<v>\S+)"), lambda v: "" if v.startswith("-") else v),
+    ("sshpass with a literal password", re.compile(r"\bsshpass\s+-p\s*(?P<v>\S+)"), None),
+    ("literal piped into sudo -S", re.compile(SUDO_S + r"[^|;&]*?<<<\s*(?P<v>\S+)"), None),
+]
+PATTERN_RULES = [
     ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("token prefix", re.compile(r"\b(?:ghp_|github_pat_|sk-|hf_|AKIA|xox[bp]-)[A-Za-z0-9_-]{10,}")),
 ]
+ECHO_PIPE = re.compile(r"\b(?:echo|printf)\b(?P<args>[^|;&]*)\|\s*" + SUDO_S)
+
+
+def is_ref(v):
+    prev = None
+    while v != prev:  # drop punctuation that follows a value, and a closing } or quote that is not part of it
+        prev = v
+        v = v.rstrip(",;.)\"'")
+        if v.endswith("}") and v.count("}") > v.count("{"):
+            v = v[:-1]
+    return REF.fullmatch(v) is not None
+
+
+def secret_hit(line):
+    for name, rx, post in VALUE_RULES:
+        for m in rx.finditer(line):
+            v = post(m.group("v")) if post else m.group("v")
+            if v and not is_ref(v):
+                return name
+    for name, rx in PATTERN_RULES:
+        if rx.search(line):
+            return name
+    for m in ECHO_PIPE.finditer(line):
+        for a in ARG.findall(m.group("args")):
+            if not (re.fullmatch(r"-[neE]+", a) or ECHO_FORMAT.fullmatch(a) or is_ref(a)):
+                return "literal piped into sudo -S"
+    return None
 
 
 def real_date(s):
@@ -162,7 +203,7 @@ class Lint:
         for p in sorted(x for x in self.dir.rglob("*") if x.is_file()):
             rel = p.relative_to(self.dir)
             for i, l in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                hit = next((n for n, rx in SECRETS if rx.search(l)), None)
+                hit = secret_hit(l)
                 if hit:
                     self.fail(rel, i, f"possible secret ({hit})")
 
