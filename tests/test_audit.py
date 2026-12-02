@@ -108,10 +108,14 @@ class DataTests(unittest.TestCase):
                  "input": {"todos": [{"content": "n/a: T - done"}]}}]}},
                 {"type": "assistant", "message": {"id": "c", "content": [{"type": "tool_use", "name": "Agent",
                  "input": {"prompt": "n/a: brief - no"}}]}}]
+        recs.append({"type": "assistant", "message": {"id": "d", "content": [{"type": "text", "text":
+                     "`n/a: Tick - quoted`\nN/A: Upper - case\n`n/a: <step> - <reason>`"}]}})
         got = self.a.skipped_steps(recs)
+        self.assertIn("n/a: Tick - quoted", got)
+        self.assertIn("N/A: Upper - case", got)
         self.assertEqual(got[:2], ["n/a: A - b", "n/a: B - c"])
         self.assertIn("n/a: T - done", got)
-        for bad in ("n/a: <step> - <reason>", "see n/a: inline", "n/a: from user - no", "n/a: brief - no"):
+        for bad in ("n/a: <step> - <reason>", "see n/a: inline", "n/a: from user - no", "n/a: brief - no", "n/a: <step> - <reason>"):
             self.assertNotIn(bad, got)
 
     def test_reviews(self):
@@ -141,6 +145,29 @@ class DataTests(unittest.TestCase):
         self.assertIn("/gostack:go fix median", head[1])
         self.assertNotIn("command-message", head[1])
         self.assertTrue(head[0].startswith("gostack audit  11111111  2026-12-02 04:00 UTC"), head[0])
+
+    def test_cache_write_sums_all_iterations(self):
+        # an advisor call in the middle: the top-level dict holds the first iteration only
+        u = {"input_tokens": 1, "output_tokens": 1, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 300,
+             "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 100},
+             "iterations": [{"type": "message", "cache_creation_input_tokens": 100},
+                            {"type": "advisor_message", "model": "claude-fable-5-2", "cache_creation_input_tokens": 0},
+                            {"type": "message", "cache_creation_input_tokens": 200}]}
+        c = self.a.usage_tokens(u)
+        self.assertEqual(c["cache_write_5m"] + c["cache_write_1h"], 300)
+        self.assertEqual(c["cache_write_1h"], 100)
+
+    def test_fork_copies_counted_once(self):
+        with tempfile.TemporaryDirectory() as t:
+            ags = [("f", "fork", "fork", [msg(1, "mA", out=100), msg(2, "mB", out=20), msg(3, "mC", out=3)]),
+                   ("g", "general-purpose", "gp", [msg(4, "mB", out=20)])]
+            p = write_session(t, "s1", [msg(1, "mA", out=100)], ags)
+            a = self.a.collect(p)
+        out = {}
+        for (r, _m), c in a.tokens.items():
+            out[r] = out.get(r, 0) + c["output"]
+        self.assertEqual(out, {"main": 100, "general-purpose": 20, "fork": 3})
+        self.assertEqual(a.agents["fork"], 1)
 
     def test_usage_tokens_nulls(self):
         c = self.a.usage_tokens({"input_tokens": None, "cache_creation": {"ephemeral_5m_input_tokens": None}})
@@ -223,6 +250,30 @@ class FindTests(unittest.TestCase):
     def test_slug(self):
         self.assertEqual(self.a.slug("/tmp/a.b/c"), "-tmp-a-b-c")
 
+    def test_slug_replaces_every_non_alphanumeric(self):
+        self.assertEqual(self.a.slug("/home/go/my_proj dir-x"), "-home-go-my-proj-dir-x")
+
+    def test_default_lookup_with_underscore_in_path(self):
+        cwd = self.root / "my_proj"
+        cwd.mkdir()
+        folder = self.root / "projects" / re.sub(r"[^a-zA-Z0-9]", "-", str(cwd))
+        self.put(folder, "a.jsonl")
+        r = run_cli(cwd=cwd, config=self.root)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_long_path_found_by_cwd_field(self):
+        cwd = str(self.root / ("d" * 120) / ("e" * 120))
+        os.makedirs(cwd)
+        full = self.a.slug(cwd)
+        self.assertGreater(len(full), 200)
+        good = self.root / "projects" / (full[:200] + "-1abc")
+        decoy = self.root / "projects" / (full[:200] + "-9zzz")
+        for folder, c in ((good, cwd), (decoy, cwd + "x")):
+            folder.mkdir(parents=True)
+            (folder / "a.jsonl").write_text(json.dumps({"type": "user", "cwd": c}) + "\n")
+        found = self.a.find_transcript(None, cwd, self.root)
+        self.assertEqual(found, good / "a.jsonl")
+
     def test_find_newest_in_project(self):
         self.put(self.proj, "old.jsonl", 1000)
         new = self.put(self.proj, "new.jsonl", 2000)
@@ -288,13 +339,19 @@ class SkillTests(unittest.TestCase):
     def test_audit_skill_shape(self):
         text = (ROOT / "skills" / "audit" / "SKILL.md").read_text()
         self.assertRegex(text, r"(?m)^disable-model-invocation: true$")
-        cmd = [l for l in text.splitlines() if "audit.py" in l and not l.startswith(("allowed-tools", "Run "))]
-        self.assertTrue(cmd)
-        for l in cmd:
-            # the user argument must not sit on a shell command line
-            self.assertNotIn("$ARGUMENTS", l)
-        self.assertIn("<<'", text)
         self.assertNotRegex(text, r"allowed-tools: Bash\(python3:\*\)")
+        # the user argument must never be spliced into a shell command: no heredoc, and
+        # $ARGUMENTS only in prose outside the `!` block
+        self.assertNotIn("<<", text)
+        blocks = re.findall(r"```!\n(.*?)```", text, re.S) + re.findall(r"!`([^`]*)`", text)
+        self.assertTrue(blocks)
+        for b in blocks:
+            self.assertNotIn("ARGUMENTS", b)
+            self.assertIn('"${CLAUDE_PLUGIN_ROOT}/scripts/audit.py"', b)
+        self.assertIn("[0-9a-f-]{4,36}", text)
+
+    def test_gitignore_has_pycache(self):
+        self.assertIn("__pycache__/", (ROOT / ".gitignore").read_text().split())
 
 
 if __name__ == "__main__":
