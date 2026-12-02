@@ -318,6 +318,7 @@ class Apply(Base):
         (self.gs / "top.txt").write_text("t" * 7000)
         os.utime(self.gs / "top.txt", (1, 1))
         self.task("stale", {"a.log": 8}, 40)
+        (self.gs / ".clean.lock").touch()  # --apply makes this lock file; it is a kept top-level file
         before = snapshot(self.gs)
         for k in [k for k in before if k.startswith("stale")]:
             del before[k]
@@ -610,21 +611,59 @@ class Refusals(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(snapshot(self.gs), before)
 
-    def test_task_with_a_git_folder_at_any_depth_is_skipped_whole(self):
-        t = self.task("exp", {"a/b/c/.git/HEAD": 1, "a/old.log": 2, "top.log": 2}, 40)
+    def test_folder_that_holds_a_git_folder_is_kept_rest_is_cleaned(self):
+        t = self.task("exp", {"a/b/c/.git/HEAD": 1, "a/b/c/src.txt": 1, "a/b/c/d/e.txt": 1,
+                              "a/old.log": 2, "top.log": 2}, 40)
         self.task("other", {"x.log": 1}, 40)
-        before = snapshot(t)
+        before = {k: v for k, v in snapshot(t).items() if k.startswith("a/b/c/")}
         r = self.clean()
-        self.assertEqual(would(r), ["other"])
+        self.assertEqual(would(r), ["exp", "other"])
         self.clean(apply=True)
-        self.assertEqual(snapshot(t), before)
+        self.assertEqual({k: v for k, v in snapshot(t).items() if k.startswith("a/b/c/")}, before)
+        self.assertFalse((t / "a" / "old.log").exists())
+        self.assertFalse((t / "top.log").exists())
         self.assertFalse((self.gs / "other").exists())
 
-    def test_git_file_named_dot_git_also_skips(self):
-        t = self.task("exp", {"wt/.git": 1, "a.log": 2}, 40)  # a worktree has a .git file
-        before = snapshot(t)
+    def test_git_file_named_dot_git_also_keeps_its_folder(self):
+        t = self.task("exp", {"wt/.git": 1, "wt/f.c": 1, "a.log": 2}, 40)  # a worktree has a .git file
+        before = {k: v for k, v in snapshot(t).items() if k.startswith("wt/")}
         self.clean(apply=True)
+        self.assertEqual({k: v for k, v in snapshot(t).items() if k.startswith("wt/")}, before)
+        self.assertFalse((t / "a.log").exists())
+
+    def test_git_at_task_root_keeps_the_whole_task(self):
+        t = self.task("exp", {".git/HEAD": 1, "a.log": 2, "sub/b.log": 2}, 40)
+        before = snapshot(t)
+        r = self.clean(apply=True)
         self.assertEqual(snapshot(t), before)
+        self.assertRegex(r.stdout, r"git repo.*\bexp\b")
+
+    def test_repo_folder_is_not_temp_but_is_named_when_over_cap(self):
+        t = self.task("big", {"r/.git/objects/pack": 30, "r/src.bin": 10}, 3)
+        r = self.clean("--max-mb", "0.01", apply=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((t / "r" / "src.bin").exists())
+        self.assertNotIn("over cap: temp", r.stdout)
+        self.assertRegex(r.stdout, r"git repo.*big/r 40 KB")
+
+    def test_repo_folder_is_named_when_its_task_is_expired(self):
+        self.task("old", {"fx/.git/HEAD": 1, "run.log": 1}, 40)
+        r = self.clean(apply=True)
+        self.assertIn("cleaned 1 work folder", r.stdout)
+        self.assertRegex(r.stdout, r"git repo.*old/fx")
+
+    def test_repo_folder_is_silent_when_young_and_under_cap(self):
+        self.task("young", {"fx/.git/HEAD": 1, "run.log": 1}, 3)
+        r = self.clean(apply=True)
+        self.assertEqual(r.stdout, "")
+
+    def test_mount_skip_is_reported_in_apply(self):
+        t = self.task("exp", {"remote/x": 1, "run.log": 1}, 40)
+        with unittest.mock.patch.object(clean_work, "load_mounts", lambda: [str(t / "remote")]):
+            rc, out = inproc(self.proj, "--apply")
+        self.assertEqual(rc, 0)
+        self.assertTrue((t / "run.log").exists())
+        self.assertRegex(out, r"mount point.*\bexp\b")
 
     @unittest.skipUnless(unshare_works(), "needs unshare -rm")
     def test_mount_point_in_task_is_not_crossed(self):
@@ -820,6 +859,157 @@ class Bounds(Base):
         self.assertNotRegex(r.stdout, r"[\x00-\x09\x0b-\x1f\x7f]")
         d = self.clean("--max-mb", "0")
         self.assertNotRegex(d.stdout, r"[\x00-\x09\x0b-\x1f\x7f]")
+
+
+SHIFT = ("import sys, time, runpy; _r = time.time; _s = float(sys.argv[1]); "
+         "time.time = lambda: _r() + _s; sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name='__main__')")
+
+
+def run_at(shift_days, *args):
+    """Run the script in its default (ctime) mode, the mode the hook uses, with the clock moved
+    shift_days ahead. Files made now then look shift_days old by ctime."""
+    return subprocess.run([sys.executable, "-c", SHIFT, str(shift_days * DAY), str(SCRIPT), *map(str, args)],
+                          capture_output=True, text=True, timeout=60, env=env_clean())
+
+
+class DefaultMode(Base):
+    """ctime only protects the last 24 h; the age rule and the eviction order use mtime."""
+
+    def test_24h_rule_uses_ctime(self):
+        t = self.task("copy", {"a.log": 4}, 40)  # old mtime, fresh ctime: like cp -a
+        r = run_at(0.5, self.proj, "--apply", "--max-mb", "0")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("cleaned", r.stdout)
+        self.assertIn("over cap", r.stdout)
+        self.assertTrue((t / "a.log").exists())
+        r = run_at(1.5, self.proj, "--apply", "--max-mb", "0")
+        self.assertIn("cleaned 1 work folder", r.stdout)
+        self.assertFalse(t.exists())
+
+    def test_age_rule_uses_mtime(self):
+        t = self.task("old", {"a.log": 1, "sub/b.log": 1}, 40)
+        self.task("young", {"a.log": 1}, 3)
+        r = run_at(2, self.proj, "--apply")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("cleaned 1 work folder", r.stdout)
+        self.assertFalse(t.exists())
+        self.assertTrue((self.gs / "young" / "a.log").exists())
+
+    def test_chmod_does_not_reset_the_age(self):
+        t = self.task("old", {"a.log": 1, "sub/b.log": 1}, 40)
+        for p in [t, *t.rglob("*")]:
+            p.chmod(p.stat().st_mode)  # changes ctime only, as chmod -R, setfattr, cp -al do
+        r = run_at(2, self.proj, "--apply")
+        self.assertIn("cleaned 1 work folder", r.stdout)
+        self.assertFalse(t.exists())
+
+    def test_eviction_order_uses_mtime(self):
+        for slug, age in (("d2", 2), ("d3", 3), ("d4", 4), ("d5", 5)):  # made in this order: d2 has the oldest ctime
+            self.task(slug, {"a.log": 4}, age)
+            time.sleep(0.02)
+        run_at(1.5, self.proj, "--apply", "--max-mb", "0.01")
+        self.assertEqual(self.slugs(), ["d2", "d3"])
+
+
+class Concurrency(Base):
+    def lock_path(self):
+        return self.gs / ".clean.lock"
+
+    def test_lock_held_by_another_run_deletes_nothing(self):
+        import fcntl
+        t = self.task("t", {"a.log": 1}, 40)
+        fd = os.open(self.lock_path(), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            r = self.clean(apply=True)
+        finally:
+            os.close(fd)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((t / "a.log").exists())
+        r = self.clean(apply=True)  # the lock is free again
+        self.assertFalse(t.exists())
+
+    def test_lock_file_is_a_kept_top_level_file(self):
+        self.task("t", {"a.log": 1}, 40)
+        self.clean(apply=True)
+        self.clean(apply=True)
+        self.assertTrue(self.lock_path().is_file())
+        self.assertNotIn("would delete", self.clean("--max-mb", "0").stdout)
+
+    def test_dry_run_takes_no_lock(self):
+        self.task("t", {"a.log": 1}, 40)
+        self.clean()
+        self.assertFalse(os.path.lexists(self.lock_path()))
+
+    def test_symlinked_lock_file_deletes_nothing(self):
+        t = self.task("t", {"a.log": 1}, 40)
+        target = self.root / "elsewhere"
+        target.write_text("x")
+        os.symlink(target, self.lock_path())
+        r = self.clean(apply=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((t / "a.log").exists())
+        self.assertEqual(target.read_text(), "x")
+
+    def test_evictions_stop_when_the_real_total_is_under_the_cap(self):
+        """Another session removed a planned folder after this run planned: no extra eviction."""
+        for slug, age in (("a", 5), ("b", 4), ("c", 3)):
+            self.task(slug, {"x.log": 8}, age)
+        real_plan = clean_work.plan
+
+        def plan_then_other_session(*a, **k):
+            p = real_plan(*a, **k)
+            shutil.rmtree(self.gs / "a")
+            return p
+
+        with unittest.mock.patch.object(clean_work, "plan", plan_then_other_session):
+            rc, out = inproc(self.proj, "--apply", "--max-mb", str(10 / 1024), "--days", "1000")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.slugs(), ["c"], out)
+
+    def test_concurrent_runs_delete_what_one_run_deletes(self):
+        def fixture():
+            for i in range(20):
+                self.task(f"t{i:02d}", {f"s{j % 5}/f{j}.log": 1 for j in range(30)}, 2 + i * 0.1)
+
+        def left():
+            return sorted(p.name for p in self.gs.iterdir() if p.is_dir())
+
+        args = [sys.executable, str(SCRIPT), "--mtime-only", str(self.proj), "--apply",
+                "--max-mb", str(40 / 1024)]
+        fixture()
+        subprocess.run(args, capture_output=True, timeout=60, env=env_clean())
+        one = left()
+        self.assertTrue(one)
+        shutil.rmtree(self.gs)
+        self.gs.mkdir()
+        fixture()
+        ps = [subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env_clean())
+              for _ in range(4)]
+        for p in ps:
+            p.communicate(timeout=60)
+            self.assertEqual(p.returncode, 0)
+        self.assertEqual(left(), one)
+
+
+class CheckSh(unittest.TestCase):
+    """tests/check.sh on a copy of the plugin (without the unit tests, so it does not recurse)."""
+
+    def run_check(self, mutate):
+        with tempfile.TemporaryDirectory() as d:
+            copy = Path(d) / "plugin"
+            shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", ".gostack", "test_*.py", "__pycache__"))
+            mutate(copy)
+            return subprocess.run(["bash", str(copy / "tests" / "check.sh")], capture_output=True, text=True,
+                                  timeout=120, env=env_clean())
+
+    def test_hook_with_mtime_only_fails_the_check(self):
+        def add_flag(copy):
+            h = copy / "hooks" / "hooks.json"
+            h.write_text(h.read_text().replace("--project-env --apply", "--project-env --mtime-only --apply"))
+
+        self.assertNotIn("--mtime-only", self.run_check(lambda c: None).stdout)  # control
+        self.assertIn("--mtime-only", self.run_check(add_flag).stdout)
 
 
 class Invariant(Base):
