@@ -136,6 +136,19 @@ class Usage(Base):
         r = run(self.root / "missing")
         self.assertEqual(r.returncode, 2)
 
+    @unittest.skipIf(os.geteuid() == 0, "root ignores folder permissions")
+    def test_unreadable_gostack_exits_zero_with_one_line(self):
+        t = self.task("t", {"a.log": 1}, 40)
+        os.chmod(self.gs, 0)
+        try:
+            r = self.clean(apply=True)
+        finally:
+            os.chmod(self.gs, 0o755)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(r.stdout.splitlines()), 1, r.stdout)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertTrue((t / "a.log").exists())
+
     def test_env_project_dir_is_ignored(self):
         victim = self.task("old", {"a.log": 1}, 100)
         other = self.root / "other"
@@ -475,6 +488,32 @@ class GitTracked(Base):
         self.assertTrue((t / "prereg.md").exists())
         self.assertFalse((t / "a.log").exists())
 
+    def repo_above(self):
+        repo = self.root / "repo"
+        self.proj = repo / "sub"
+        self.gs = self.proj / ".gostack"
+        self.gs.mkdir(parents=True)
+        t = self.task("t", {"prereg.md": 1, "a.log": 1}, 40)
+        self.git("init", "-q", cwd=repo)
+        self.git("add", "-f", "sub/.gostack/t/prereg.md", cwd=repo)
+        self.git("commit", "-q", "-m", "m", cwd=repo)
+        return t
+
+    def test_relative_project_finds_the_repo_above(self):
+        t = self.repo_above()
+        r = run(".", "--apply", cwd=self.proj)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((t / "prereg.md").exists())
+        self.assertFalse((t / "a.log").exists())
+
+    def test_symlinked_project_finds_the_repo_above(self):
+        t = self.repo_above()
+        link = self.root / "link"
+        os.symlink(self.proj, link)
+        run(link, "--apply")
+        self.assertTrue((t / "prereg.md").exists())
+        self.assertFalse((t / "a.log").exists())
+
     def test_git_env_variables_are_ignored(self):
         t = self.task("t", {"prereg.md": 1, "a.log": 1}, 40)
         self.track("t/prereg.md")
@@ -550,6 +589,10 @@ class Invariant(Base):
                 if temp and sum(temp.values()) > 0 and gone:
                     self.assertIn(slug, names, f"case {case}: {slug} deleted but not planned")
                     self.assertGreater(age * DAY, 3600 * 24 * 0.9, f"case {case}: {slug} was recent")
+                if temp and sum(temp.values()) > 0 and gone and age < 14:
+                    total = sum(sum(v for k, v in f.items() if not k.startswith("keep/") and k != "sub/pre.md")
+                                for _, f, _ in tasks.values())
+                    self.assertGreater(total, cap_kb * 0.9, f"case {case}: {slug} (young) deleted under the cap")
                 if slug in names:
                     self.assertTrue(gone, f"case {case}: {slug} planned but not deleted")
                 if not gone and age * DAY <= 3600 * 24 * 1.1:
