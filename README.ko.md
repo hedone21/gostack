@@ -35,7 +35,7 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 |---|---|---|
 | designer (설계자) | opus, high | 데이터 구조, 인터페이스, 테스트 계획. fable은 opus가 두 번 실패하거나 사용자가 요청할 때만. |
 | implementer (구현자) | sonnet, medium | TDD: 실패하는 테스트 먼저, 그다음 최소 변경. |
-| experimenter (실험가) | sonnet, medium | 실험 스크립트, smoke 테스트, 결과 parser, 공개 점수와 비교. |
+| experimenter (실험가) | sonnet, medium | 실험 스크립트, smoke 테스트, 결과 parser, 공개 점수와 비교. 지표나 방법을 직접 구현하거나 공개 설정을 세부까지 맞춰야 하면 high. |
 | analyst (분석가) | sonnet, high | 원인 모르는 문제를 가설과 증거로 추적. opus, fable 순으로 올림. |
 | reviewer (검토자) | opus, xhigh | 엄격한 검토. 실행으로 증명된 문제만 남김. 작은 diff에 강한 오라클이 있고, 위험 영역도 설계도 아니면 sonnet(high). |
 | aggregator (취합가) | sonnet, medium | 병렬 결과를 모아 검증. 코드 통합이나 충돌 판단은 opus(high). |
