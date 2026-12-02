@@ -103,6 +103,67 @@ def plan(tasks, now, days, cap, min_hours):
     return Plan(delete, before, after, over)
 
 
+def remove(path, errors):
+    """Delete a file, a symlink (as a link) or a real folder tree. Never follows a symlink."""
+    try:
+        is_dir = stat.S_ISDIR(os.lstat(path).st_mode)
+    except FileNotFoundError:
+        return
+    except OSError as err:
+        errors.append(f"could not delete {path}: {err.strerror or err}")
+        return
+    try:
+        if not is_dir:
+            os.unlink(path)
+            return
+        with os.scandir(path) as it:
+            names = [e.name for e in it]
+        n = len(errors)
+        for name in names:
+            remove(os.path.join(path, name), errors)
+        if len(errors) == n:
+            os.rmdir(path)
+    except FileNotFoundError:
+        pass
+    except OSError as err:
+        errors.append(f"could not delete {path}: {err.strerror or err}")
+
+
+def restore_mtimes(path, last_change):
+    """Deleting entries sets folder mtimes to now. Put them back, so a half-deleted task keeps its age."""
+    for d, dirs, _ in os.walk(path):
+        for p in [d] + [os.path.join(d, n) for n in dirs]:
+            try:
+                st = os.lstat(p)
+                if stat.S_ISDIR(st.st_mode) and st.st_mtime > last_change:
+                    os.utime(p, (st.st_atime, last_change), follow_symlinks=False)
+            except OSError:
+                pass
+
+
+def apply_task(t, tracked_files, tracked_dirs):
+    """Delete the temp items of one task. Returns the error lines; None when the task was skipped."""
+    try:
+        if not stat.S_ISDIR(os.lstat(t.path).st_mode):
+            return None
+        fresh = scan_task(t.path, tracked_files, tracked_dirs)
+    except OSError:
+        return None
+    if fresh.last_change > t.last_change:  # another session wrote here since the scan
+        return None
+    errors = []
+    for entry in fresh.temp:
+        remove(entry, errors)
+    if not errors:
+        try:
+            os.rmdir(t.path)               # only works when nothing is left in it
+        except OSError:
+            pass
+    if os.path.isdir(t.path) and not os.path.islink(t.path):
+        restore_mtimes(t.path, t.last_change)
+    return errors
+
+
 def kb(n):
     return round(n / 1024)
 
@@ -120,6 +181,7 @@ def over_cap_line(p, cap, min_hours):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("project")
+    ap.add_argument("--apply", action="store_true", help="delete (the default is a dry run)")
     ap.add_argument("--days", type=float, default=14)
     ap.add_argument("--max-mb", type=float, default=1024)
     ap.add_argument("--min-hours", type=float, default=24)
@@ -135,13 +197,30 @@ def main(argv=None):
     cap = int(a.max_mb * 1024 * 1024)
     tasks, warnings = scan(gostack, set(), set())
     p = plan(tasks, time.time(), a.days, cap, a.min_hours)
-    for t, why in p.delete:
-        print(f"would delete: {t.path.name} ({kb(t.temp_bytes)} KB, last change {stamp(t.last_change)}, {why})")
+    if not a.apply:
+        for t, why in p.delete:
+            print(f"would delete: {t.path.name} ({kb(t.temp_bytes)} KB, last change {stamp(t.last_change)}, {why})")
+        if p.over_cap_recent:
+            print(over_cap_line(p, cap, a.min_hours))
+        for w in warnings:
+            print(w)
+        print(f"temp: {kb(p.before)} KB before, {kb(p.after)} KB after, cap {kb(cap)} KB")
+        return 0
+    cleaned, errors = [], []
+    for t, _ in p.delete:
+        errs = apply_task(t, set(), set())
+        if errs == []:
+            cleaned.append(t)
+        errors += errs or []
+    lines = []
+    if cleaned:
+        names = ", ".join(t.path.name for t in cleaned[:5]) + (f", +{len(cleaned) - 5} more" if len(cleaned) > 5 else "")
+        lines.append(f"gostack: cleaned {len(cleaned)} work folder{'s' * (len(cleaned) != 1)} ({kb(sum(t.temp_bytes for t in cleaned))} KB): {names}")
     if p.over_cap_recent:
-        print(over_cap_line(p, cap, a.min_hours))
-    for w in warnings:
-        print(w)
-    print(f"temp: {kb(p.before)} KB before, {kb(p.after)} KB after, cap {kb(cap)} KB")
+        lines.append(over_cap_line(p, cap, a.min_hours))
+    lines += warnings + errors
+    if lines:
+        print("\n".join(lines))
     return 0
 
 

@@ -246,5 +246,183 @@ class DryRun(Base):
         self.assertEqual(would(self.clean()), ["stale"])
 
 
+class Apply(Base):
+    def test_expired_temp_goes_keep_stays(self):
+        t = self.task("t", {"keep/a.md": 2, "big.log": 4, "sub/x.log": 1}, 40)
+        before = snapshot(t / "keep")
+        r = self.clean(apply=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((t / "keep" / "a.md").exists())
+        self.assertFalse((t / "big.log").exists())
+        self.assertFalse((t / "sub").exists())
+        self.assertEqual(snapshot(t / "keep"), before)
+
+    def test_task_without_kept_items_is_removed_whole(self):
+        self.task("t", {"a.log": 1, "sub/b.log": 1}, 40)
+        self.clean(apply=True)
+        self.assertEqual(self.slugs(), [])
+
+    def test_fresh_task_stays(self):
+        t = self.task("t", {"a.log": 1}, 13.9)
+        self.clean(apply=True)
+        self.assertTrue((t / "a.log").exists())
+
+    def test_reserved_and_top_level_files_survive_over_cap(self):
+        for name in ("verify", "style"):
+            self.task(name, {"n.md": 6, "deep/m.md": 6}, 400)
+        (self.gs / "top.txt").write_text("t" * 7000)
+        os.utime(self.gs / "top.txt", (1, 1))
+        self.task("stale", {"a.log": 8}, 40)
+        before = snapshot(self.gs)
+        for k in [k for k in before if k.startswith("stale")]:
+            del before[k]
+        before.pop("stale", None)
+        r = self.clean("--max-mb", "0", apply=True)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(snapshot(self.gs), before)
+
+    def test_kept_items_alone_over_cap_are_not_touched(self):
+        t = self.task("k", {"keep/big.bin": 100, "keep/d/more": 50}, 40)
+        before = snapshot(t)
+        r = self.clean("--max-mb", "0.01", apply=True)
+        self.assertEqual(r.stdout, "")
+        self.assertEqual(snapshot(t), before)
+
+    def test_keep_symlink_is_kept_and_target_untouched(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "f").write_bytes(b"x" * 2048)
+        t = self.task("t", {"a.log": 1}, 40)
+        os.symlink(outside, t / "keep")
+        self.settle(t, 40)
+        self.clean(apply=True)
+        self.assertTrue((t / "keep").is_symlink())
+        self.assertFalse((t / "a.log").exists())
+        self.assertEqual((outside / "f").stat().st_size, 2048)
+
+    def test_keep_file_named_keep_is_kept(self):
+        t = self.task("t", {"keep": 1, "a.log": 1}, 40)
+        self.clean(apply=True)
+        self.assertTrue((t / "keep").exists())
+        self.assertFalse((t / "a.log").exists())
+
+    def test_nested_keep_is_not_special(self):
+        t = self.task("t", {"sub/keep/a": 1}, 40)
+        self.clean(apply=True)
+        self.assertFalse(t.exists())
+
+    def test_symlinks_are_removed_as_links_and_targets_stay(self):
+        big = self.root / "big.bin"
+        with open(big, "wb") as f:
+            os.truncate(f.fileno(), 1 << 30)
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "f").write_bytes(b"x" * 4096)
+        t = self.task("t", {"a.log": 1}, 40)
+        os.symlink(big, t / "big-link")
+        os.symlink(outside, t / "dir-link")
+        os.symlink(t, t / "loop")
+        os.symlink(self.root / "gone", t / "dangling")
+        self.settle(t, 40)
+        r = self.clean(apply=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(t.exists())
+        self.assertEqual(big.stat().st_size, 1 << 30)
+        self.assertEqual((outside / "f").stat().st_size, 4096)
+
+    def test_dry_run_equals_apply(self):
+        for slug, age in (("a", 40), ("b", 20), ("c", 5), ("d", 3), ("e", 1 / 24)):
+            self.task(slug, {"x.log": 4, "keep/k": 1}, age)
+        args = ["--max-mb", "0.01"]
+        names = would(self.clean(*args))
+        self.assertTrue(names)
+        before = set(snapshot(self.gs))
+        self.clean(*args, apply=True)
+        after = set(snapshot(self.gs))
+        gone = {k.split("/")[0] for k in before - after if k.endswith("x.log")}
+        self.assertEqual(gone, set(names))
+
+    def test_apply_prints_one_summary_line(self):
+        self.task("a", {"x.log": 4}, 40)
+        self.task("b", {"x.log": 6}, 30)
+        self.task("c", {"x.log": 1}, 1)
+        r = self.clean(apply=True)
+        lines = r.stdout.splitlines()
+        self.assertEqual(len(lines), 1, r.stdout)
+        self.assertRegex(lines[0], r"^gostack: cleaned 2 work folders \(10 KB\): .*\ba\b.*\bb\b")
+        self.assertNotIn("would", r.stdout)
+
+    def test_apply_prints_nothing_when_nothing_to_do(self):
+        self.task("c", {"x.log": 1}, 1)
+        r = self.clean(apply=True)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_summary_names_few_slugs(self):
+        for i in range(9):
+            self.task(f"s{i}", {"x.log": 1}, 40)
+        lines = self.clean(apply=True).stdout.splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn("cleaned 9 work folders", lines[0])
+        self.assertIn("+4 more", lines[0])
+
+    def test_cap_bounds_total_and_keeps_newest(self):
+        for slug, age in (("d2", 2), ("d3", 3), ("d4", 4), ("d5", 5)):
+            self.task(slug, {"a.log": 4}, age)
+        r = self.clean("--max-mb", "0.01", apply=True)
+        self.assertEqual(self.slugs(), ["d2", "d3"])
+        self.assertNotIn("over cap", r.stdout)
+
+    def test_recent_folders_are_not_evicted(self):
+        for slug in ("a", "b", "c"):
+            self.task(slug, {"a.log": 8}, 1 / 24)
+        r = self.clean("--max-mb", "0.01", apply=True)
+        self.assertEqual(self.slugs(), ["a", "b", "c"])
+        self.assertRegex(r.stdout, r"over cap: temp 24 KB > cap 10 KB;")
+
+    def test_recent_symlink_does_not_trigger_cap(self):
+        big = self.root / "big.bin"
+        with open(big, "wb") as f:
+            os.truncate(f.fileno(), 1 << 30)
+        old = self.task("old", {"a.log": 1}, 5)
+        t = self.task("recent", {}, 1 / 24)
+        os.symlink(big, t / "big-link")
+        self.settle(t, 1 / 24)
+        self.clean("--max-mb", "0.01", apply=True)
+        self.assertEqual(self.slugs(), ["old", "recent"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root ignores folder permissions")
+    def test_read_only_folder_is_reported_and_age_is_kept(self):
+        t = self.task("t", {"ro/inner.log": 1, "sibling.log": 1}, 40)
+        self.task("other", {"a.log": 1}, 40)
+        os.chmod(t / "ro", 0o555)
+        r = self.clean(apply=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r"could not delete .*inner\.log")
+        self.assertFalse((self.gs / "other").exists())
+        self.assertTrue((t / "ro" / "inner.log").exists())
+        self.assertFalse((t / "sibling.log").exists())
+        os.chmod(t / "ro", 0o755)
+        r = self.clean(apply=True)
+        self.assertFalse(t.exists(), "the half-deleted folder must keep its age")
+        self.assertNotIn("could not", r.stdout)
+
+    def test_second_run_finds_nothing(self):
+        self.task("t", {"a.log": 1}, 40)
+        r = self.clean(apply=True)
+        r2 = self.clean(apply=True)  # second run: already gone
+        self.assertEqual((r.returncode, r2.returncode, r2.stdout), (0, 0, ""))
+
+    def test_unreadable_task_is_skipped_with_warning(self):
+        t = self.task("t", {"sub/a.log": 1}, 40)
+        os.chmod(t / "sub", 0)
+        try:
+            r = self.clean(apply=True)
+        finally:
+            os.chmod(t / "sub", 0o755)
+        if os.geteuid() != 0:
+            self.assertIn("could not scan t", r.stdout)
+            self.assertTrue((t / "sub" / "a.log").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
