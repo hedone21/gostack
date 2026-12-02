@@ -41,7 +41,7 @@ RULE = ("rule: notes is in RAM. It is for small files that people and agents rea
 
 class Scan:  # one folder, checked before deletion
     def __init__(self, rel, newest=0.0, problem=None):
-        self.rel, self.newest, self.problem = rel, newest, problem  # newest: max mtime of the tree (lstat)
+        self.rel, self.newest, self.problem = rel, newest, problem  # newest: max mtime and ctime of the tree
         self.size = 0  # apparent bytes of regular files
 
 
@@ -109,7 +109,9 @@ def open_dir(base_fd, parts, through=None):
 
 
 def walk(parent_fd, name, rel, s):
-    """Fill s.size and s.newest without following symlinks. Sets s.problem on a mount or a read error."""
+    """Fill s.size and s.newest without following symlinks. Sets s.problem on a mount or a read error.
+    newest is the newest mtime or ctime of every entry (tar x, rsync -a and cp -a keep old mtimes, but not ctimes)
+    and the mtime of the top folder (its ctime also changes when it is renamed)."""
     errors, dev = [], None
     try:
         for dp, dns, fns, dfd in os.fwalk(name, dir_fd=parent_fd, follow_symlinks=False, onerror=errors.append):
@@ -127,7 +129,7 @@ def walk(parent_fd, name, rel, s):
                 except OSError as e:
                     errors.append(e)
                     continue
-                s.newest = max(s.newest, est.st_mtime)
+                s.newest = max(s.newest, est.st_mtime, est.st_ctime)
                 s.size += est.st_size if stat.S_ISREG(est.st_mode) else 0
             if errors:
                 break
@@ -219,10 +221,42 @@ def make_dir(parent_fd, name, mode=0o777):
     return fd, problem or (None if fd is not None else f"cannot open {name}")
 
 
+def notes_newest(key, slug):
+    """The newest change in the notes folder of the task: a task that writes notes is live."""
+    base_fd, _ = open_base(False)
+    kfd = open_dir(base_fd, (key,))[0] if base_fd is not None else None
+    s = Scan("")
+    if kfd is not None:
+        walk(kfd, slug, "", s)
+    return s.newest
+
+
+def retire(fd, n, rel, idle_before):
+    """Rename the folder to a tombstone in the same parent, look again, then delete it or put it back.
+    Returns "gone", "kept" (it changed meanwhile), or a problem text."""
+    tomb = ".del-" + n
+    try:
+        os.rename(n, tomb, src_dir_fd=fd, dst_dir_fd=fd)
+    except FileNotFoundError:
+        return "gone"  # another run took it
+    except OSError as e:
+        return f"could not rename: {e.strerror}"
+    t = Scan(rel)
+    walk(fd, tomb, rel, t)
+    if t.problem or t.newest >= idle_before:
+        try:
+            os.rename(tomb, n, src_dir_fd=fd, dst_dir_fd=fd)
+        except OSError:
+            return f"changed after the check, but could not put it back from {tomb}"
+        return "kept"
+    return "gone" if remove(fd, tomb) else "could not delete"
+
+
 def sweep(root, root_fd, apply, skip=None):
     """Delete (or list) folders of other tasks with no change for 24 h. Returns the number of failed deletions."""
     idle_before = time.time() - IDLE_SECONDS
     git_root = root if (root / ".git").exists() else None
+    key, live = repo_key(root), {}
     done, failed = [], 0
     for _, parts, prefix in GROUPS:
         fd, _ = open_dir(root_fd, parts)
@@ -233,20 +267,29 @@ def sweep(root, root_fd, apply, skip=None):
         except OSError:
             names = []
         for n in names:
-            slug = n[len(prefix):] if n.startswith(prefix) else ""
+            tomb = n.startswith(".del-")  # left by a run that stopped between rename and delete
+            base = n[5:] if tomb else n
+            slug = base[len(prefix):] if base.startswith(prefix) else ""
             if not SLUG.fullmatch(slug) or slug == skip:
                 continue
+            if slug not in live:
+                live[slug] = notes_newest(key, slug) >= idle_before
+            if live[slug]:
+                continue
             rel = "/".join((*parts, n))
-            s = scan(fd, n, str(root / rel), rel, git_root, idle_before)  # scan right before its own deletion
+            s = scan(fd, n, str(root / rel), rel, None if tomb else git_root, idle_before)
             if s is None or s.newest >= idle_before:
                 continue
             if s.problem:
                 print(f"gostack: not deleted: {rel}: {s.problem}")
-            elif not apply or remove(fd, n):
+                continue
+            result = "gone" if not apply else (("gone" if remove(fd, n) else "could not delete") if tomb
+                                               else retire(fd, n, rel, idle_before))
+            if result == "gone":
                 done.append(f"{rel} ({fmt_size(s.size)})")
-            else:
+            elif result != "kept":
                 failed += 1
-                print(f"gostack: not deleted: {rel}: could not delete")
+                print(f"gostack: not deleted: {rel}: {result}")
         os.close(fd)
     if done:
         print(f"gostack: {'deleted' if apply else 'would delete'} idle folders: {', '.join(done[:5])}"
@@ -294,6 +337,7 @@ def cmd_start(slug):
     if fd is None:
         print(f"gostack: refused: {problem or 'cannot open the notes base'}")
         return 1
+    os.utime(fd)  # a resumed task does not look idle: its notes count as activity
     fd = root_fd
     for part in (".gostack", "big", slug):
         fd, problem = make_dir(fd, part)

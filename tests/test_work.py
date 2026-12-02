@@ -780,9 +780,11 @@ class TestSweep(Base):
             r = self.run_work(["sweep", "--apply"], p, shift=SHIFT)
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
             self.assertIn("could not delete", r.stdout)
-            self.assertTrue((a / "ro" / "f").exists())
+            self.assertTrue((a.parent / ".del-a" / "ro" / "f").exists())  # left as a tombstone; the next sweep retries
         finally:
-            (a / "ro").chmod(0o755)
+            for ro in (a / "ro", a.parent / ".del-a" / "ro"):
+                if ro.exists():
+                    ro.chmod(0o755)
 
     def test_sweep_prints_nothing_when_nothing_is_idle(self):
         p = repo(self.T / "proj")
