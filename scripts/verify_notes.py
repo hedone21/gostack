@@ -8,6 +8,7 @@ Prints `FAIL: <file>:<line>: <reason>` and `HINT: <text>` lines, then `PASS` or 
 Exit 0 when there is no FAIL (hints are allowed), else 1.
 """
 import argparse
+import bisect
 import os
 import re
 import stat
@@ -24,60 +25,221 @@ SECTIONS = ["Preconditions", "Doctor", "Commands", "Gotchas"]
 INDEX_CAP = (30, 1600)
 TOPIC_CAP = (40, 2400)
 LOG_ROW_CAP = 400
+LINE_CAP = 300  # topic and index lines
 STALE_DAYS = 30
 DOCTOR_LINE = re.compile(r"^`[^`]+` -> expect\s+\S")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
-# Secret patterns: a heuristic, not a guarantee. Each pattern is tested on one line, so a secret on
-# the line AFTER its key (`password:` then `  hunter22`) is out of scope.
-# A value is exempt only when it is entirely a clean reference: $NAME, ${NAME}, "$NAME", "${NAME}",
-# or <NAME> with NAME in upper case and underscores. `${PW:-x}`, `$'x'`, and `<x1>` are not references.
-REF = re.compile(r'"?(?:\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|<[A-Z_]+>)"?')
+# Secret patterns: a heuristic, not a guarantee. Every check is linear in the line length
+# (no nested or unbounded backtracking), so a crafted long line cannot stall the lint.
+# Known gaps: a lowercase `$name` counts as a reference (it cannot be told from a variable); a secret
+# on the line after its key; token prefixes not listed below; look-alike Unicode characters.
+# A value is exempt only when it is a clean reference: $NAME, ${NAME}, "$NAME", $(command), <UPPER_NAME>,
+# or a placeholder of two or more words (<ask the user>). `${PW:-x}`, `$'x'`, `<x1>`, `<hunter>` are not.
+REF = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|<[A-Z_]+>")
+WORDS = re.compile(r"[A-Za-z ]+")
+SUBST_LITERAL = re.compile(r"\$\(\s*(?:echo|printf|yes)\b")  # $(echo x) is a literal in disguise
+TRAIL = set("`,;.)\"'")
 KEYS = r"password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key"
-SUDO_S = r"\bsudo\b[^|;&]*?\s(?:-[A-Za-z]*S[A-Za-z]*|--stdin)(?=\s|$)"
-ARG = re.compile(r"""(?:"[^"]*"|'[^']*'|\S)+""")
-ECHO_FORMAT = re.compile(r"""(['"])%[sbd]?(?:\\n)?\1""")
+V = r"(?P<v><[A-Za-z ]{1,80}>|\S+)"  # a value: a word placeholder with spaces, or one word
 # (name, pattern, what to do with group "v"): None = the value must be a clean reference
 VALUE_RULES = [
-    ("password, token, or key with a value", re.compile(rf"(?i)(?:{KEYS})[A-Za-z0-9_-]*[\"']?\s*[:=]\s*(?P<v>\S+)"), None),
-    ("Authorization header with a literal", re.compile(r"(?i)\bAuthorization:\s*(?:Bearer|Basic)\s+(?P<v>\S+)"), None),
-    ("password in a URL", re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:(?P<v>[^\s/@]+)@"), None),
-    ("curl -u with a literal password",
-     re.compile(r"\bcurl\b[^|;&]*?\s(?:-u|--user)[\s=]+[\"']?(?P<v>[^\s\"']+)"), lambda v: v.partition(":")[2]),
-    ("--password with a literal", re.compile(r"--password\s+(?P<v>\S+)"), lambda v: "" if v.startswith("-") else v),
-    ("sshpass with a literal password", re.compile(r"\bsshpass\s+-p\s*(?P<v>\S+)"), None),
-    ("literal piped into sudo -S", re.compile(SUDO_S + r"[^|;&]*?<<<\s*(?P<v>\S+)"), None),
+    # the name must END with a key word: --max_new_tokens=, --tokenizer=, key_path= are not keys
+    ("password, token, or key with a value",
+     re.compile(rf"(?i)(?<![A-Za-z0-9_-])(?P<k>[A-Za-z0-9_-]*(?:{KEYS}))[\"']?\s*[:=]\s*{V}"), None),
+    ("Authorization header with a literal", re.compile(rf"(?i)\bAuthorization:\s*(?:Bearer|Basic|token)\s+{V}"), None),
+    ("password in a URL", re.compile(r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:(?P<v>[^\s/@]+)@"), None),
+    ("--password with a literal", re.compile(rf"--password\s+{V}"), lambda v: "" if v.startswith("-") else v),
+    ("sshpass with a literal password", re.compile(rf"\bsshpass\s+-p\s*{V}"), None),
+    ("SSHPASS with a literal", re.compile(rf"(?i)(?<![A-Za-z0-9_])SSHPASS\s*=\s*{V}"), None),
+    ("netrc password with a literal", re.compile(rf"(?i)(?:^|\t)[ ]*(?:[-*][ ]+)?`?password[ \t]+{V}"), None),
+    ("netrc password with a literal", re.compile(rf"(?i)(?<!\S)login\s+\S+\s+password\s+{V}"), None),
+]
+# (name, command word, option pattern, post): checked only in the part of the line between | ; &
+SEGMENT_RULES = [
+    ("curl -u with a literal password", re.compile(r"\bcurl\b"),
+     re.compile(r"(?<!\S)(?:-u|--user)(?:\s+|=)[\"']?(?P<v>[^\s\"']+)"), lambda v: v.partition(":")[2]),
+    ("docker login with a literal password", re.compile(r"\bdocker\s+login\b"),
+     re.compile(rf"(?<!\S)-p(?:\s+|=){V}"), None),
 ]
 PATTERN_RULES = [
     ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
-    ("token prefix", re.compile(r"\b(?:ghp_|github_pat_|sk-|hf_|AKIA|xox[bp]-)[A-Za-z0-9_-]{10,}")),
+    ("token prefix", re.compile(r"\b(?:ghp_|github_pat_|sk-|hf_|AKIA|xox[bp]-)[A-Za-z0-9_-]{10}")),
 ]
-ECHO_PIPE = re.compile(r"\b(?:echo|printf)\b(?P<args>[^|;&]*)\|\s*" + SUDO_S)
+SUDO = re.compile(r"(?<![\w-])sudo(?![\w-])")
+STDIN_FLAG = re.compile(r"(?<![^\s`'\"(])(?:-[A-Za-z]*S[A-Za-z]*|--stdin)(?![^\s`'\");|&])")
+CHPASSWD = re.compile(r"(?<![\w-])chpasswd(?![\w-])")
+SPECIAL = re.compile(r"[\s$<>|&;()`]")
+OPS = ("<<<", "<<", "<(", ">>", ">&", "<&", "&>", "&&", "||", "|&", "|", "&", ";", "(", ")", "`", "<", ">")
+REDIRECTS = {"<<<", "<<", ">>", ">&", "<&", "&>", "<", ">"}
+SOURCES = {"echo", "printf", "yes"}
+ECHO_FLAG = re.compile(r"-[neE]+")
+ECHO_FORMAT = re.compile(r"""(['"])%[sbd]?(?:\\n)?\1""")
 
 
 def is_ref(v):
-    prev = None
-    while v != prev:  # drop punctuation that follows a value, and a closing } or quote that is not part of it
-        prev = v
-        v = v.rstrip(",;.)\"'")
-        if v.endswith("}") and v.count("}") > v.count("{"):
-            v = v[:-1]
+    opens, closes, i = v.count("{"), v.count("}"), len(v)
+    while i > 0:  # drop punctuation after a value, and a closing } that is not part of it
+        if v[i - 1] in TRAIL:
+            i -= 1
+        elif v[i - 1] == "}" and closes > opens:
+            closes -= 1
+            i -= 1
+        else:
+            break
+    v = v[:i].lstrip('`"')
+    if v.startswith("$("):
+        return not SUBST_LITERAL.match(v)
+    if len(v) > 2 and v[0] == "<" and v[-1] == ">" and WORDS.fullmatch(v[1:-1]) and len(v[1:-1].split()) >= 2:
+        return True
     return REF.fullmatch(v) is not None
+
+
+class StdinScan:
+    """Finds a literal that echo, printf, yes, or <<< sends into sudo -S / --stdin or chpasswd.
+
+    The line is split once into shell words and operators. Quotes stay inside words, so a command
+    inside quotes (ssh h 'echo x | sudo -S true') is still seen. $( ... ) is one word, and its
+    body is scanned on its own. Every character is visited a fixed number of times."""
+
+    def __init__(self, line):
+        self.line = line
+        self.sudo = [m.start() for m in SUDO.finditer(line)]
+        flags = [m.start() for m in STDIN_FLAG.finditer(line)]
+        self.last_flag = flags[-1] if flags else -1
+        chp = [m.start() for m in CHPASSWD.finditer(line)]
+        self.last_chpasswd = chp[-1] if chp else -1
+        self.match, stack = {}, []
+        for i, c in enumerate(line):
+            if c == "(":
+                stack.append(i)
+            elif c == ")" and stack:
+                self.match[stack.pop()] = i
+
+    def sudo_s_after(self, pos):
+        """A sudo after pos, with -S or --stdin later on the line."""
+        k = bisect.bisect_right(self.sudo, pos)
+        return k < len(self.sudo) and self.sudo[k] < self.last_flag
+
+    def tokens(self, lo, hi):
+        toks, subs, i, start = [], [], lo, None
+        line = self.line
+        while i < hi:
+            m = SPECIAL.search(line, i, hi)
+            j = m.start() if m else hi
+            if j > i and start is None:
+                start = i
+            i = j
+            if i >= hi:
+                break
+            c = line[i]
+            if c == "$":
+                if line.startswith("$(", i):
+                    end = min(self.match.get(i + 1, hi), hi)
+                    subs.append((i + 2, end))
+                    i = end + 1
+                else:
+                    i += 1
+                if start is None:
+                    start = j
+                continue
+            if start is not None:
+                toks.append(("w", line[start:i], start, i))
+                start = None
+            if c.isspace():
+                i += 1
+                continue
+            op = next(o for o in OPS if line.startswith(o, i))
+            toks.append(("op", op, i, i + len(op)))
+            i += len(op)
+        if start is not None:
+            toks.append(("w", line[start:hi], start, hi))
+        return toks, subs
+
+    def literal(self, args, colon):
+        for a in args:
+            if ECHO_FLAG.fullmatch(a) or ECHO_FORMAT.fullmatch(a) or is_ref(a):
+                continue
+            if colon and is_ref(a.strip("`'\"").partition(":")[2]):
+                continue
+            return True
+        return False
+
+    def here_string(self, toks, k):
+        """toks[k] is <<<: True if its value is a literal sent into sudo -S or chpasswd."""
+        if k + 1 >= len(toks) or toks[k + 1][0] != "w":
+            return False
+        into_sudo, into_chp = self.sudo_s_after(-1), self.last_chpasswd >= 0
+        return (into_sudo or into_chp) and self.literal([toks[k + 1][1]], into_chp)
+
+    def scan(self):
+        work = [(0, len(self.line))]  # spans to scan: the line, then each $( ... ) body (no recursion)
+        while work:
+            toks, subs = self.tokens(*work.pop())
+            work += subs
+            if self.command_hit(toks):
+                return True
+        return False
+
+    def command_hit(self, toks):
+        k, prev = 0, None
+        while k < len(toks):
+            if toks[k][0] == "op":
+                if toks[k][1] == "<<<" and self.here_string(toks, k):
+                    return True
+                prev = toks[k][1]
+                k += 1
+                continue
+            words, before, out_at = [], prev, None
+            while k < len(toks):  # one simple command: words up to an operator that is not a redirect
+                kind, text, s, e = toks[k]
+                if kind == "w":
+                    words.append(text)
+                    k += 1
+                    continue
+                if text not in REDIRECTS:
+                    break
+                if text == "<<<" and self.here_string(toks, k):
+                    return True
+                if text in (">", ">>", "&>") and out_at is None:
+                    out_at = s  # echo x > file; sudo -S true < file
+                if words and words[-1].isdigit() and toks[k - 1][3] == s:
+                    words.pop()  # the 2 of 2>/dev/null
+                k += 2 if k + 1 < len(toks) and toks[k + 1][0] == "w" else 1
+            end = toks[k] if k < len(toks) else None
+            src = next((n for n, w in enumerate(words) if w.strip("'\"").rsplit("/", 1)[-1] in SOURCES), None)
+            if src is None:
+                continue
+            piped = end is not None and end[1] in ("|", "|&")
+            into_sudo = ((piped and self.sudo_s_after(end[2])) or (before == "<(" and self.sudo_s_after(-1))
+                         or (out_at is not None and self.sudo_s_after(out_at)))
+            into_chp = piped and self.last_chpasswd > end[2]
+            if (into_sudo or into_chp) and self.literal(words[src + 1:], into_chp):
+                return True
+        return False
 
 
 def secret_hit(line):
     for name, rx, post in VALUE_RULES:
         for m in rx.finditer(line):
+            if m.groupdict().get("k") == "PWD":  # the shell's current folder
+                continue
             v = post(m.group("v")) if post else m.group("v")
             if v and not is_ref(v):
                 return name
+    for seg in re.split(r"[|;&]", line):
+        for name, cmd, rx, post in SEGMENT_RULES:
+            c = cmd.search(seg)
+            if c:
+                for m in rx.finditer(seg, c.end()):
+                    v = post(m.group("v")) if post else m.group("v")
+                    if v and not is_ref(v):
+                        return name
     for name, rx in PATTERN_RULES:
         if rx.search(line):
             return name
-    for m in ECHO_PIPE.finditer(line):
-        for a in ARG.findall(m.group("args")):
-            if not (re.fullmatch(r"-[neE]+", a) or ECHO_FORMAT.fullmatch(a) or is_ref(a)):
-                return "literal piped into sudo -S"
+    if StdinScan(line).scan():
+        return "literal piped into sudo -S or chpasswd"
     return None
 
 
@@ -162,6 +324,9 @@ class Lint:
             self.fail(name, 1, f"{n} lines, cap is {cap[0]} lines")
         if len(text) > cap[1]:
             self.fail(name, 1, f"{len(text)} chars, cap is {cap[1]} chars")
+        for i, l in enumerate(text.splitlines(), 1):
+            if len(l) > LINE_CAP:
+                self.fail(name, i, f"line has {len(l)} chars, cap is {LINE_CAP}")
 
     def run(self):
         names = self.names()
@@ -241,9 +406,9 @@ class Lint:
         if "Doctor" in names:
             self.doctor(name, lines, heads)
         for i, l in enumerate(lines, 1):
-            m = re.match(r"^See:\s*(\S.*?)\s*$", l)
-            if m:
-                _real, err = self.resolve(m.group(1), (self.root,))
+            see = l[4:].strip() if l.startswith("See:") else ""  # no regex: linear on a long line
+            if see:
+                _real, err = self.resolve(see, (self.root,))
                 if err:
                     self.fail(name, i, f"See path: {err}")
             if "CONFLICT:" in l:
