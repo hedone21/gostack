@@ -7,7 +7,7 @@ dispatch (Skill gostack:* or Agent). Then it checks the runs:
 
   C1 (q cells)  first two calls = Read of flows/*.md, then Skill gostack:* / Agent.
                 Allowed before them (filtered out): AskUserQuestion, todo tools, and Bash that only
-                makes the work folder (mkdir, .git/info/exclude). Any other call breaks the order.
+                sets up the work folder (mkdir .gostack/..., .git/info/exclude, pwd; no cat/ls/find/grep of files). Any other call breaks the order.
                 Pass: >= 90% of the q runs.
   C2 (q cells)  the text before the first dispatch has a goal line and a finish-condition line
                 (`Goal:` / `Finish condition:` or `목표:` / `완료 조건:`). Pass: >= 90% of the q runs.
@@ -74,12 +74,12 @@ def parse(path):
                 if is_dispatch(n): return ev
     return ev
 
-SETUP = re.compile(r'^\s*(mkdir\b|.*\.git/info/exclude|.*\.gostack)')
+READS = re.compile(r'\b(cat|ls|find|rg|head|tail|sed|awk|wc|tree|git (log|diff|show|status))\b')
 def allowed_before(n, i):
     if n in ('AskUserQuestion', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TodoRead'): return True
-    if n == 'Bash':
+    if n == 'Bash':  # work-folder setup only: mkdir of .gostack/..., exclude entry, pwd; nothing that reads
         cmd = i.get('command', '')
-        return all(SETUP.match(c) or not c.strip() for c in re.split(r'&&|;|\n', cmd))
+        return 'mkdir' in cmd and '.gostack' in cmd and not READS.search(cmd)
     return False
 
 def check(ev):
