@@ -50,6 +50,7 @@ grep -qx 'disable-model-invocation: true' skills/audit/SKILL.md 2>/dev/null \
 
 # 8. Verify notes: principle, go skill, reviewer, and the skill are wired in.
 [ "$(wc -l < principle.md)" -le 54 ] || err "principle.md: more than 54 lines"
+grep -qF 'verify-notes' principle.md || err "principle.md: no mention of verify-notes"
 grep -qF '.gostack/verify/index.md' principle.md || err "principle.md: no pointer to .gostack/verify/index.md"
 grep -qF '.gostack/verify/index.md' skills/go/SKILL.md || err "skills/go/SKILL.md: no pointer to .gostack/verify/index.md"
 grep -qF '.gostack/verify/' agents/reviewer.md || err "agents/reviewer.md: no mention of .gostack/verify/"

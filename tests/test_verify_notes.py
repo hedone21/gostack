@@ -605,6 +605,29 @@ class SkillTests(Base):
         # no DIR argument: lint finds .gostack/verify from any folder of the project
         self.assertRegex(body, r'python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/verify_notes\.py" lint(?![ \w./-])')
 
+    def test_log_row_command_keeps_arrows_out_of_the_shell(self):
+        # run the command of skill step 3 with a value that holds "->": it must append one valid row
+        _front, body = self.body()
+        m = re.search(r"printf '%s\\t%s\\t%s\\t%s\\n'[^`]*?>> [^\s`]+", body)
+        self.assertTrue(m, "no printf command in the skill")
+        cmd = m.group(0).replace(".gostack/verify/log.tsv", "log.tsv")
+        for ph, val in (("<date>", "2026-12-02"), ("<topic>", "phone"), ("<old -> new>", "OLD1 -> NEW1"),
+                        ("<evidence>", "adb -s NEW1 get-state -> device")):
+            self.assertIn(ph, cmd)
+            cmd = cmd.replace(ph, val)
+        before = sorted(os.listdir(self.dir))
+        subprocess.run(["sh", "-c", cmd], cwd=self.dir, check=True)
+        self.assertEqual(sorted(os.listdir(self.dir)), before)  # no file named "device" or "new"
+        self.assertTrue(self.read("log.tsv").endswith("2026-12-02\tphone\tOLD1 -> NEW1\tadb -s NEW1 get-state -> device\n"))
+        self.assert_pass(lint(self.dir))
+
+    def test_go_skill_adds_the_index_only_for_steps_that_run_checks(self):
+        text = (ROOT / "skills" / "go" / "SKILL.md").read_text()
+        para = next(x for x in text.split("\n\n") if ".gostack/verify/index.md" in x)
+        self.assertLess(para.index("runs checks"), para.index(".gostack/verify/index.md"))
+        self.assertIn("`Read:`", para)
+        self.assertIn("gostack:verify-notes", text)
+
     def test_templates_pass_the_lint(self):
         _front, body = self.body()
         blocks = re.findall(r"```[^\n]*\n(.*?)```", body, re.S)
