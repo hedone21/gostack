@@ -6,7 +6,8 @@
   work.py end <slug> [--apply]   delete the task's big folders and its non-summary notes (a dry run by default)
 
 It works from the current folder and takes no path. In a project it deletes only these folders under the root:
-.gostack/big/<slug>, target/scratch/gostack-<slug>, build-gostack-<slug>. Before each deletion it checks that
+.gostack/big/<slug>, target/scratch/gostack-<slug>, build-gostack-<slug>, and the same names with .del at the
+end (a sweep renames a folder so before it deletes it). Before each deletion it checks that
 the folder is a real folder (no symlink in the path), has no mount point inside, and holds no file that git
 tracks. When in doubt it deletes nothing. Design: .gostack/work-cleanup/design2.md. Standard library only.
 """
@@ -108,6 +109,14 @@ def mount_points():
         return None
 
 
+def mount_problem(path):
+    """None when no mount is at or under the path. Unreadable table: a problem (delete nothing)."""
+    mounts, p = mount_points(), os.fsencode(path)
+    if mounts is None:
+        return "cannot read the mount table"
+    return "a mount inside" if any(m == p or m.startswith(p + b"/") for m in mounts) else None
+
+
 def open_dir(base_fd, parts, through=None):
     """Open each part with O_NOFOLLOW. Returns (fd, None), (None, None) when absent, or (None, problem).
     A symlink or a file in the chain is a problem only when the folder `through` exists through it."""
@@ -176,12 +185,7 @@ def scan(parent_fd, name, path, rel, repos=(), idle_before=None):
     walk(parent_fd, name, rel, s)
     if s.problem or (idle_before is not None and s.newest >= idle_before):
         return s
-    mounts, p = mount_points(), os.fsencode(path)
-    if mounts is None:
-        s.problem = "cannot read the mount table"
-    elif any(m == p or m.startswith(p + b"/") for m in mounts):
-        s.problem = "a mount inside"
-    for repo in (repos if s.problem is None else ()):  # each repo is asked from its own folder
+    for repo in repos:  # each repo is asked from its own folder
         try:
             r = subprocess.run(["git", "--literal-pathspecs", "-C", str(repo), "ls-files", "-z", "--",
                                 os.path.relpath(path, repo)], env=git_env(), capture_output=True, timeout=20)
@@ -190,6 +194,7 @@ def scan(parent_fd, name, path, rel, repos=(), idle_before=None):
             s.problem = "git ls-files failed"
         if s.problem:
             break
+    s.problem = s.problem or mount_problem(path)  # after git: a mount made while git ran is seen
     return s
 
 
@@ -254,10 +259,10 @@ def notes_newest(key, slug):
     return s.newest
 
 
-def retire(fd, n, rel, idle_before):
-    """Rename the folder to a tombstone in the same parent, look again, then delete it or put it back.
-    Returns "gone", "kept" (it changed meanwhile), or a problem text."""
-    tomb = ".del-" + n
+def retire(fd, n, path, rel, idle_before):
+    """Rename the folder to <name>.del in the same parent (git-ignored by the same lines), look again (walk and
+    mounts), then delete it or put it back. Returns "gone", "kept" (it changed meanwhile), or a problem text."""
+    tomb = n + ".del"
     try:
         os.rename(n, tomb, src_dir_fd=fd, dst_dir_fd=fd)
     except FileNotFoundError:
@@ -266,12 +271,13 @@ def retire(fd, n, rel, idle_before):
         return f"could not rename: {e.strerror}"
     t = Scan(rel)
     walk(fd, tomb, rel, t)
+    t.problem = t.problem or mount_problem(path + ".del")
     if t.problem or t.newest >= idle_before:
         try:
             os.rename(tomb, n, src_dir_fd=fd, dst_dir_fd=fd)
         except OSError:
             return f"changed after the check, but could not put it back from {tomb}"
-        return "kept"
+        return t.problem or "kept"
     return "gone" if remove(fd, tomb) else "could not delete"
 
 
@@ -290,8 +296,8 @@ def sweep(root, root_fd, apply, skip=None):
         except OSError:
             names = []
         for n in names:
-            tomb = n.startswith(".del-")  # left by a run that stopped between rename and delete
-            base = n[5:] if tomb else n
+            tomb = n.endswith(".del")  # left by a failed delete or a run that stopped after its rename
+            base = n[:-4] if tomb else n
             slug = base[len(prefix):] if base.startswith(prefix) else ""
             if not SLUG.fullmatch(slug) or slug == skip:
                 continue
@@ -300,14 +306,14 @@ def sweep(root, root_fd, apply, skip=None):
             if live[slug]:
                 continue
             rel = "/".join((*parts, n))
-            s = scan(fd, n, str(root / rel), rel, () if tomb else repos, idle_before)
+            s = scan(fd, n, str(root / rel), rel, repos, idle_before)
             if s is None or s.newest >= idle_before:
                 continue
             if s.problem:
                 say(f"gostack: not deleted: {rel}: {s.problem}")
                 continue
             result = "gone" if not apply else (("gone" if remove(fd, n) else "could not delete") if tomb
-                                               else retire(fd, n, rel, idle_before))
+                                               else retire(fd, n, str(root / rel), rel, idle_before))
             if result == "gone":
                 done.append(f"{rel} ({fmt_size(s.size)})")
             elif result != "kept":
@@ -349,10 +355,6 @@ def cmd_start(slug):
         flush()
         return 1
     root_fd = os.open(root, NOFOLLOW_DIR)
-    if can_delete():
-        sweep(root, root_fd, True, skip=slug)
-    else:
-        say("gostack: Python 3.11 or newer is needed to delete idle folders: nothing deleted")
     fd, problem = open_base(True)
     for part in (key, slug):
         if fd is not None:
@@ -376,6 +378,14 @@ def cmd_start(slug):
     add_excludes(root)
     if (root / "target").is_symlink():
         say(f"gostack: not deleted: {paths['rust']} (target is a symlink)")
+    tombs = ["/".join((*parts, f"{prefix}{slug}.del")) for _, parts, prefix in GROUPS
+             if os.path.lexists(root.joinpath(*parts, f"{prefix}{slug}.del"))]
+    if tombs:
+        say(f"gostack: an earlier sweep left {', '.join(tombs)}; files of this task may be there")
+    if can_delete():  # last, so the 5-line cap never hides the lines above
+        sweep(root, root_fd, True, skip=slug)
+    else:
+        say("gostack: Python 3.11 or newer is needed to delete idle folders: nothing deleted")
     flush()
     print("\n".join(f"{k}={v}" for k, v in paths.items()), RULE, sep="\n")
     return 0
@@ -441,9 +451,10 @@ def cmd_end(slug, apply):
         return 0
     deleted, gone = [], []
     for label, fd, name, s in found:
-        if not remove(fd, name):
+        problem = mount_problem(str(root / s.rel))  # again: git may have run long since the scan
+        if problem or not remove(fd, name):
             left = ", ".join(l for l, *_ in found if l not in gone)
-            return refuse(f"{s.rel}: could not delete. Left: {left}; notes kept")
+            return refuse(f"{s.rel}: {problem or 'could not delete'}. Left: {left}; notes kept")
         gone.append(label)
         deleted.append(f"{label} ({fmt_size(s.size)})")
     for n in extra:
