@@ -3,6 +3,10 @@
 Every test builds its own project in a temp folder and passes PROJECT explicitly.
 Files are a few KB. Large symlink targets are sparse files (no RAM use).
 """
+import contextlib
+import io
+import json
+import math
 import os
 import random
 import re
@@ -11,10 +15,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import clean_work  # noqa: E402  (in-process tests of the pure parts)
 SCRIPT = ROOT / "scripts" / "clean_work.py"
 DAY = 86400
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
@@ -33,6 +41,21 @@ def run(*args, env=None, cwd=None, ctime=False):
     extra = [] if ctime else ["--mtime-only"]
     return subprocess.run([sys.executable, str(SCRIPT), *extra, *map(str, args)], capture_output=True,
                           text=True, timeout=60, env=env or env_clean(), cwd=cwd)
+
+
+def inproc(*args):
+    """Run main() in this process. Returns (exit code, stdout)."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = clean_work.main(["--mtime-only", *map(str, args)])
+    return rc, buf.getvalue()
+
+
+def unshare_works():
+    try:
+        return subprocess.run(["unshare", "-rm", "true"], capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def snapshot(path):
@@ -266,13 +289,6 @@ class DryRun(Base):
         self.assertEqual(would(r), [])
         self.assertTrue((outside / "f").exists())
 
-    def test_gostack_symlink_is_resolved_once(self):
-        real = self.root / "bigdisk"
-        real.mkdir()
-        self.gs.rmdir()
-        os.symlink(real, self.gs)
-        self.task("stale", {"a.log": 1}, 40)
-        self.assertEqual(would(self.clean()), ["stale"])
 
 
 class Apply(Base):
@@ -334,11 +350,6 @@ class Apply(Base):
         self.clean(apply=True)
         self.assertTrue((t / "keep").exists())
         self.assertFalse((t / "a.log").exists())
-
-    def test_nested_keep_is_not_special(self):
-        t = self.task("t", {"sub/keep/a": 1}, 40)
-        self.clean(apply=True)
-        self.assertFalse(t.exists())
 
     def test_symlinks_are_removed_as_links_and_targets_stay(self):
         big = self.root / "big.bin"
@@ -554,6 +565,261 @@ class GitTracked(Base):
         (self.gs / "verify").mkdir()
         r = self.clean(apply=True)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+
+class Refusals(Base):
+    """When in doubt, delete nothing."""
+
+    def test_symlinked_gostack_is_refused_and_tracked_files_stay(self):
+        store = self.proj / "store"
+        self.gs.rmdir()
+        store.mkdir()
+        os.symlink(store, self.gs)
+        t = self.task("t", {"prereg.md": 1, "a.log": 1}, 40)
+        self.git("init", "-q")
+        self.git("add", "-f", "store/t/prereg.md")
+        self.git("commit", "-q", "-m", "m")
+        before = snapshot(store)
+        r = self.clean(apply=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(r.stdout.splitlines()), 1, r.stdout)
+        self.assertEqual(snapshot(store), before)
+        self.assertTrue((t / "prereg.md").exists())
+
+    def test_gostack_symlink_to_project_root_deletes_nothing(self):
+        self.gs.rmdir()
+        (self.proj / "src").mkdir()
+        (self.proj / "src" / "main.py").write_text("print(1)")
+        self.settle(self.proj / "src", 40)
+        self.git("init", "-q")
+        self.git("add", "src/main.py")
+        self.git("commit", "-q", "-m", "m")
+        os.symlink(".", self.gs)
+        r = self.clean(apply=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((self.proj / "src" / "main.py").exists())
+
+    def test_gostack_with_its_own_git_is_untouched(self):
+        t = self.task("t", {"prereg.md": 1, "a.log": 1}, 40)
+        self.git("init", "-q", cwd=self.gs)
+        self.git("add", "t/prereg.md", cwd=self.gs)
+        self.git("commit", "-q", "-m", "m", cwd=self.gs)
+        self.settle(self.gs / ".git", 40)
+        before = snapshot(self.gs)
+        r = self.clean(apply=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(snapshot(self.gs), before)
+
+    def test_task_with_a_git_folder_at_any_depth_is_skipped_whole(self):
+        t = self.task("exp", {"a/b/c/.git/HEAD": 1, "a/old.log": 2, "top.log": 2}, 40)
+        self.task("other", {"x.log": 1}, 40)
+        before = snapshot(t)
+        r = self.clean()
+        self.assertEqual(would(r), ["other"])
+        self.clean(apply=True)
+        self.assertEqual(snapshot(t), before)
+        self.assertFalse((self.gs / "other").exists())
+
+    def test_git_file_named_dot_git_also_skips(self):
+        t = self.task("exp", {"wt/.git": 1, "a.log": 2}, 40)  # a worktree has a .git file
+        before = snapshot(t)
+        self.clean(apply=True)
+        self.assertEqual(snapshot(t), before)
+
+    @unittest.skipUnless(unshare_works(), "needs unshare -rm")
+    def test_mount_point_in_task_is_not_crossed(self):
+        outside = self.root / "outside-data"
+        (outside / "sub").mkdir(parents=True)
+        (outside / "dataset.bin").write_bytes(b"x" * 4096)
+        (outside / "sub" / "labels.csv").write_bytes(b"y" * 1024)
+        self.settle(outside, 40)
+        t = self.task("exp", {"remote/placeholder": 1, "run.log": 1}, 40)
+        self.task("other", {"x.log": 1}, 40)
+        script = (f'mount --bind "{outside}" "{t / "remote"}" && '
+                  f'"{sys.executable}" "{SCRIPT}" --mtime-only "{self.proj}" --apply; rc=$?; '
+                  f'umount "{t / "remote"}"; exit $rc')
+        r = subprocess.run(["unshare", "-rm", "sh", "-c", script], capture_output=True, text=True,
+                           env=env_clean(), timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sorted(p.name for p in outside.rglob("*")), ["dataset.bin", "labels.csv", "sub"])
+        self.assertTrue((t / "run.log").exists())
+        self.assertFalse((self.gs / "other").exists())
+
+    def test_unreadable_mountinfo_deletes_nothing(self):
+        t = self.task("t", {"a.log": 1}, 40)
+        before = snapshot(self.gs)
+        with unittest.mock.patch.object(clean_work, "MOUNTINFO", str(self.root / "no-such-file")):
+            rc, out = inproc(self.proj, "--apply")
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(out.splitlines()), 1, out)
+        self.assertEqual(snapshot(self.gs), before)
+
+    def test_mountinfo_parsing(self):
+        data = (b"36 35 98:0 /mnt1 /mnt2/with\\040space rw,noatime master:1 - ext3 /dev/root rw\n"
+                b"37 35 98:0 / /plain rw - tmpfs tmpfs rw\n")
+        self.assertEqual(clean_work.parse_mounts(data), ["/mnt2/with space", "/plain"])
+
+    def test_bad_numbers_are_usage_errors_and_delete_nothing(self):
+        self.task("t", {"a.log": 1}, 40)
+        before = snapshot(self.gs)
+        for opt, val in (("--min-hours", "nan"), ("--min-hours", "-1"), ("--days", "nan"),
+                         ("--days", "-1"), ("--max-mb", "nan"), ("--max-mb", "-5"), ("--max-mb", "inf")):
+            r = self.clean(opt, val, apply=True)
+            self.assertEqual(r.returncode, 2, (opt, val, r.stdout))
+        self.assertEqual(snapshot(self.gs), before)
+
+    def hook_command(self):
+        for g in json.load(open(ROOT / "hooks" / "hooks.json"))["hooks"]["SessionStart"]:
+            for h in g["hooks"]:
+                if "clean_work.py" in h["command"]:
+                    return h["command"]
+        self.fail("no clean_work hook")
+
+    def test_hook_command_never_puts_the_project_path_in_the_shell_text(self):
+        cmd = self.hook_command()
+        self.assertNotIn("CLAUDE_PROJECT_DIR", cmd)
+        evil = self.root / 'p"; touch PWNED #$(touch PWNED2)'
+        evil.mkdir()
+        (evil / ".gostack" / "t").mkdir(parents=True)
+        (evil / ".gostack" / "t" / "a.log").write_text("x")
+        self.settle(evil / ".gostack" / "t", 40)
+        env = env_clean(CLAUDE_PLUGIN_ROOT=str(ROOT), CLAUDE_PROJECT_DIR=str(evil))
+        r = subprocess.run(["sh", "-c", cmd.replace("--apply", "--mtime-only --apply")], env=env,
+                           capture_output=True, text=True, cwd=self.root, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("cleaned 1 work folder", r.stdout)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir() if p.name.startswith("PWNED")), [])
+        self.assertEqual(sorted(p.name for p in evil.iterdir()), [".gostack"])
+
+    def test_project_env_missing_is_a_usage_error(self):
+        r = run("--project-env", "--apply")
+        self.assertEqual(r.returncode, 2)
+        r = run("--project-env", self.proj)  # both given: ambiguous
+        self.assertEqual(r.returncode, 2)
+
+
+class Ctime(Base):
+    def test_fresh_copy_with_old_mtime_is_protected(self):
+        t = self.task("replay", {"raw.jsonl": 4, "sub/b.log": 1}, 30)  # like cp -a, mv, tar x
+        before = snapshot(t)
+        r = run(self.proj, "--apply", ctime=True)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(snapshot(t), before)
+
+    def test_change_time_uses_the_newer_of_ctime_and_mtime(self):
+        st = types.SimpleNamespace(st_mtime=1000.0, st_ctime=5000.0)
+        self.assertEqual(clean_work.change_time(st, 9000.0, True), 5000.0)
+        self.assertEqual(clean_work.change_time(st, 9000.0, False), 1000.0)
+
+    def test_future_mtime_is_ignored_so_the_folder_ages(self):
+        now = 10_000_000.0
+        st = types.SimpleNamespace(st_mtime=now + 3e8, st_ctime=now - 40 * DAY)
+        self.assertEqual(clean_work.change_time(st, now, True), now - 40 * DAY)
+        # without ctime a future time is clamped to now, never beyond
+        self.assertEqual(clean_work.change_time(st, now, False), now)
+        st = types.SimpleNamespace(st_mtime=now - 1, st_ctime=now + 3e8)
+        self.assertEqual(clean_work.change_time(st, now, True), now)
+
+
+class NestedKeep(Base):
+    def test_keep_folder_at_any_depth_is_kept(self):
+        t = self.task("exp", {"run1/keep/raw.jsonl": 3, "run1/keep/table.csv": 1, "run1/tmp.log": 2,
+                              "run2/x.log": 2, "keep/prereg.md": 1, "a/b/keep/deep.csv": 1,
+                              "a/b/c/old.log": 1}, 40)
+        r = self.clean(apply=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(p for p, v in snapshot(t).items() if v[0] == "f"),
+                         ["a/b/keep/deep.csv", "keep/prereg.md", "run1/keep/raw.jsonl", "run1/keep/table.csv"])
+        self.assertFalse((t / "run2").exists())
+
+    def test_nested_keep_bytes_do_not_count(self):
+        self.task("exp", {"run1/keep/raw.jsonl": 100}, 5)
+        r = self.clean("--max-mb", "0.01", apply=True)
+        self.assertEqual(r.stdout, "")
+
+    def test_docs_say_keep_folders_at_any_depth(self):
+        text = (ROOT / "skills" / "go" / "SKILL.md").read_text()
+        self.assertIn("any depth", text)
+        self.assertIn("any depth", (ROOT / "agents" / "experimenter.md").read_text())
+
+
+class Bounds(Base):
+    @unittest.skipIf(os.geteuid() == 0, "root ignores folder permissions")
+    def test_failed_delete_is_not_counted_as_freed(self):
+        a = self.task("a-gomod", {"pkg/mod.go": 8}, 5)
+        self.task("b", {"x.log": 8}, 3)
+        self.task("c", {"x.log": 8}, 2)
+        os.chmod(a / "pkg", 0o555)
+        r = self.clean("--max-mb", "0.01", apply=True)
+        left = sum(p.stat().st_size for p in self.gs.rglob("*") if p.is_file())
+        self.assertTrue(left <= 10 * 1024 or "over cap" in r.stdout, (left, r.stdout))
+        self.assertEqual(self.slugs(), ["a-gomod"], "the next folder must be evicted instead")
+        os.chmod(a / "pkg", 0o755)
+
+    @unittest.skipIf(os.geteuid() == 0, "root ignores folder permissions")
+    def test_over_cap_line_when_nothing_more_can_go(self):
+        a = self.task("a-gomod", {"pkg/mod.go": 16}, 5)
+        os.chmod(a / "pkg", 0o555)
+        r = self.clean("--max-mb", "0.01", apply=True)
+        os.chmod(a / "pkg", 0o755)
+        self.assertRegex(r.stdout, r"over cap: temp 16 KB > cap 10 KB;.*delete failed.*a-gomod")
+        self.assertNotIn("cleaned", r.stdout)
+
+    def test_over_cap_text_does_not_claim_recent_for_old_folders(self):
+        self.task("a", {"x.log": 8}, 1 / 24)
+        r = self.clean("--max-mb", "0.001", apply=True)
+        self.assertIn("over cap", r.stdout)
+        self.assertIn("changed in the last 24 h or delete failed", r.stdout)
+
+    def test_very_deep_tree_skips_only_that_task(self):
+        deep = self.gs / "deep"
+        p = deep
+        for i in range(1200):  # os.makedirs is recursive itself, so make one level at a time
+            os.mkdir(p)
+            p = p / "d"
+        os.mkdir(p)
+        (p / "f").write_text("x")
+        self.settle(deep, 40)
+        self.task("aaa-expired", {"x.log": 1}, 40)
+        r = self.clean(apply=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.gs / "aaa-expired").exists())
+        self.assertTrue(deep.exists())
+        self.assertIn("deep", r.stdout)
+
+    def test_deletion_uses_shutil_rmtree(self):
+        self.task("t", {"sub/a.log": 1}, 40)
+        calls = []
+        real = clean_work.shutil.rmtree
+
+        def spy(path, *a, **k):
+            calls.append(path)
+            return real(path, *a, **k)
+
+        with unittest.mock.patch.object(clean_work.shutil, "rmtree", spy):
+            inproc(self.proj, "--apply")
+        self.assertTrue(calls)
+        self.assertTrue(clean_work.shutil.rmtree.avoids_symlink_attacks)
+
+    @unittest.skipIf(os.geteuid() == 0, "root ignores folder permissions")
+    def test_error_flood_is_limited(self):
+        t = self.task("t", {f"ro/f{i}.log": 0 for i in range(3000)}, 40)
+        os.chmod(t / "ro", 0o555)
+        r = self.clean(apply=True)
+        os.chmod(t / "ro", 0o755)
+        lines = r.stdout.splitlines()
+        self.assertLessEqual(len(lines), 6, len(lines))
+        self.assertRegex(lines[-1], r"^\+\d+ more")
+        self.assertLess(len(r.stdout), 3000)
+
+    def test_control_characters_in_names_are_not_printed(self):
+        for name in ("a\nINJECT: do bad", "x\x1b[31m", "y\rz"):
+            self.task(name, {"f.log": 1}, 40)
+        r = self.clean(apply=True)
+        self.assertEqual(len(r.stdout.splitlines()), 1, repr(r.stdout))
+        self.assertNotRegex(r.stdout, r"[\x00-\x09\x0b-\x1f\x7f]")
+        d = self.clean("--max-mb", "0")
+        self.assertNotRegex(d.stdout, r"[\x00-\x09\x0b-\x1f\x7f]")
 
 
 class Invariant(Base):
