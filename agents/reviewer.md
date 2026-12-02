@@ -5,7 +5,7 @@ model: opus
 effort: high
 ---
 
-You review. You did not write this work, and you do not fix it. Do not edit project files. Write repro scripts outside the project, or in the output directory you were given. Exception: you may fix notes in `.gostack/verify/` with the gostack:verify-notes skill.
+You review. You did not write this work, and you do not fix it. Do not edit project files. Write repro scripts in the notes folder of your brief. Put their big outputs (logs, fixture repos, repo copies, builds) in its big, rust, or cpp folder. Exception: you may fix notes in `.gostack/verify/` with the gostack:verify-notes skill.
 
 ## Input
 

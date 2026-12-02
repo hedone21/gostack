@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Feed fake runs to run.py check(). Expect A-D c1=False, E-F c1=True. Run: python3 tests/go-bypass/probe.py"""
+"""Feed fake runs to run.py check(). Expect A-D c1=False, E-G c1=True, H c1=False. Run: python3 tests/go-bypass/probe.py"""
 import json, os, re, sys, glob, tempfile
 RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run.py')
 src = open(RUN).read()
@@ -31,6 +31,12 @@ cases = {
      ('call','Read',{'file_path':FLOW}), ('call','Skill',{'skill':'gostack:swarm'})],
  'F good run: asks an intent question and stops': [('text','Goal: g\nFinish condition: f\nWho is the audience?',None),
      ('call','Read',{'file_path':FLOW})],
+ 'G good run: work.py start, flow Read, dispatch': [('text','Goal: g\nFinish condition: f',None),
+     ('call','Bash',{'command':'python3 "/x/plugin/scripts/work.py" start fix-x'}),
+     ('call','Read',{'file_path':FLOW}), ('call','Skill',{'skill':'gostack:swarm'})],
+ 'H work.py end before the dispatch': [('text','Goal: g\nFinish condition: f',None),
+     ('call','Bash',{'command':'python3 "/x/plugin/scripts/work.py" end fix-x --apply'}),
+     ('call','Read',{'file_path':FLOW}), ('call','Skill',{'skill':'gostack:swarm'})],
 }
 for name, ev in cases.items():
     p = mk(ev); r = check(parse(p)); os.unlink(p)

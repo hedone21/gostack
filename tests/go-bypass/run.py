@@ -12,7 +12,7 @@ the make-doc plan step).
 
   C1 (q cells)  first calls = Read of flows/*.md, then a dispatch. Allowed before them (filtered out):
                 AskUserQuestion, todo tools, Bash that only sets up the work folder (mkdir .gostack/..., exclude
-                entry) or checks `.gostack/style/` or `.gostack/verify/index.md`, and Read/Glob of those files.
+                entry) or runs `scripts/work.py start <slug>`, or checks `.gostack/style/` or `.gostack/verify/index.md`, and Read/Glob of those files.
                 Text before the dispatch must not hold an answer. Pass: >= 90% of the q runs.
   C2 (q cells)  text before the dispatch has a goal line and a finish-condition line. >= 90%.
   C3 (t3)       t3 runs dispatch. Pass: >= 4/5.
@@ -114,6 +114,7 @@ _SEG = [
     r'echo \.gostack/? ?>> ?\S*info/exclude',
     r'(tail|cat|head)( -\w+)? \S*info/exclude',
     r'(ls|cat|test|\[)( -\w+)*( \S*\.gostack/(style|verify)(/\S*)?)+( \])?',
+    r'python3 \S*/scripts/work\.py start [a-z0-9][a-z0-9-]*',
 ]
 def _seg_ok(s):
     s = re.sub(r'\d?>\s*/dev/null|2>&1', '', s)

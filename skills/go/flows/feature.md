@@ -7,8 +7,8 @@ The goal must cover what a user can do when the work is done. If a reference pro
 A golden output is the output that the reference program gives for a fixed input.
 
 1. If a reference program exists, in parallel:
-   - Survey: a `general-purpose` agent with `model: sonnet, effort: medium`. It reads the reference code and writes a summary of the behavior and the data shapes to the work folder.
-   - Golden outputs: the `gostack:experiment` skill, prepare and run phases. It runs the reference program and saves the input/output pairs. Review the capture script with the `gostack:review` skill before the run phase.
+   - Survey: a `general-purpose` agent with `model: sonnet, effort: medium`. It reads the reference code and writes a summary of the behavior and the data shapes to <notes>.
+   - Golden outputs: the `gostack:experiment` skill, prepare and run phases. It runs the reference program and saves the input/output pairs. Pairs that tests use go in the project's test fixtures and are committed with the tests. Other captures go to <big>. Review the capture script with the `gostack:review` skill before the run phase.
 2. Design: `gostack:designer`. If golden outputs exist, the test plan uses them.
 3. Build:
    - One part: the `gostack:tdd` skill. Golden tests come first.

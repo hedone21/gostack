@@ -19,13 +19,13 @@ The text after `/gostack:go` is always the task, even when it reads like a quest
 
 ## 2. Set up
 
-- Work folder: `.gostack/<short-slug>/` in the project, for design notes, logs, and results. Write it as an absolute path in every brief. In a git repository, add `.gostack/` to `.git/info/exclude` if it is not there.
+- Work paths: choose a slug for the task (`a-z`, `0-9`, `-`; at most 40 characters). From the project folder, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>`. It deletes the big folders of other tasks that had no change for a day, makes this task's folders, and prints the lines `notes=`, `big=`, `rust=`, `cpp=`, `prereg=`, and `rule:`. Below and in the flows, `<notes>`, `<big>`, `<rust>`, `<cpp>`, and `<prereg>` are these paths. Do not make these paths yourself. If the command exits with an error, give its output to the user and stop.
 
 ## 3. Pick a flow
 
 Order of your first actions:
 
-1. Write the goal and the finish condition (section 1). Ask intent questions if needed. Set up the work folder (section 2).
+1. Write the goal and the finish condition (section 1). Ask intent questions if needed. Run the command of section 2.
 2. Read the flow file with the `Read` tool (the path is in the table below; it is under this skill folder, not the project). Do not list the folder.
 3. Your next call is the `Skill` or `Agent` call for the first step that is not `n/a`. Before it you may only make the checks that the flow or section 4 names (for example, the style source check in `.gostack/style/`, or the verify notes check in section 4). Do not read the user's files, search, or run anything else.
 
@@ -56,7 +56,8 @@ Use `subagent_type: "gostack:<role>"`. Pass `model` or `effort` only when princi
 Goal: <one line>
 Finish condition: <one line>
 Read: <paths>
-Output: <absolute work folder>/<file>
+Output: <notes>/<file>
+Work: <the lines that work.py start printed, unchanged>
 Constraints: <scope; anything the flow adds>
 ```
 
@@ -64,4 +65,4 @@ For a step that runs checks on a device, host, or other setup: if `.gostack/veri
 
 ## 5. Report
 
-Follow principle.md section 5. Give the path of the work folder.
+Follow principle.md section 5. Write the report to `<notes>/summary.md`. Only files whose names start with `summary` stay in `<notes>`. If the finish condition is met, or the user ends the task, then from the same folder as `start`, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" end <slug> --apply`. It deletes `<big>`, `<rust>`, `<cpp>`, and the other files in `<notes>`. If it exits with an error, give its output to the user. If you stop before the finish condition (a third failure, a cause not found, a question to the user), do not run `end`: say that the big folders and the notes stay, so the task can continue. Do not delete these folders yourself. Give the path of `summary.md`.

@@ -28,7 +28,7 @@ Decide this before the review. Do not wait for a sonnet reviewer to report low c
 
 ## 3. Dispatch
 
-Dispatch `gostack:reviewer` with the goal, the finish condition, the design path, the commit range or the diff or the script path, the test command, and an output path.
+Dispatch `gostack:reviewer` with the goal, the finish condition, the design path, the commit range or the diff or the script path, the test command, and an output path in `<notes>`. Give the agent the `Work:` lines of this task. Outside `/gostack:go`, if you have none, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>` first.
 
 ## 4. Act on the verdict
 
