@@ -19,11 +19,11 @@ INDEX_HEAD = ["# Verify notes",
               "fix it now with the gostack:verify-notes skill."]
 
 
-def lint(folder, today=TODAY):
-    args = [sys.executable, str(SCRIPT), "lint", str(folder)]
+def lint(folder, today=TODAY, cwd=None):
+    args = [sys.executable, str(SCRIPT), "lint"] + ([str(folder)] if folder is not None else [])
     if today:
         args += ["--today", today]
-    return subprocess.run(args, capture_output=True, text=True, timeout=60)
+    return subprocess.run(args, capture_output=True, text=True, timeout=60, cwd=cwd)
 
 
 class Base(unittest.TestCase):
@@ -86,10 +86,35 @@ class BasicTests(Base):
         self.assert_pass(r)
         self.assertEqual(self.hints(r), [])
 
-    def test_missing_folder_is_no_notes(self):
-        r = lint(self.proj / "nothing-here")
-        self.assertEqual(r.returncode, 0)
+    def test_explicit_missing_folder_fails(self):
+        missing = self.proj / "nothing-here"
+        r = lint(missing)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(r.stdout.splitlines()[0], f"FAIL: {missing}: no such folder")
+        self.assertEqual(r.stdout.splitlines()[-1], "FAIL (1)")
+        r = lint(self.dir / "index.md")  # a file is not a folder
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("no such folder", r.stdout)
+
+    def test_no_argument_with_no_notes_is_pass(self):
+        empty = Path(self.tmp.name) / "empty"
+        empty.mkdir()
+        r = lint(None, cwd=empty)
+        self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(r.stdout.strip(), "PASS (no notes)")
+
+    def test_no_argument_searches_upward(self):
+        self.assert_pass(lint(None, cwd=self.proj))
+        self.add_gotcha("- password: hunter22")
+        for sub in (".", "docs", ".gostack/verify"):
+            with self.subTest(cwd=sub):
+                self.assert_fail(lint(None, cwd=self.proj / sub), "phone.md", "secret")
+
+    def test_search_stops_at_the_git_root(self):
+        (self.proj / "docs" / ".git").mkdir()  # docs is a repository inside the project
+        r = lint(None, cwd=self.proj / "docs")
+        self.assertEqual(r.stdout.strip(), "PASS (no notes)")
+        self.assertEqual(r.returncode, 0)
 
 
 class CapTests(Base):
@@ -421,7 +446,8 @@ class SkillTests(Base):
         self.assertRegex(front, r"(?m)^name: verify-notes$")
         self.assertRegex(front, r"(?m)^description: .+")
         self.assertLessEqual(len(body.splitlines()), 35)
-        self.assertIn('python3 "${CLAUDE_PLUGIN_ROOT}/scripts/verify_notes.py" lint .gostack/verify', body)
+        # no DIR argument: lint finds .gostack/verify from any folder of the project
+        self.assertRegex(body, r'python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/verify_notes\.py" lint(?![ \w./-])')
 
     def test_templates_pass_the_lint(self):
         _front, body = self.body()

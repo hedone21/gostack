@@ -2,7 +2,8 @@
 """Lint the verify notes of a project.
 
 Usage: python3 verify_notes.py lint [DIR] [--today YYYY-MM-DD]
-  DIR: the notes folder (default .gostack/verify). The project root is DIR/../..
+  DIR: the notes folder. Default: .gostack/verify, searched upward from the current folder
+  (stops at the git root). The project root is DIR/../..
 Prints `FAIL: <file>:<line>: <reason>` and `HINT: <text>` lines, then `PASS` or `FAIL (<n>)`.
 Exit 0 when there is no FAIL (hints are allowed), else 1.
 """
@@ -208,11 +209,22 @@ class Lint:
                     self.fail(rel, i, f"possible secret ({hit})")
 
 
+def find_notes(start):
+    """Search upward from start for .gostack/verify; stop at the git root or at /."""
+    d = Path(start).resolve()
+    for cand in [d, *d.parents]:
+        if (cand / ".gostack" / "verify").is_dir():
+            return cand / ".gostack" / "verify"
+        if (cand / ".git").exists():
+            break
+    return None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="verify_notes.py")
     sub = ap.add_subparsers(dest="cmd", required=True)
     lp = sub.add_parser("lint", help="lint the verify notes")
-    lp.add_argument("dir", nargs="?", default=".gostack/verify")
+    lp.add_argument("dir", nargs="?", default=None)
     lp.add_argument("--today", default=None, help="YYYY-MM-DD, default: today")
     a = ap.parse_args(argv)
     today = date.today()
@@ -220,10 +232,16 @@ def main(argv=None):
         today = real_date(a.today)
         if today is None:
             ap.error("--today must be a real YYYY-MM-DD date")
-    if not Path(a.dir).is_dir():
-        print("PASS (no notes)")
-        return 0
-    lint = Lint(a.dir, today)
+    folder = a.dir
+    if folder is None:
+        folder = find_notes(Path.cwd())
+        if folder is None:
+            print("PASS (no notes)")
+            return 0
+    elif not Path(folder).is_dir():
+        print(f"FAIL: {folder}: no such folder\nFAIL (1)")
+        return 1
+    lint = Lint(folder, today)
     code = lint.run()
     print("\n".join(lint.out))
     return code
