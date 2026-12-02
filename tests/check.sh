@@ -64,5 +64,31 @@ else
   err "skills/verify-notes/SKILL.md is missing"
 fi
 
+# 9. Work-folder cleanup: the startup hook runs the script, and the keep rules are wired in.
+cmd=$(python3 -c '
+import json
+for g in json.load(open("hooks/hooks.json"))["hooks"]["SessionStart"]:
+    for h in g["hooks"]:
+        if g.get("matcher") == "startup" and "scripts/clean_work.py" in h["command"]:
+            print(h["command"])' 2>/dev/null)
+case "$cmd" in
+  *'${CLAUDE_PROJECT_DIR}'*'--apply'*) ;;
+  *) err "hooks/hooks.json: no startup hook that runs clean_work.py on \${CLAUDE_PROJECT_DIR} with --apply" ;;
+esac
+if [ -n "$cmd" ]; then
+  tmp=$(mktemp -d)
+  out=$(CLAUDE_PLUGIN_ROOT="$root" CLAUDE_PROJECT_DIR="$tmp" sh -c "$cmd" 2>&1); rc=$?
+  rmdir "$tmp" 2>/dev/null
+  { [ -z "$out" ] && [ $rc -eq 0 ]; } || err "clean_work.py hook: expected no output and exit 0 in an empty project (got rc=$rc: $out)"
+fi
+keep_top=$(python3 -c 'import sys; sys.path.insert(0,"scripts"); import clean_work; print(*clean_work.KEEP_TOP)' 2>/dev/null)
+for n in $(grep -rhoE '\.gostack/[A-Za-z0-9_-]+/' principle.md skills agents | sed -E 's#\.gostack/([^/]+)/#\1#' | sort -u); do
+  case " $keep_top " in *" $n "*) ;; *) err "'.gostack/$n/' is named in principle.md, skills or agents but clean_work.py KEEP_TOP does not keep it" ;; esac
+done
+for f in skills/go/SKILL.md skills/go/flows/experiment.md agents/experimenter.md; do
+  grep -qF 'keep/' "$f" || err "$f: no mention of keep/"
+done
+grep -qF 'clean_work.py' principle.md || err "principle.md: no mention of clean_work.py"
+
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail
