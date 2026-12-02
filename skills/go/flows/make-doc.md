@@ -4,7 +4,7 @@ Use this for slides, an HTML page or explainer, or a similar file that people lo
 
 The format is the file extension in lower case, with no dot (`pptx`, `html`, `pdf`). "PPT", "slides", and "deck" mean `pptx`, unless the user names another format (for example, a PDF deck or HTML slides keeps that format).
 
-The goal must cover the format, the reader and the occasion, the language, and where the content comes from. Do not ask for a style. Use the style source below.
+The goal must cover the format, the reader and the occasion, the language, and where the content comes from. If the user did not give the reader and the occasion, ask before step 1. Do not assume them. Do not ask for a style. Use the style source below.
 
 The style source sets the look. It is a saved or named style. Pick one before step 1. Use the first that applies:
 - User style: a style that the user gives in this task, and does not say is for this task only. Save it to `.gostack/style/<format>.md` in the project: the user's words, and the path of any template or example file. If the file exists, update it: change only what the user's words change, and keep the other lines and the template path. Replace the whole file only if the user says to replace the style.

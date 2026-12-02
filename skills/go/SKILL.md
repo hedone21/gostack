@@ -15,7 +15,7 @@ Choose the flow from the table in section 3. Restate the goal and the finish con
 
 The user called the stack, so the work is not trivial. Always follow a flow, however small the change looks.
 
-The text after `/gostack:go` is always the task, even when it reads like a question, a complaint, or a talk about gostack itself. Then the flow is `investigate.md` (or `diagnose.md` if it asks for a fix). Do not answer it from your own reading.
+The text after `/gostack:go` is always the task, even when it reads like a question, a complaint, or a talk about gostack itself. Use the flow `investigate.md` for it (or `diagnose.md` if it asks for a fix). Do not answer it from your own reading.
 
 ## 2. Set up
 
@@ -26,13 +26,13 @@ The text after `/gostack:go` is always the task, even when it reads like a quest
 Order of your first actions:
 
 1. Write the goal and the finish condition (section 1). Ask intent questions if needed. Set up the work folder (section 2).
-2. Read the flow file (an absolute path under this skill folder, not the project).
-3. Your next call is the `Skill` or `Agent` call for the first step that is not `n/a`. Do not Read, search, or run anything else before it.
+2. Read the flow file with the `Read` tool (an absolute path under this skill folder, not the project).
+3. Your next call is the `Skill` or `Agent` call for the first step that is not `n/a`. Before it you may only make the checks that the flow or section 4 names (for example, the style source check in `.gostack/style/`, or the verify notes check in section 4). Do not read the user's files, search, or run anything else.
 
 Copy the flow steps into the todo list verbatim. If the session has no todo tool, write the steps as a numbered list in your first reply and update it at each step. A flow lists skills in order.
 
 - For each step that names a `gostack:` skill, invoke that skill with the Skill tool and follow it. Do not do the step's work yourself, even when the answer looks obvious. The agents do the work, and you read their summaries and run the checks.
-- Do not drop a step. A step is `n/a` only when its input does not exist (for example, there is no reference program). It is never `n/a` because the work is small, the answer is known, or you already read the files. Mark it `n/a: <step> - <reason>`.
+- Do not drop a step. A step is `n/a` only when its input does not exist (for example, there is no reference program), or when the flow itself says it is `n/a` for this case. It is never `n/a` because the work is small, the answer is known, or you already read the files. Mark it `n/a: <step> - <reason>`.
 - In your reply, write each skipped step as its own line in exactly this form: `n/a: <step> - <reason>`. The line starts with `n/a:` (a list marker before it is fine). `/gostack:audit` finds skipped steps by these lines.
 - Do not repeat a step that a skill already runs.
 
