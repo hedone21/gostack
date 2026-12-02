@@ -1000,11 +1000,12 @@ class TestRound2(Base):
         self.run_work(["sweep", "--apply"], p, shift=SHIFT)
         self.assertEqual(os.listdir(p / ".gostack" / "big"), ["t"])
 
-    def in_unshare(self, args, cwd, shift=0):
-        """Run work.py under `unshare -rm` with a slow git; bind-mount OUT on <cwd>/.gostack/big/x/m 1 s in."""
-        m = cwd / ".gostack" / "big" / "x" / "m"
+    def in_unshare(self, args, cwd, shift=0, name="x", delay=1):
+        """Run work.py under `unshare -rm` with a slow git (2 s per ls-files); bind-mount OUT on
+        <cwd>/.gostack/big/<name>/m `delay` seconds in."""
+        m = cwd / ".gostack" / "big" / name / "m"
         m.mkdir()
-        cmd = (f'{shlex.join(self.argv(args, shift))} & sleep 1; mount --bind "{self.out}" "{m}" || echo MOUNTFAIL; '
+        cmd = (f'{shlex.join(self.argv(args, shift))} & sleep {delay}; mount --bind "{self.out}" "{m}" || echo MOUNTFAIL; '
                f'wait $!')
         return subprocess.run(["unshare", "-rm", "sh", "-c", cmd], cwd=cwd, env=self.env(self.slow_git()),
                               capture_output=True, text=True, timeout=120)
@@ -1030,6 +1031,36 @@ class TestRound2(Base):
         self.assertEqual(snap(self.out), out_before, r.stdout + r.stderr)
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("mount", r.stdout)
+
+    @unittest.skipUnless(can_unshare(), "unshare -rm does not work here")
+    def test_sweep_does_not_delete_a_tombstone_through_a_mount_made_while_git_runs(self):
+        p = repo(self.T / "proj")
+        write(p / ".gostack" / "big" / "x.del" / "f", "f")
+        age(p / ".gostack" / "big" / "x.del", 3)
+        out_before = snap(self.out)
+        r = self.in_unshare(["sweep", "--apply"], p, SHIFT, name="x.del")
+        self.assertNotIn("MOUNTFAIL", r.stdout)
+        self.assertEqual(snap(self.out), out_before, r.stdout + r.stderr)
+        self.assertIn("mount", r.stdout)
+
+    @unittest.skipUnless(can_unshare(), "unshare -rm does not work here")
+    def test_end_does_not_delete_through_a_mount_made_after_its_scan(self):
+        p, paths = self.fixture()
+        out_before = snap(self.out)
+        r = self.in_unshare(["end", "x", "--apply"], p, delay=3)  # big's scan is done; git runs for rust
+        self.assertNotIn("MOUNTFAIL", r.stdout)
+        self.assertEqual(snap(self.out), out_before, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("mount", r.stdout)
+
+    def test_a_tombstone_next_to_its_idle_folder_is_cleared_in_one_sweep(self):
+        p = repo(self.T / "proj")
+        for n in ("x", "x.del"):
+            write(p / ".gostack" / "big" / n / "f", n)
+            age(p / ".gostack" / "big" / n, 3)
+        r = self.run_work(["sweep", "--apply"], p, shift=SHIFT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(os.listdir(p / ".gostack" / "big"), [])
 
     def test_unreadable_mount_table_at_the_last_look_deletes_nothing(self):
         p = repo(self.T / "proj")
