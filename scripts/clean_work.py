@@ -65,8 +65,8 @@ class Plan:
 
 def change_time(st, now, use_ctime):
     """When an entry last changed. ctime cannot be set by a user, so a copy made a moment ago with
-    `cp -a`, `mv` or `tar x` counts as new. A future mtime is ignored (the folder then ages from
-    its ctime). Nothing counts as newer than now."""
+    `cp -a`, `mv` or `tar x` counts as new. Used only for the --min-hours protection; the age
+    rule uses mtime. A future mtime is ignored here. Nothing counts as newer than now."""
     if not use_ctime:
         return min(st.st_mtime, now)
     t = st.st_ctime
