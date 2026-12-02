@@ -39,7 +39,7 @@ Each agent file fixes its default model and effort. The main session changes the
 | implementer | sonnet, medium | TDD: failing test first, then the smallest change. |
 | experimenter | sonnet, medium | Experiment scripts, smoke tests, result parsers, comparison with published scores. High when it writes the metric or the method itself, or must match a published setup in detail. |
 | analyst | sonnet, high | Root cause of an unknown problem, by hypotheses and evidence. Escalates to opus, then fable. |
-| reviewer | opus, xhigh | Strict review. Keeps only findings that a run proves. Uses sonnet (high) only for a small diff with a strong oracle, no risk area, and no design. |
+| reviewer | opus, high | Strict review. xhigh for a risk area or a design. Keeps only findings that a run proves. Uses sonnet (high) only for a small diff with a strong oracle, no risk area, and no design. |
 | aggregator | sonnet, medium | Merges and verifies parallel results. Uses opus (high) to integrate code or judge conflicts. |
 
 ## Flows

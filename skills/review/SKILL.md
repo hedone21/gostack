@@ -11,14 +11,16 @@ Run the tests and the linter yourself, and check for files changed outside the p
 
 ## 2. Pick the model
 
-Use the agent default (opus, xhigh) if any of these is true:
+Use opus if any of these is true:
 
 1. There is no oracle, or only a weak one. An oracle is a check that decides right or wrong by itself, such as a golden-output test or a failing-then-passing repro. Experiment, measurement, and parser scripts, and their results, have no oracle.
 2. The change touches a risk area: concurrency, numerical accuracy, security, data deletion, public API.
 3. The diff is large: more than 200 lines, or more than one module.
 4. The review is of a design.
 
-Otherwise pass both `model: "sonnet"` and `effort: "high"`. Without `effort`, the agent runs at its default, xhigh.
+Then pick the effort. Pass `effort: "xhigh"` if the change touches a risk area (item 2) or the review is of a design (item 4). Otherwise use the agent default, high.
+
+If none of the items is true, pass both `model: "sonnet"` and `effort: "high"`. Without `effort`, the agent runs at its default, high.
 
 Decide this before the review. Do not wait for a sonnet reviewer to report low confidence.
 
