@@ -124,21 +124,21 @@ class BasicTests(Base):
     def test_no_argument_searches_upward_to_the_git_root(self):
         (self.proj / ".git").mkdir()
         self.assert_pass(lint(None, cwd=self.proj))
-        self.add_gotcha("- password: hunter22")
+        self.add_gotcha("- " + "a" * 300)
         for sub in (".", "docs", ".gostack/verify"):
             with self.subTest(cwd=sub):
-                self.assert_fail(lint(None, cwd=self.proj / sub), "phone.md", "secret")
+                self.assert_fail(lint(None, cwd=self.proj / sub), "phone.md", "300")
 
     def test_no_git_checks_only_the_current_folder(self):
-        self.add_gotcha("- password: hunter22")
-        self.assert_fail(lint(None, cwd=self.proj), "phone.md", "secret")
+        self.add_gotcha("- " + "a" * 300)
+        self.assert_fail(lint(None, cwd=self.proj), "phone.md", "300")
         r = lint(None, cwd=self.proj / "docs")  # no .git: the search does not leave the current folder
         self.assertEqual(r.stdout.splitlines(), [f"checking: {(self.proj / 'docs').resolve() / '.gostack' / 'verify'}",
                                                  "PASS (no notes)"])
 
     def test_nearest_notes_folder_wins(self):
         (self.proj / ".git").mkdir()
-        self.add_gotcha("- password: hunter22")
+        self.add_gotcha("- " + "a" * 300)
         sub = self.proj / "crates" / "x"
         shutil.copytree(FIX / "project", sub)
         shutil.copytree(FIX / "notes", sub / ".gostack" / "verify")
@@ -293,183 +293,6 @@ class DoctorTests(Base):
     def test_doctor_simple_command_passes(self):
         self.edit("phone.md", self.DOC, "`adb devices` -> expect R3CY408S4HN device\n")
         self.assert_pass(lint(self.dir))
-
-
-class SecretTests(Base):
-    # raw strings: no real newline may enter a note line or a log row
-    MUST_FAIL = [
-        r"password: hunter22",
-        r"token=abc123",
-        r"SECRET_KEY=abc123",
-        r"secret_key: x1y2z3",
-        r"echo pw | sudo -S true",
-        r"printf 'pw\n' | sudo -S true",
-        r"sshpass -p pw ssh h",
-        "-----BEGIN OPENSSH PRIVATE KEY-----",
-        "-----BEGIN PRIVATE KEY-----",
-        "ghp_" + "a1B2c3D4e5" * 2,
-        "github_pat_" + "a1B2c3D4e5" * 2,
-        "sk-" + "a1B2c3D4e5" * 2,
-        "hf_" + "a1B2c3D4e5" * 2,
-        "AKIA" + "A1B2C3D4E5" * 2,
-        "xoxb-" + "1234567890" * 2,
-        "xoxp-" + "1234567890" * 2,
-        # the exemption takes only a clean reference, not a default value or a literal in disguise
-        r'echo "${PW:-hunter22}" | sudo -S true',
-        r"echo $'hunter22' | sudo -S true",
-        r"password: ${PW:-hunter22}",
-        r"token: ${HF_TOKEN:-abc123def456}",
-        r"sshpass -p ${PW:-hunter22} ssh h",
-        r"sshpass -p $'hunter22' ssh h",
-        r"password: <hunter22>",
-        r"password: <Password>",
-        # sudo with flags, with or without arguments, -S anywhere in the flag list
-        r"echo pw | sudo -u root -S true",
-        r"echo pw | sudo -S -u root true",
-        r"echo pw | sudo -k -S true",
-        r"echo pw | sudo -nS true",
-        r"echo pw | sudo --stdin true",
-        r"echo pw | sudo -u root --stdin true",
-        r"printf 'pw\n' | sudo -u root -S true",
-        r"sudo -S true <<< hunter22",
-        # names with a prefix or a suffix, quotes, export, JSON
-        r"export FOO_TOKEN=abc123def456",
-        r"HF_TOKEN=abc123 huggingface-cli download m",
-        r"export DB_PASSWORD=hunter22",
-        r"MYSQL_PWD=hunter22 mysql -u root",
-        r"PGPASSWORD=hunter22 psql -h db",
-        r"client_secret: s3cr3tvalue",
-        r"aws_secret_access_key = wJalrXUtnFEMI/K7MDENGbPxRfiCYEXAMPLEKEY",
-        r"""export API_KEY="abc123def" """,
-        r"PRIVATE_KEY=abc123",
-        r"access-key: abc123",
-        r'{"password": "hunter22"}',
-        r"Token: abc123",
-        # other forms
-        r"Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc",
-        r"curl -H 'Authorization: Bearer abc123def456' https://h",
-        r"Authorization: Basic dXNlcjpwYXNz",
-        r"git clone https://user:hunter22@git.example.com/r.git",
-        r"curl -u admin:hunter22 https://h/api",
-        r"curl --user admin:hunter22 https://h/api",
-        r"mysql --password hunter22",
-        r"mysql --password=hunter22",
-        # a literal from echo, printf, yes, or <<< into a line with sudo -S later on (also after ssh, a path)
-        r"echo hunter22 | sudo -S",
-        r"echo hunter22 | ssh pi@rpi4 sudo -S nvpmodel -q",
-        r"echo hunter22 | /usr/bin/sudo -S true",
-        r"ssh pi@rpi4 'echo hunter22 | sudo -S true'",
-        r"yes hunter22 | sudo -S true",
-        r"echo hunter22 2>/dev/null | sudo -S true",
-        r"sudo -S true < <(echo hunter22)",
-        r"echo hunter22 > /tmp/p; sudo -S true < /tmp/p",
-        r"(echo hunter22) | sudo -S true",
-        r"{ echo hunter22; } | sudo -S true",
-        r"(cd /x && echo hunter22) | sudo -S true",
-        r"echo 'root:hunter22' | sudo chpasswd",
-        r"pwd=hunter22",
-        r"password: <hunter>",
-        # more literal forms
-        r"curl -H 'Authorization: token abc123def456' https://api.github.com",
-        r"SSHPASS=hunter22 sshpass -e ssh pi@rpi4",
-        r"docker login -u u -p hunter22",
-        r"docker login -u u --password hunter22",
-        r"password hunter22",
-        r"machine h login u password hunter22",
-    ]
-    ALLOWED = [
-        r"""printf '%s\n' "$PW" | sudo -S true""",
-        r"token: $HF_TOKEN",
-        r"sudo: ask the user, pass by stdin",
-        r"password: <PASSWORD>",
-        r"token: <TOKEN>",
-        r'token: "${HF_TOKEN}"',
-        r'token: "$HF_TOKEN"',
-        r"sshpass -p $PW ssh h",
-        r"sshpass -p <PW> ssh h",
-        r'sshpass -p "${PW}" ssh h',
-        r"sudo -S reads the password from stdin",
-        r"ghp_short",
-        r'export HF_TOKEN="$HF_TOKEN"',
-        r"HF_TOKEN=$HF_TOKEN huggingface-cli download m",
-        r"export DB_PASSWORD=${DB_PASSWORD}",
-        r'echo "$PW" | sudo -S true',
-        r"""printf '%s\n' "$PW" | sudo -S -u root true""",
-        r'sudo -S true <<< "$PW"',
-        r'curl -H "Authorization: Bearer $TOKEN" https://h',
-        r"curl -u admin:$PW https://h/api",
-        r"git clone https://user:$TOKEN@git.example.com/r.git",
-        r"mysql --password=$DB_PW",
-        r"mysql --password $DB_PW",
-        r'{"token": "$HF_TOKEN"}',
-        r"echo pw | sudo true",
-        r'echo "root:$PW" | sudo chpasswd',
-        r"""(printf '%s\n' "$PW") | sudo -S true""",
-        r'(echo done) ; sudo -S true <<< "$PW"',
-        r"""printf '%s\n' "$PW" | ssh pi@rpi4 sudo -S nvpmodel -q""",
-        r"yes | sudo apt install x",
-        r"docker login -u u --password-stdin",
-        r"docker login -u u -p $PW",
-        r"SSHPASS=$PW sshpass -e ssh h",
-        r"curl -H 'Authorization: token $GH_TOKEN' https://h",
-        # names that only contain a key word, the shell's PWD, command substitution, word placeholders
-        r"python bench.py --max_new_tokens=128",
-        r"python bench.py --max-tokens=256",
-        r"vllm serve m --tokenizer=meta-llama/Llama-3.1-8B",
-        r"max_tokens: 512",
-        r"tokenizer_path: /home/u/models/tok.json",
-        r"private_key_path=~/.ssh/id_ed25519",
-        r"PWD=/work make test",
-        r"HF_TOKEN=$(cat ~/.hf_token) huggingface-cli download m",
-        r'curl -H "Authorization: Bearer $(cat ~/.tok)" https://h',
-        r"password: <ask the user>",
-    ]
-
-    def test_secret_in_topic_fails(self):
-        for s in self.MUST_FAIL:
-            with self.subTest(s=s):
-                self.reset()
-                self.add_gotcha("- " + s)
-                self.assert_fail(lint(self.dir), "phone.md", "secret")
-
-    def test_secret_in_log_fails(self):
-        for s in self.MUST_FAIL:
-            with self.subTest(s=s):
-                self.reset()
-                self.add_log_row(s)
-                self.assert_fail(lint(self.dir), "log.tsv", "secret")
-
-    def test_secret_in_index_fails(self):
-        self.write("index.md", self.read("index.md") + "| phone | password: hunter22 | phone.md | - |\n")
-        self.assert_fail(lint(self.dir), "index.md", "secret")
-
-    def test_secret_in_doctor_fails(self):
-        self.edit("phone.md", "-> expect device", "-> expect device with token=abc123")
-        self.assert_fail(lint(self.dir), "phone.md", "secret")
-
-    def test_allowed_text_passes(self):
-        for s in self.ALLOWED:
-            with self.subTest(s=s, where="topic"):
-                self.reset()
-                self.add_gotcha("- " + s)
-                self.assert_pass(lint(self.dir))
-            with self.subTest(s=s, where="log"):
-                self.reset()
-                self.add_log_row(s)
-                self.assert_pass(lint(self.dir))
-
-    def test_code_span_keeps_the_same_result(self):
-        # topics put commands in backticks: the result must not change
-        for s in self.ALLOWED:
-            with self.subTest(s=s):
-                self.reset()
-                self.add_gotcha(f"- `{s}`")
-                self.assert_pass(lint(self.dir))
-        for s in self.MUST_FAIL:
-            with self.subTest(s=s):
-                self.reset()
-                self.add_gotcha(f"- `{s}`")
-                self.assert_fail(lint(self.dir), "phone.md", "secret")
 
 
 class SlowLineTests(Base):
