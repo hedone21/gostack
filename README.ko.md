@@ -50,6 +50,7 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 | 실험 (새 run, 또는 저장된 결과의 재생) | [experiment](skills/go/flows/experiment.md) |
 | 질문에 답하기 (논문, 코드, 문서 조사) | [investigate](skills/go/flows/investigate.md) |
 | 증거로 문서 쓰기 (논문, 보고서, 심사 답변) | [write](skills/go/flows/write.md) |
+| 보여 줄 문서 만들기 (슬라이드, HTML 페이지) | [make-doc](skills/go/flows/make-doc.md) |
 
 `tdd`, `review`, `root-cause`, `experiment`, `swarm` skill은 흐름이 부르는 단계입니다. 직접 불러도 됩니다.
 

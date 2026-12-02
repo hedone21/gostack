@@ -36,6 +36,7 @@ Read the flow file (an absolute path under this skill folder, not the project). 
 | Run an experiment that measures quality, or replay stored results | `${CLAUDE_SKILL_DIR}/flows/experiment.md` |
 | Answer a question: survey papers, code, or documents | `${CLAUDE_SKILL_DIR}/flows/investigate.md` |
 | Write a document from evidence (paper, report, reply to reviewers) | `${CLAUDE_SKILL_DIR}/flows/write.md` |
+| Make a document to look at (slides, HTML page) | `${CLAUDE_SKILL_DIR}/flows/make-doc.md` |
 
 If no flow fits, build a plan from the same agents and skills. Show the plan in 3 lines and continue.
 

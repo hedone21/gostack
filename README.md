@@ -52,6 +52,7 @@ Each agent file fixes its default model and effort. The main session changes the
 | Run an experiment, or replay stored results | [experiment](skills/go/flows/experiment.md) |
 | Answer a question (papers, code, documents) | [investigate](skills/go/flows/investigate.md) |
 | Write a document from evidence (paper, report, reply to reviewers) | [write](skills/go/flows/write.md) |
+| Make a document to look at (slides, HTML page) | [make-doc](skills/go/flows/make-doc.md) |
 
 The skills `tdd`, `review`, `root-cause`, `experiment`, and `swarm` are the steps that flows call. You can also call them directly.
 
