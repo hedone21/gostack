@@ -26,7 +26,7 @@ The text after `/gostack:go` is always the task, even when it reads like a quest
 Order of your first actions:
 
 1. Write the goal and the finish condition (section 1). Ask intent questions if needed. Set up the work folder (section 2).
-2. Read the flow file with the `Read` tool (an absolute path under this skill folder, not the project).
+2. Read the flow file with the `Read` tool (the path is in the table below; it is under this skill folder, not the project). Do not list the folder.
 3. Your next call is the `Skill` or `Agent` call for the first step that is not `n/a`. Before it you may only make the checks that the flow or section 4 names (for example, the style source check in `.gostack/style/`, or the verify notes check in section 4). Do not read the user's files, search, or run anything else.
 
 Copy the flow steps into the todo list verbatim. If the session has no todo tool, write the steps as a numbered list in your first reply and update it at each step. A flow lists skills in order.
