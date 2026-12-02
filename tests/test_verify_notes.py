@@ -138,7 +138,7 @@ class CapTests(Base):
         self.assert_fail(lint(self.dir), "phone.md", "chars")
 
     def test_topic_char_cap_boundary(self):
-        for _ in range(8):
+        for _ in range(7):
             self.add_gotcha("- " + "b" * 250)  # lines under the 300-char line cap
         base = len(self.read("phone.md"))
         self.add_gotcha("- " + "a" * (2400 - base - 3))  # + "\n" and the "- " already counted
@@ -316,6 +316,7 @@ class SecretTests(Base):
         r"yes hunter22 | sudo -S true",
         r"echo hunter22 2>/dev/null | sudo -S true",
         r"sudo -S true < <(echo hunter22)",
+        r"echo hunter22 > /tmp/p; sudo -S true < /tmp/p",
         r"echo 'root:hunter22' | sudo chpasswd",
         r"pwd=hunter22",
         r"password: <hunter>",
