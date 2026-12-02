@@ -300,6 +300,8 @@ class SecretTests(Base):
     MUST_FAIL = [
         r"password: hunter22",
         r"token=abc123",
+        r"SECRET_KEY=abc123",
+        r"secret_key: x1y2z3",
         r"echo pw | sudo -S true",
         r"printf 'pw\n' | sudo -S true",
         r"sshpass -p pw ssh h",
