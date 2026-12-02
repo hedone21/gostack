@@ -7,9 +7,12 @@ A task folder is a real folder PROJECT/.gostack/<slug>. Its age is the newest mt
 mtime counts as now) of the folder and everything under it; age and eviction order use it.
 ctime (which chmod, tar, cp -al reset) only protects a task changed in the last --min-hours.
 Nothing is deleted outside the task folders, and no symlink is ever followed.
-Kept: any `keep` entry at any depth, git-tracked files, verify/, style/, top-level files.
-When in doubt a task is skipped: a `.git` inside, a mount point inside, a symlinked or
-git-versioned .gostack, an unreadable mount table, a failing `git ls-files`.
+Kept: any `keep` entry at any depth, a folder that holds a `.git` (folder or file) with all
+in it, git-tracked files, verify/, style/, top-level files. Kept bytes do not count for the cap;
+--apply names the kept repo folders of an expired task, or all of them when they keep the
+total over the cap. When in doubt nothing is deleted: a task with a mount point inside is
+skipped (and named), and a symlinked or git-versioned .gostack, an unreadable mount table
+or a failing `git ls-files` stops the run.
 Without --apply this is a dry run. Exit 0 in every case a hook may meet, 2 for a usage error.
 """
 import argparse
@@ -43,6 +46,7 @@ class Task:
     age: float = 0.0                          # newest mtime, clamped to now: age rule and eviction order
     temp: list = field(default_factory=list)  # top-most temp entries
     temp_bytes: int = 0
+    repos: list = field(default_factory=list)  # (slug/rel path, bytes) of kept folders that hold a .git
 
 
 @dataclass
@@ -91,6 +95,7 @@ def scan_task(path, tracked_files, tracked_dirs, now, use_ctime, mounts):
     p = str(path)
     if any(m == p or m.startswith(p.rstrip("/") + "/") for m in mounts):
         raise Skip("mount point inside")
+    repos = []
     st0 = os.lstat(path)
     last, age = change_time(st0, now, use_ctime), min(st0.st_mtime, now)
 
@@ -100,9 +105,10 @@ def scan_task(path, tracked_files, tracked_dirs, now, use_ctime, mounts):
         prot, temps, size = False, [], 0
         with os.scandir(d) as it:
             entries = list(it)
+        if not kept and any(e.name == ".git" for e in entries):  # a git repo or worktree: kept whole
+            repos.append(("/".join(rel), tree_bytes(d)))
+            kept = prot = True
         for e in entries:
-            if e.name == ".git":
-                raise Skip(".git inside")
             st = e.stat(follow_symlinks=False)
             last = max(last, change_time(st, now, use_ctime))
             age = max(age, min(st.st_mtime, now))
@@ -127,7 +133,7 @@ def scan_task(path, tracked_files, tracked_dirs, now, use_ctime, mounts):
         return prot, temps, size
 
     _, temps, size = visit(p, (Path(path).name,), False)
-    return Task(Path(path), last, age, temps, size)
+    return Task(Path(path), last, age, temps, size, repos)
 
 
 def scan(gostack, tracked_files, tracked_dirs, now, use_ctime, mounts):
@@ -295,6 +301,27 @@ def over_cap_line(tasks, after, cap, min_hours):
             f"not deleted (changed in the last {min_hours:g} h or delete failed): {names}{more}")
 
 
+def repo_line(tasks, now, days, after, cap):
+    """One line naming kept repo folders of expired tasks, or all of them when they keep the
+    total over the cap. None when there is nothing to say."""
+    total = sum(b for t in tasks for _, b in t.repos)
+    pick = [r for t in tasks for r in t.repos if after + total > cap or t.age < now - days * DAY]
+    if not pick:
+        return None
+    names = ", ".join(f"{safe(n, 80)} {kb(b)} KB" for n, b in pick[:MAX_LINES])
+    more = f", +{len(pick) - MAX_LINES} more" if len(pick) > MAX_LINES else ""
+    return f"gostack: kept git repo folders (not deleted; ask the user if they can go): {names}{more}"
+
+
+def skipped_lines(skipped):
+    """One line per reason for tasks that were left alone."""
+    by = {}
+    for slug, why in skipped:
+        by.setdefault(why, []).append(safe(slug, 60))
+    return [f"gostack: not cleaned ({why}): {', '.join(n[:MAX_LINES])}"
+            + (f", +{len(n) - MAX_LINES} more" if len(n) > MAX_LINES else "") for why, n in by.items()]
+
+
 def emit(lines, limit):
     """Print lines. With a limit: at most that many, then one '+N more' line."""
     lines = [safe(x) for x in lines]
@@ -338,6 +365,7 @@ def clean(a):
                  for t, why in p.delete]
         if p.over_cap_recent:
             lines.append(over_cap_line(p.over_cap_recent, p.after, cap, a.min_hours))
+        lines += [x for x in [repo_line(tasks, now, a.days, p.after, cap)] if x]
         lines += warnings
         lines += [f"skipped: {safe(slug, 60)} ({why})" for slug, why in skipped]
         lines.append(f"temp: {kb(p.before)} KB before, {kb(p.after)} KB after, cap {kb(cap)} KB")
@@ -372,6 +400,8 @@ def clean(a):
     if after > cap:
         left = p.recent + [t for t in failed if t not in p.recent]
         lines.append(over_cap_line(left, after, cap, a.min_hours))
+    lines += [x for x in [repo_line(tasks, now, a.days, after, cap)] if x]
+    lines += skipped_lines(skipped)
     emit(lines + warnings + errors, MAX_LINES)
     return 0
 
