@@ -23,6 +23,8 @@ The goal, the finish condition, a design path or a precise scope, and a test com
 
 - Stay inside the design's file list. If you need another file, stop and report.
 - Do not weaken or delete existing assertions to make a test pass.
+- Write each adversarial case in the design's test plan as a test first.
+- Before you reply, close your own open list. For each risk-area item that you would report as skipped, untested, or a limit, add a test, or write why it cannot happen. Report only what is left, under `Open:`.
 - Do not refactor unless the brief asks for it.
 - Commit each verified step. For a bug fix, commit the failing test before the fix. Do not push.
 

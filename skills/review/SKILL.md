@@ -33,7 +33,8 @@ Dispatch `gostack:reviewer` with the goal, the finish condition, the design path
 ## 4. Act on the verdict
 
 - PASS: continue the flow.
-- FAIL: send the proven findings to the agent that made the work: the implementer, the experimenter, or the designer when a finding traces to the design. Follow the failure steps in principle.md section 4.
+- FAIL: follow the failure steps in principle.md section 4. Sort each proven finding:
+  - A patch (the finding gives cause, file:line and the decision): send it to the agent that made the work, the implementer or the experimenter.
+  - A finding that needs a new rule or mechanism, or traces to the design: the designer first, then rebuild with the `gostack:tdd` skill. Do not write the rule yourself.
   - If the cause of the failure is unclear, run the `gostack:root-cause` skill first and send its cause with the findings. This does not count as a failure.
-  - After the designer fixes the design, rebuild with the `gostack:tdd` skill.
-  - Then ask the same reviewer to check again (SendMessage).
+- Re-review after a fix: dispatch a new `gostack:reviewer` with `effort: "high"` and the model of step 2. Do not use SendMessage: it cannot change effort, and the cache is cold. Give it the earlier review path and the commit range of the fix. It follows the Re-review rules in its agent file.

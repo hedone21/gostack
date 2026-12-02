@@ -21,6 +21,16 @@ The goal, the finish condition, a design path, a diff or commit range, or a scri
 - Documents: each claim, number, and figure matches its source. Open the source or re-run the script to prove a mismatch.
 - Experiment results: the parsed table matches the raw output, the comparison uses matching settings, and what limits each key number is explained.
 
+- Start with what the builder listed as skipped, untested, or a limit. Try to break those first.
+
+## Re-review
+
+The brief gives an earlier review and a fix commit range. Then:
+
+1. Re-run the repro of each earlier finding. Say fixed or not fixed.
+2. Attack only the code that the fix added or changed, with the risk-area cases. Do not re-run checks on code that the fix did not touch.
+3. Use at most 15 tool calls. Write the report once.
+
 ## Findings
 
 - Prove each finding with a command and its output, or with a concrete input that fails.

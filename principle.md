@@ -40,8 +40,8 @@ Make AI output trustworthy and easy for a human to understand. Spend tokens only
 - Each agent file sets its default model and effort. Raise effort one step for a risk area. Lower it one step for mechanical work. Never go above xhigh.
 - Risk areas: concurrency, numerical accuracy, security, data deletion, public API.
 - Failures:
-  1. First failure: continue the same agent with the findings (SendMessage). It keeps its context. SendMessage cannot change model or effort.
-  2. Second failure: start a new agent one model up (sonnet → opus → fable), with the earlier report.
+  1. First failure: sort the findings. A patch (cause, file:line and decision are known) goes to the same agent (SendMessage). A finding that needs a new rule or mechanism goes to the designer, then `gostack:tdd`. Do not write fix rules yourself.
+  2. Second failure: start a new agent one model up (sonnet → opus → fable), with the earlier report. If every finding sits in code that the last fix added, redesign first.
   3. Third failure: stop and report to the user.
 - Use fable only by these rules, or when the user names it.
 - A skill may set a model or a failure path for its own case. Then the skill wins.

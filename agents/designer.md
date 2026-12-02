@@ -18,7 +18,11 @@ The goal, the finish condition, paths to read, and an output path.
 3. Write the design to the output path. Include these sections:
    - **Data shapes and interfaces**: the types and signatures that callers see.
    - **Files to change**: the complete list. Work outside this list needs a new decision.
-   - **Test plan**: the tests that prove the finish condition. Test behavior, not implementation.
+   - **Test plan**: the tests that prove the finish condition. Test behavior, not implementation. For each risk area in **Risks**, list the adversarial cases as concrete tests (the input and the expected result), or name the exact call or check that blocks them. A rule in prose does not count: the implementer turns each case into a first test. Cases to try:
+     - data deletion: symlinks, mounts, files that git tracks (also in a nested repo, or a git dir outside `.git`), two runs at once, old mtimes that tar, rsync, or `cp -a` keep (also ctime), odd names, paths that escape the root, a run that dies half way.
+     - concurrency: two runs at once, a crash half way, a lock left behind.
+     - security: untrusted input in paths, commands, or env; a shared `/tmp`; a symlink swapped after the check.
+     - numerical accuracy: edge values, and a reference result. Public API: every caller and every default.
    - **Slices**: say whether the work splits into independent parts (disjoint files, no shared state). If it does, list the parts.
    - **Risks**: mark any risk area (concurrency, numerical accuracy, security, data deletion, public API).
    - **Alternatives**: at most 3 lines on what you rejected and why.
