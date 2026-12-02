@@ -63,7 +63,7 @@ The skill `verify-notes` keeps short, proven notes on how to verify (device id, 
 - Sonnet does most of the work. Opus and Fable run only at judgment points.
 - One review per unit. No multi-model panels, no parallel candidates for the same task.
 - Mechanical checks (tests, lint, scope) run as scripts, not as model calls.
-- Subagents get file paths and return short summaries. Details stay in `.gostack/<task>/`.
+- Subagents get file paths and return short summaries. Details go to a notes folder in `/tmp`, and at the end of the task only the `summary*` files stay there.
 - The first retry continues the same agent, so it does not read everything again. The model is raised only after a second failure.
 
 ## Development
