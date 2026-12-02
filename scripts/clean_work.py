@@ -3,9 +3,10 @@
 
 Usage: clean_work.py (PROJECT | --project-env) [--apply] [--days 14] [--max-mb 1024] [--min-hours 24]
 
-A task folder is a real folder PROJECT/.gostack/<slug>. Its last change is the newest
-change time (ctime, and mtime when it is not in the future) of the folder and everything
-under it. Nothing is deleted outside the task folders, and no symlink is ever followed.
+A task folder is a real folder PROJECT/.gostack/<slug>. Its age is the newest mtime (a future
+mtime counts as now) of the folder and everything under it; age and eviction order use it.
+ctime (which chmod, tar, cp -al reset) only protects a task changed in the last --min-hours.
+Nothing is deleted outside the task folders, and no symlink is ever followed.
 Kept: any `keep` entry at any depth, git-tracked files, verify/, style/, top-level files.
 When in doubt a task is skipped: a `.git` inside, a mount point inside, a symlinked or
 git-versioned .gostack, an unreadable mount table, a failing `git ls-files`.
@@ -38,7 +39,8 @@ class Skip(Exception):
 @dataclass(eq=False)
 class Task:
     path: Path
-    last_change: float
+    last_change: float                        # newest ctime: protects the last --min-hours
+    age: float = 0.0                          # newest mtime, clamped to now: age rule and eviction order
     temp: list = field(default_factory=list)  # top-most temp entries
     temp_bytes: int = 0
 
@@ -89,11 +91,12 @@ def scan_task(path, tracked_files, tracked_dirs, now, use_ctime, mounts):
     p = str(path)
     if any(m == p or m.startswith(p.rstrip("/") + "/") for m in mounts):
         raise Skip("mount point inside")
-    last = change_time(os.lstat(path), now, use_ctime)
+    st0 = os.lstat(path)
+    last, age = change_time(st0, now, use_ctime), min(st0.st_mtime, now)
 
     def visit(d, rel, kept):
         """(protected, top-most temp entries, temp bytes) of folder d. kept: d is inside a kept entry."""
-        nonlocal last
+        nonlocal last, age
         prot, temps, size = False, [], 0
         with os.scandir(d) as it:
             entries = list(it)
@@ -102,6 +105,7 @@ def scan_task(path, tracked_files, tracked_dirs, now, use_ctime, mounts):
                 raise Skip(".git inside")
             st = e.stat(follow_symlinks=False)
             last = max(last, change_time(st, now, use_ctime))
+            age = max(age, min(st.st_mtime, now))
             r = rel + (e.name,)
             is_dir = stat.S_ISDIR(st.st_mode)
             if kept or e.name == KEEP_SUB or r in tracked_files:
@@ -123,7 +127,7 @@ def scan_task(path, tracked_files, tracked_dirs, now, use_ctime, mounts):
         return prot, temps, size
 
     _, temps, size = visit(p, (Path(path).name,), False)
-    return Task(Path(path), last, temps, size)
+    return Task(Path(path), last, age, temps, size)
 
 
 def scan(gostack, tracked_files, tracked_dirs, now, use_ctime, mounts):
@@ -179,11 +183,11 @@ def plan(tasks, now, days, cap, min_hours):
     recent_cut = now - min_hours * HOUR  # a task changed after this is never deleted
     cand = [t for t in tasks if t.temp]
     before = sum(t.temp_bytes for t in cand)
-    delete = [(t, "age") for t in cand if t.last_change < now - days * DAY and t.last_change <= recent_cut]
+    delete = [(t, "age") for t in cand if t.age < now - days * DAY and t.last_change <= recent_cut]
     after = before - sum(t.temp_bytes for t, _ in delete)
     chosen = {id(t) for t, _ in delete}
     reserve = []
-    for t in sorted(cand, key=lambda t: t.last_change):
+    for t in sorted(cand, key=lambda t: t.age):
         if id(t) in chosen or t.last_change > recent_cut or t.temp_bytes == 0:
             continue
         if after > cap:
@@ -238,8 +242,8 @@ def remove(path, errors):
 
 
 def restore_mtimes(path, last_change):
-    """Deleting entries sets folder mtimes to now. Put them back (ctime cannot be set, so with ctime
-    a half-deleted task is protected for one more period; that is the safe direction)."""
+    """Deleting entries sets folder mtimes to now. Put them back to the task's age, so a half-deleted
+    task keeps its age (ctime cannot be set, so it is protected for --min-hours more)."""
     for d, dirs, _ in os.walk(path):
         for p in [d] + [os.path.join(d, n) for n in dirs]:
             try:
@@ -272,7 +276,7 @@ def apply_task(t, tracked_files, tracked_dirs, now, use_ctime, mounts):
         except OSError:
             pass
     if os.path.isdir(t.path) and not os.path.islink(t.path):
-        restore_mtimes(t.path, t.last_change)
+        restore_mtimes(t.path, t.age)
     return errors, freed
 
 
@@ -330,7 +334,7 @@ def clean(a):
     tasks, warnings, skipped = scan(gostack, tracked_files, tracked_dirs, now, use_ctime, mounts)
     p = plan(tasks, now, a.days, cap, a.min_hours)
     if not a.apply:
-        lines = [f"would delete: {safe(t.path.name, 60)} ({kb(t.temp_bytes)} KB, last change {stamp(t.last_change)}, {why})"
+        lines = [f"would delete: {safe(t.path.name, 60)} ({kb(t.temp_bytes)} KB, last change {stamp(t.age)}, {why})"
                  for t, why in p.delete]
         if p.over_cap_recent:
             lines.append(over_cap_line(p.over_cap_recent, p.after, cap, a.min_hours))
