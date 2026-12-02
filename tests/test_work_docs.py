@@ -50,6 +50,10 @@ class TestDocs(unittest.TestCase):
         self.assertIn("If `target` is a symlink, `<rust>` is not deleted", s2)
         self.assertIn("A repo inside `<big>` is deleted with it", s2)
 
+    def test_go_skill_says_what_to_do_on_a_reused_slug(self):
+        s2 = section(text("skills/go/SKILL.md"), 2)
+        self.assertIn("If it prints `slug reused`, choose a new slug, unless you resume an earlier task.", s2)
+
     def test_brief_template_has_notes_output_and_work_line(self):
         s4 = section(text("skills/go/SKILL.md"), 4)
         self.assertIn("Output: <notes>/<file>", s4)

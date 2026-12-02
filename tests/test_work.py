@@ -6,6 +6,7 @@ The helper `run` needs a cwd and refuses a cwd inside this repo, so no test can 
 """
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -759,11 +760,11 @@ class TestSweep(Base):
         self.assertEqual(b.returncode, 0, out)
         self.assertTrue((x["big"] / "new-result.log").exists(), out)
         self.assertTrue((x["big"] / "old.log").exists(), out)
-        self.assertEqual([n for n in os.listdir(p / ".gostack" / "big") if n.startswith(".del")], [])
+        self.assertEqual(sorted(os.listdir(p / ".gostack" / "big")), ["x", "y"])  # no tombstone left
 
     def test_sweep_removes_a_stale_tombstone(self):
         p = repo(self.T / "proj")
-        tomb = self.mk(p, ".gostack/big/.del-a", 3)
+        tomb = self.mk(p, ".gostack/big/a.del", 3)
         r = self.run_work(["sweep", "--apply"], p, shift=SHIFT)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertFalse(tomb.exists())
@@ -780,9 +781,9 @@ class TestSweep(Base):
             r = self.run_work(["sweep", "--apply"], p, shift=SHIFT)
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
             self.assertIn("could not delete", r.stdout)
-            self.assertTrue((a.parent / ".del-a" / "ro" / "f").exists())  # left as a tombstone; the next sweep retries
+            self.assertTrue((a.parent / "a.del" / "ro" / "f").exists())  # left as a tombstone; the next sweep retries
         finally:
-            for ro in (a / "ro", a.parent / ".del-a" / "ro"):
+            for ro in (a / "ro", a.parent / "a.del" / "ro"):
                 if ro.exists():
                     ro.chmod(0o755)
 
@@ -942,6 +943,142 @@ class TestConcurrent(Base):
             gone = (".gostack/big/a", "target/scratch/gostack-a", "build-gostack-a")
             self.assertEqual(snap(p), {k: v for k, v in before.items()
                                        if not any(k == g or k.startswith(g + "/") for g in gone)})
+
+
+class TestRound2(Base):
+    """review2.md round 2: tombstones (G1), a mount made while git runs (W1), the output cap (C1), put-back (T4)."""
+
+    def slow_git(self):
+        wrap = self.T / "bin"
+        wrap.mkdir(exist_ok=True)
+        (wrap / "git").write_text(f'#!/bin/sh\ncase "$*" in *ls-files*) sleep 2;; esac\nexec {shutil.which("git")} "$@"\n')
+        (wrap / "git").chmod(0o755)
+        return {"PATH": f"{wrap}:{os.environ['PATH']}"}
+
+    def failed_sweep(self, p, rels):
+        """Make each folder idle with a read-only subfolder, sweep +3 d: the delete fails. Returns the run."""
+        for rel in rels:
+            write(p / rel / "ro" / "f", "f")
+            age(p / rel, 3)
+            (p / rel / "ro").chmod(0o555)
+        r = self.run_work(["sweep", "--apply"], p, shift=SHIFT)
+        for dp, dns, _ in os.walk(p):
+            for n in dns:
+                os.chmod(os.path.join(dp, n), 0o755)
+        return r
+
+    def test_a_tombstone_is_git_ignored(self):
+        if os.getuid() == 0:
+            self.skipTest("root deletes everything")
+        p = repo(self.T / "proj")
+        self.start("x", p)
+        shutil.rmtree(self.base)  # notes gone (reboot): only the folders count
+        r = self.failed_sweep(p, ["build-gostack-x", "target/scratch/gostack-x", ".gostack/big/x"])
+        self.assertIn("could not delete", r.stdout)
+        self.assertEqual(git(p, "status", "--porcelain", "--untracked-files=all"), "")
+
+    def test_a_tracked_tombstone_is_kept(self):
+        if os.getuid() == 0:
+            self.skipTest("root deletes everything")
+        p = repo(self.T / "proj")
+        rels = ["build-gostack-x", ".gostack/big/x"]
+        self.failed_sweep(p, rels)
+        tombs = [str(f.relative_to(p)) for rel in rels for f in (p / rel).parent.glob("*/ro/f")
+                 if f.parent.parent.name != Path(rel).name]
+        self.assertEqual(len(tombs), 2, tombs)
+        git(p, "add", "-f", *tombs)
+        git(p, "commit", "-qm", "an agent commits everything")
+        r = self.run_work(["sweep", "--apply"], p, shift=SHIFT)
+        self.assertEqual(git(p, "status", "--porcelain"), "", r.stdout)
+        self.assertEqual(r.stdout.count("holds files that git tracks"), 2, r.stdout)
+
+    def test_a_refused_folder_gets_no_tombstone(self):
+        p = repo(self.T / "proj")
+        t = write(p / ".gostack" / "big" / "t" / "f", "t")
+        git(p, "add", "-f", ".gostack/big/t/f")
+        age(t.parent, 3)
+        self.run_work(["sweep", "--apply"], p, shift=SHIFT)
+        self.assertEqual(os.listdir(p / ".gostack" / "big"), ["t"])
+
+    def in_unshare(self, args, cwd, shift=0):
+        """Run work.py under `unshare -rm` with a slow git; bind-mount OUT on <cwd>/.gostack/big/x/m 1 s in."""
+        m = cwd / ".gostack" / "big" / "x" / "m"
+        m.mkdir()
+        cmd = (f'{shlex.join(self.argv(args, shift))} & sleep 1; mount --bind "{self.out}" "{m}" || echo MOUNTFAIL; '
+               f'wait $!')
+        return subprocess.run(["unshare", "-rm", "sh", "-c", cmd], cwd=cwd, env=self.env(self.slow_git()),
+                              capture_output=True, text=True, timeout=120)
+
+    @unittest.skipUnless(can_unshare(), "unshare -rm does not work here")
+    def test_sweep_does_not_delete_through_a_mount_made_while_git_runs(self):
+        p = repo(self.T / "proj")
+        write(p / ".gostack" / "big" / "x" / "f", "f")
+        age(p / ".gostack" / "big" / "x", 3)
+        out_before = snap(self.out)
+        r = self.in_unshare(["sweep", "--apply"], p, SHIFT)
+        self.assertNotIn("MOUNTFAIL", r.stdout)
+        self.assertEqual(snap(self.out), out_before, r.stdout + r.stderr)
+        self.assertIn("mount", r.stdout)
+        self.assertTrue((p / ".gostack" / "big" / "x" / "f").exists())  # put back at its name
+
+    @unittest.skipUnless(can_unshare(), "unshare -rm does not work here")
+    def test_end_does_not_delete_through_a_mount_made_while_git_runs(self):
+        p, paths = self.fixture()
+        out_before = snap(self.out)
+        r = self.in_unshare(["end", "x", "--apply"], p)
+        self.assertNotIn("MOUNTFAIL", r.stdout)
+        self.assertEqual(snap(self.out), out_before, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("mount", r.stdout)
+
+    def test_unreadable_mount_table_at_the_last_look_deletes_nothing(self):
+        p = repo(self.T / "proj")
+        a = write(p / ".gostack" / "big" / "a" / "f", "f")
+        age(a.parent, 3)
+        code = ("import builtins, runpy, sys, time\nt = time.time\ntime.time = lambda: t() + %d\n_o = builtins.open\n"
+                "n = [0]\ndef op(f, *a, **k):\n    if f == '/proc/self/mountinfo':\n        n[0] += 1\n"
+                "        if n[0] > 1: raise PermissionError(13, 'denied')\n    return _o(f, *a, **k)\n"
+                "builtins.open = op\nsys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')") % SHIFT
+        r = subprocess.run([sys.executable, "-c", code, str(SCRIPT), "sweep", "--apply"], cwd=p, env=self.env(),
+                           capture_output=True, text=True, timeout=120)
+        self.assertTrue(a.exists(), r.stdout + r.stderr)
+        self.assertIn("mount table", r.stdout)
+        self.assertEqual(r.returncode, 1, r.stdout)
+
+    def idle_links(self, root, n=6):
+        big = root / ".gostack" / "big"
+        big.mkdir(parents=True, exist_ok=True)
+        for i in range(n):
+            os.symlink(self.out, big / f"l{i}")
+            os.utime(big / f"l{i}", (time.time(),) * 2, follow_symlinks=False)
+
+    def test_the_cap_does_not_hide_why_start_failed(self):
+        root = repo(self.T / "root")
+        self.idle_links(root)
+        r = self.run_work(["start", "x"], root, base=write(self.T / "basefile", "x"), shift=SHIFT)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("gostack: refused", r.stdout)
+
+    def test_the_cap_does_not_hide_the_reuse_warning(self):
+        root = repo(self.T / "root")
+        write(self.start("x", root)["notes"] / "design.md", "earlier task")
+        self.idle_links(root)
+        r = self.run_work(["start", "x"], root, shift=SHIFT)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("gostack: slug reused", r.stdout)
+
+    def test_start_reports_a_tombstone_of_its_slug(self):
+        if os.getuid() == 0:
+            self.skipTest("root deletes everything")
+        p = repo(self.T / "proj")
+        self.failed_sweep(p, [".gostack/big/x"])
+        before = snap(p)
+        r = self.run_work(["start", "x"], p)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        tomb = [l for l in r.stdout.splitlines() if "an earlier sweep left" in l]
+        self.assertEqual(len(tomb), 1, r.stdout)
+        self.assertIn(".gostack/big/x", tomb[0])
+        self.assertEqual({k: v for k, v in snap(p).items() if k in before}, before)
 
 
 if __name__ == "__main__":
