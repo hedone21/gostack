@@ -8,7 +8,9 @@ Prints `FAIL: <file>:<line>: <reason>` and `HINT: <text>` lines, then `PASS` or 
 Exit 0 when there is no FAIL (hints are allowed), else 1.
 """
 import argparse
+import os
 import re
+import stat
 import sys
 from datetime import date
 from pathlib import Path
@@ -91,10 +93,12 @@ def real_date(s):
 class Lint:
     def __init__(self, folder, today):
         self.dir = Path(folder)
-        self.root = self.dir.resolve().parent.parent
+        self.dir_real = Path(os.path.realpath(folder))
+        self.root = self.dir_real.parent.parent
         self.today = today
         self.out = []
         self.fails = 0
+        self.texts = {}  # name in the folder -> text, or None after a FAIL
 
     def fail(self, file, line, reason):
         self.out.append(f"FAIL: {file}:{line}: {reason}")
@@ -102,6 +106,55 @@ class Lint:
 
     def hint(self, file, line, text):
         self.out.append(f"HINT: {file}:{line}: {text}")
+
+    def read(self, name):
+        """The text of a regular file in the folder, or None after a FAIL. Never opens a FIFO or a symlink."""
+        if name not in self.texts:
+            text = None
+            try:
+                if not stat.S_ISREG(os.lstat(self.dir / name).st_mode):
+                    self.fail(name, 1, "not a regular file (symlink, folder, or special file)")
+                else:
+                    text = (self.dir / name).read_text(encoding="utf-8", errors="replace")
+            except (OSError, ValueError) as e:
+                self.fail(name, 1, f"cannot read: {getattr(e, 'strerror', None) or e}")
+            self.texts[name] = text
+        return self.texts[name]
+
+    def names(self):
+        """Every entry under the folder. Symlinked folders and folders named *.md are entries, not entered."""
+        out = []
+
+        def onerror(e):
+            self.fail(self.rel(e.filename), 1, f"cannot list: {e.strerror or e}")
+
+        for top, dirs, files in os.walk(self.dir, onerror=onerror):
+            for d in list(dirs):
+                if os.path.islink(os.path.join(top, d)) or d.endswith(".md"):
+                    dirs.remove(d)
+                    out.append(self.rel(os.path.join(top, d)))
+            out += [self.rel(os.path.join(top, f)) for f in files]
+        return sorted(out)
+
+    def rel(self, path):
+        try:
+            return Path(path).relative_to(self.dir).as_posix()
+        except ValueError:
+            return str(path)
+
+    def resolve(self, f, bases):
+        """(real path, None) of the first existing f under bases, or (None, reason). Must be inside the project."""
+        try:
+            for base in bases:
+                cand = os.path.join(base, f)
+                if os.path.exists(cand):
+                    real = os.path.realpath(cand)
+                    if not Path(real).is_relative_to(self.root):
+                        return None, f"{f} is outside the project"
+                    return real, None
+        except (OSError, ValueError):
+            return None, f"{f} is not a usable path"
+        return None, f"{f} does not exist"
 
     def caps(self, name, text, cap):
         n = len(text.splitlines())
@@ -111,41 +164,56 @@ class Lint:
             self.fail(name, 1, f"{len(text)} chars, cap is {cap[1]} chars")
 
     def run(self):
-        index_files = self.index()
-        for p in sorted(self.dir.glob("*.md")):
-            if p.name != "index.md":
-                if p.name not in index_files:
-                    self.fail(p.name, 1, "topic file is not listed in index.md")
-                self.topic(p)
-        self.log()
-        self.secrets()
+        names = self.names()
+        listed = self.index(names)
+        for name in names:
+            text = self.read(name)
+            if name in ("index.md", "log.tsv") or text is None:
+                continue
+            if not name.endswith(".md"):
+                self.fail(name, 1, "not allowed here: only index.md, log.tsv, and .md topic files")
+                continue
+            if str(self.dir_real / name) not in listed:
+                self.fail(name, 1, "topic file is not listed in index.md")
+            self.topic(name, text)
+        self.log(names)
+        for name, text in self.texts.items():
+            for i, l in enumerate((text or "").splitlines(), 1):
+                hit = secret_hit(l)
+                if hit:
+                    self.fail(name, i, f"possible secret ({hit})")
         self.out.append("PASS" if not self.fails else f"FAIL ({self.fails})")
         return 0 if not self.fails else 1
 
-    def index(self):
-        p = self.dir / "index.md"
-        if not p.is_file():
+    def index(self, names):
+        if "index.md" not in names:
             self.fail("index.md", 1, "missing")
             return set()
-        text = p.read_text(encoding="utf-8", errors="replace")
+        text = self.read("index.md")
+        if text is None:
+            return set()
         lines = text.splitlines()
         self.caps("index.md", text, INDEX_CAP)
         if lines[:3] != HEADER:
             self.fail("index.md", 1, "lines 1-3 are not the fixed header")
-        files = set()
+        listed = set()
         for i, line in enumerate(lines[3:], 4):
             cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.startswith("|") else []
             if len(cells) < 4 or cells[2] == "File" or re.fullmatch(r"[-: ]+", cells[2]):
                 continue
             f = cells[2].strip("`")
-            files.add(f)
-            if not ((self.dir / f).is_file() or (self.root / f).is_file()):
-                self.fail("index.md", i, f"row file {f} does not exist")
-        return files
+            real, err = self.resolve(f, (self.dir, self.root))
+            if err is None and not os.path.isfile(real):
+                err = f"{f} is not a file"
+            if err is None and Path(real).is_relative_to(self.dir_real) and not real.endswith(".md"):
+                err = f"{f} is inside the notes folder but is not a .md topic file"
+            if err:
+                self.fail("index.md", i, f"row file: {err}")
+            else:
+                listed.add(real)
+        return listed
 
-    def topic(self, p):
-        name = p.name
-        text = p.read_text(encoding="utf-8", errors="replace")
+    def topic(self, name, text):
         lines = text.splitlines()
         self.caps(name, text, TOPIC_CAP)
         verified = next(((i, m.group(1)) for i, l in enumerate(lines, 1)
@@ -156,6 +224,8 @@ class Lint:
             d = real_date(verified[1])
             if d is None:
                 self.fail(name, verified[0], f"Verified date '{verified[1]}' is not a real YYYY-MM-DD date")
+            elif d > self.today:
+                self.hint(name, verified[0], f"Verified {d} is in the future; run its doctor before you trust it")
             elif (self.today - d).days > STALE_DAYS:
                 self.hint(name, verified[0], f"Verified {d} is {(self.today - d).days} days old; "
                                              "run its doctor before you trust it")
@@ -172,8 +242,10 @@ class Lint:
             self.doctor(name, lines, heads)
         for i, l in enumerate(lines, 1):
             m = re.match(r"^See:\s*(\S.*?)\s*$", l)
-            if m and not (self.root / m.group(1)).exists():
-                self.fail(name, i, f"See path {m.group(1)} does not exist")
+            if m:
+                _real, err = self.resolve(m.group(1), (self.root,))
+                if err:
+                    self.fail(name, i, f"See path: {err}")
             if "CONFLICT:" in l:
                 self.hint(name, i, l.strip())
 
@@ -184,11 +256,11 @@ class Lint:
         if len(body) != 1 or not DOCTOR_LINE.match(body[0][1]):
             self.fail(name, start, "Doctor must have exactly one line: `cmd` -> expect <text>")
 
-    def log(self):
-        p = self.dir / "log.tsv"
-        if not p.is_file():
+    def log(self, names):
+        text = self.read("log.tsv") if "log.tsv" in names else None
+        if text is None:
             return
-        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = text.splitlines()
         if not lines or lines[0] != LOG_HEADER:
             self.fail("log.tsv", 1, "bad header, expected: date<TAB>topic<TAB>change<TAB>evidence")
         for i, l in enumerate(lines[1:], 2):
@@ -199,14 +271,6 @@ class Lint:
                 self.fail("log.tsv", i, f"date '{f[0]}' is not a real YYYY-MM-DD date")
             if len(l) > LOG_ROW_CAP:
                 self.fail("log.tsv", i, f"row has {len(l)} chars, cap is {LOG_ROW_CAP}")
-
-    def secrets(self):
-        for p in sorted(x for x in self.dir.rglob("*") if x.is_file()):
-            rel = p.relative_to(self.dir)
-            for i, l in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                hit = secret_hit(l)
-                if hit:
-                    self.fail(rel, i, f"possible secret ({hit})")
 
 
 def find_notes(start):

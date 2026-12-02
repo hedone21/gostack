@@ -1,4 +1,5 @@
 """Tests for scripts/verify_notes.py. Run: python3 -m unittest discover -s tests -p 'test_*.py'"""
+import os
 import re
 import shutil
 import subprocess
@@ -364,6 +365,161 @@ class SecretTests(Base):
                 self.reset()
                 self.add_log_row(s)
                 self.assert_pass(lint(self.dir))
+
+
+class StructureTests(Base):
+    def add_row(self, f):
+        self.write("index.md", self.read("index.md") + f"| x | y | {f} | - |\n")
+
+    def fails_for(self, r, file):
+        return [l for l in self.fails(r) if l.startswith(f"FAIL: {file}:")]
+
+    def test_every_file_in_the_folder_is_checked(self):
+        big = "\n".join(f"- line {i}" for i in range(512)) + "\n"
+        cases = {"big.txt": big, "t/big.md": big, "t/small.md": self.read("phone.md")}
+        for name, text in cases.items():
+            for listed in (False, True):
+                with self.subTest(name=name, listed=listed):
+                    self.reset()
+                    (self.dir / name).parent.mkdir(exist_ok=True)
+                    (self.dir / name).write_text(text)
+                    if listed:
+                        self.add_row(name)
+                    r = lint(self.dir)
+                    if name == "t/small.md" and listed:
+                        self.assert_pass(r)  # a topic in a subfolder is fine when it is listed and valid
+                    else:
+                        self.assertEqual(r.returncode, 1, r.stdout)
+                        self.assertTrue(self.fails_for(r, name), r.stdout)
+        self.reset()
+        (self.dir / "t").mkdir()
+        (self.dir / "t" / "big.md").write_text(big)
+        self.add_row("t/big.md")
+        r = lint(self.dir)
+        self.assertTrue(any("lines" in l for l in self.fails_for(r, "t/big.md")), r.stdout)
+
+    def test_index_row_dot_slash_is_normalized(self):
+        self.edit("index.md", "| phone.md |", "| ./phone.md |")
+        self.assert_pass(lint(self.dir))
+
+    def test_paths_outside_the_project_fail(self):
+        for f in ("/etc/passwd", "../../../../../../../../etc/passwd", "../.."):
+            with self.subTest(row=f):
+                self.reset()
+                self.add_row(f)
+                r = lint(self.dir)
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertTrue(self.fails_for(r, "index.md"), r.stdout)
+        for f in ("/etc/passwd", "../../../../../../../../etc/passwd"):
+            with self.subTest(see=f):
+                self.reset()
+                self.edit("phone.md", "See: CLAUDE.md", f"See: {f}")
+                self.assert_fail(lint(self.dir), "phone.md", "project")
+
+    def test_symlink_out_of_the_project_fails(self):
+        os.symlink("/etc/hostname", self.proj / "docs" / "link.md")
+        self.add_row("docs/link.md")
+        r = lint(self.dir)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue(self.fails_for(r, "index.md"), r.stdout)
+        self.reset()
+        os.symlink("/etc/hostname", self.proj / "docs" / "link.md")
+        self.edit("phone.md", "See: CLAUDE.md", "See: docs/link.md")
+        self.assert_fail(lint(self.dir), "phone.md", "project")
+
+    def test_row_inside_the_folder_must_be_a_md_topic(self):
+        (self.dir / "extra.txt").write_text("hi\n")
+        self.add_row("extra.txt")
+        r = lint(self.dir)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue(self.fails_for(r, "index.md"), r.stdout)
+
+    def test_symlinked_subfolder_fails(self):
+        out = Path(self.tmp.name) / "outside"
+        out.mkdir()
+        (out / "x.md").write_text("password: hunter22\n")
+        os.symlink(out, self.dir / "sub")
+        r = lint(self.dir)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue(self.fails_for(r, "sub"), r.stdout)
+
+    def test_future_verified_gives_hint(self):
+        self.edit("phone.md", "Verified: 2026-12-02", "Verified: 2099-01-01")
+        r = lint(self.dir)
+        self.assert_pass(r)
+        self.assertEqual(len(self.hints(r)), 1, r.stdout)
+        self.assertIn("future", self.hints(r)[0])
+
+
+class RobustTests(Base):
+    """Odd files never end in a traceback or a hang: each gives a FAIL line for that file."""
+
+    def make(self, kind, path):
+        if kind == "broken symlink":
+            os.symlink(self.dir / "does-not-exist", path)
+        elif kind == "symlink loop":
+            os.symlink(path, path)
+        elif kind == "folder":
+            path.mkdir()
+        elif kind == "fifo":
+            os.mkfifo(path)
+        elif kind == "unreadable":
+            path.write_text("x\n")
+            path.chmod(0)
+
+    def check(self, kind, name, listed):
+        self.make(kind, self.dir / name)
+        if listed:
+            self.write("index.md", self.read("index.md") + f"| x | y | {name} | - |\n")
+        try:
+            r = subprocess.run([sys.executable, str(SCRIPT), "lint", str(self.dir), "--today", TODAY],
+                               capture_output=True, text=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            self.fail(f"{kind}: lint hangs")
+        finally:
+            if kind == "unreadable":
+                (self.dir / name).chmod(0o600)
+        self.assertNotIn("Traceback", r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertRegex(r.stdout.splitlines()[-1], r"^FAIL \(\d+\)$")
+        self.assertTrue(any(l.startswith(f"FAIL: {name}:") for l in self.fails(r)), r.stdout)
+
+    def test_odd_files_fail_cleanly(self):
+        kinds = ["broken symlink", "symlink loop", "folder", "fifo"]
+        if os.geteuid() != 0:
+            kinds.append("unreadable")
+        for kind in kinds:
+            for listed in (False, True):
+                with self.subTest(kind=kind, listed=listed):
+                    self.reset()
+                    self.check(kind, "odd.md", listed)
+
+    def test_odd_log_and_index_fail_cleanly(self):
+        for name in ("log.tsv", "index.md"):
+            with self.subTest(name=name):
+                self.reset()
+                (self.dir / name).unlink()
+                os.mkfifo(self.dir / name)
+                try:
+                    r = subprocess.run([sys.executable, str(SCRIPT), "lint", str(self.dir), "--today", TODAY],
+                                       capture_output=True, text=True, timeout=20)
+                except subprocess.TimeoutExpired:
+                    self.fail("lint hangs")
+                self.assertNotIn("Traceback", r.stdout + r.stderr)
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertTrue(any(l.startswith(f"FAIL: {name}:") for l in self.fails(r)), r.stdout)
+
+    def test_fifo_in_the_project_is_not_opened(self):
+        os.mkfifo(self.proj / "docs" / "pipe")
+        self.edit("phone.md", "See: CLAUDE.md", "See: docs/pipe")
+        r = lint(self.dir)  # exists, inside the project: fine, and never opened
+        self.assert_pass(r)
+        self.reset()
+        os.mkfifo(self.proj / "docs" / "pipe")
+        self.write("index.md", self.read("index.md") + "| x | y | docs/pipe | - |\n")
+        r = lint(self.dir)
+        self.assertNotIn("Traceback", r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 1, r.stdout)
 
 
 class LogTests(Base):
