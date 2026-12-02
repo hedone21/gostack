@@ -50,7 +50,7 @@ If no flow fits, build a plan from the same agents and skills. Show the plan in 
 
 ## 4. Dispatch
 
-Use `subagent_type: "gostack:<role>"`. Pass `model` or `effort` only when principle.md section 4 or the skill you follow says so. Every brief has these parts:
+Use `subagent_type: "gostack:<role>"`. Pass `model` or `effort` only when principle.md section 4 or the skill you follow says so. Write every path in a brief as an absolute path. Resolve a relative path from the task (for example `../papers`) against the current directory of the session. Every brief has these parts:
 
 ```
 Goal: <one line>
