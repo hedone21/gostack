@@ -4,7 +4,7 @@
 
 토큰을 적게 쓰는 Claude Code용 검증 stack입니다.
 
-gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철학을 잇습니다. AI 결과물은 검증한 다음에 믿고, 보고는 사람이 작업을 이해하도록 돕습니다. pstack의 구조(3-모델 검토 panel, 같은 일의 병렬 후보, 대부분 역할의 높은 reasoning effort)는 저자의 토큰 한도를 빠르게 소진했습니다. gostack은 검증 루프는 유지하고, 판단이 필요한 곳에만 토큰을 씁니다.
+gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철학을 잇습니다. AI 결과물을 믿을 수 있도록 검증하는 대신, 사람의 개입을 줄이고 자율적으로 작업을 수행합니다. 하지만 pstack의 구조(3-모델 검토 panel, 같은 일의 병렬 후보, 대부분 역할의 높은 reasoning effort)는 토큰 한도를 빠르게 소진합니다. gostack은 토큰이 늘 부족한 대부분의 개발자를 위한 pstack입니다. 검증 루프는 유지하고, 판단이 필요한 곳 위주로 토큰을 사용합니다.
 
 ## 설치
 

@@ -4,7 +4,7 @@
 
 A token-lean verification stack for Claude Code.
 
-gostack keeps the philosophy of [pstack](https://github.com/cursor/plugins/tree/main/pstack): AI output must be verified before you trust it, and reports must help a human understand the work. pstack's structure (three-model review panels, parallel candidates for one task, high reasoning effort on most roles) used up the author's token budget quickly. gostack keeps the verification loop and spends tokens only where judgment is needed.
+gostack keeps the philosophy of [pstack](https://github.com/cursor/plugins/tree/main/pstack): it verifies AI output so that you can trust it, and in return it needs less human intervention and works on its own. But pstack's structure (three-model review panels, parallel candidates for one task, high reasoning effort on most roles) uses up token limits quickly. gostack is pstack for most developers, who are always short of tokens. It keeps the verification loop and spends tokens mainly where judgment is needed.
 
 ## Install
 
