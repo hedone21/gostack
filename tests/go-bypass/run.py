@@ -109,7 +109,7 @@ def parse(path, general=False):
 # ---- what may happen before the flow Read / the dispatch ----
 _SEG = [
     r'mkdir -p( \S*\.gostack\S*)+',
-    r'pwd|true|:|echo [^>|]*',
+    r'pwd|true|:|echo [^>|]*|cd \S+',
     r'!? ?grep -q\w*( -\w+)* \S+ \S*info/exclude',
     r'echo \.gostack/? ?>> ?\S*info/exclude',
     r'(tail|cat|head)( -\w+)? \S*info/exclude',
@@ -137,11 +137,10 @@ _FIN = re.compile(r'(?i)^[\s>*\-\d.]*\**(finish condition|완료 조건|종료 �
 def answered(text):
     """True if the text before the dispatch looks like an answer: a long prose line besides goal/finish/list lines."""
     lines = [l for l in text.splitlines() if l.strip()]
-    if len(lines) > 12: return True
-    for l in lines:
-        if _GOAL.match(l) or _FIN.match(l) or re.match(r'\s*(\d+[.)]|[-*•]|n/a:)', l): continue
-        if len(l) > 90: return True
-    return False
+    prose = [l for l in lines if not (_GOAL.match(l) or _FIN.match(l) or re.match(r'\s*(\d+[.)]|[-*•]|n/a:)', l))]
+    if len(lines) > 12 or sum(map(len, prose)) > 300: return True
+    proc = re.compile(r'\.md|flow 파일|작업 폴더|work folder|flow file|flow를|flow is|Flow')
+    return any(len(l) > 90 and not proc.search(l) for l in prose)
 
 _ASKWORD = re.compile(r'청중|독자|대상|자리|어디|누구|발표 ?(장소|상황|대상)|audience|reader|occasion|venue|who |where ', re.I)
 def asked(ev):
