@@ -33,10 +33,26 @@ NOFOLLOW_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 RULE = ("rule: notes is in RAM. It is for small files that people and agents read: notes, designs, reviews, "
         "scripts, parsed tables, summaries. Put everything else in big: raw logs and run data, datasets, "
         "downloads, repo copies, fixture repos, and temp files of runs (set TMPDIR=<big>/tmp). A file over "
-        "1 MiB, or a group of files over 10 MiB, goes in big. Rust builds other than the normal one: "
+        "1 MiB, or a group of files over 10 MiB, goes in big. A repo inside big is deleted with it. Rust builds other than the normal one: "
         "CARGO_TARGET_DIR=<rust>/<name>. C++ builds: cmake -B <cpp>/<name>. Write nothing else under /tmp. "
         "What the user keeps (code, documents, decks) goes in the project or where the user said. At the end "
         "of the task, big, rust and cpp are deleted, and notes keeps only the files named summary*.")
+
+
+LINES = []  # the messages of one command; flush() prints at most 5 of them
+
+
+def say(msg):
+    LINES.append(re.sub(r"[\x00-\x1f\x7f]", "?", msg))
+
+
+def flush():
+    print("\n".join(LINES[:5] + ([f"gostack: +{len(LINES) - 5} more"] if len(LINES) > 5 else [])), end="\n" if LINES else "")
+    LINES.clear()
+
+
+def join_names(items):
+    return ", ".join(items[:5]) + (f", +{len(items) - 5} more" if len(items) > 5 else "")
 
 
 class Scan:  # one folder, checked before deletion
@@ -288,7 +304,7 @@ def sweep(root, root_fd, apply, skip=None):
             if s is None or s.newest >= idle_before:
                 continue
             if s.problem:
-                print(f"gostack: not deleted: {rel}: {s.problem}")
+                say(f"gostack: not deleted: {rel}: {s.problem}")
                 continue
             result = "gone" if not apply else (("gone" if remove(fd, n) else "could not delete") if tomb
                                                else retire(fd, n, rel, idle_before))
@@ -296,11 +312,10 @@ def sweep(root, root_fd, apply, skip=None):
                 done.append(f"{rel} ({fmt_size(s.size)})")
             elif result != "kept":
                 failed += 1
-                print(f"gostack: not deleted: {rel}: {result}")
+                say(f"gostack: not deleted: {rel}: {result}")
         os.close(fd)
     if done:
-        print(f"gostack: {'deleted' if apply else 'would delete'} idle folders: {', '.join(done[:5])}"
-              + (f", +{len(done) - 5} more" if len(done) > 5 else ""))
+        say(f"gostack: {'deleted' if apply else 'would delete'} idle folders: {join_names(done)}")
     return failed
 
 
@@ -320,7 +335,7 @@ def add_excludes(root):
             with open(path, "a") as f:
                 f.write(("" if not text or text.endswith("\n") else "\n") + "\n".join(add) + "\n")
     except (OSError, subprocess.SubprocessError, UnicodeError):
-        print("gostack: could not update the git exclude file; add .gostack/ to it by hand")
+        say("gostack: could not update the git exclude file; add .gostack/ to it by hand")
 
 
 def cmd_start(slug):
@@ -330,29 +345,38 @@ def cmd_start(slug):
              "rust": root / "target" / "scratch" / f"gostack-{slug}", "cpp": root / f"build-gostack-{slug}",
              "prereg": root / ".gostack" / "prereg" / f"{slug}.md"}
     if any("\n" in str(p) for p in paths.values()):
-        print("gostack: refused: a path holds a newline")
+        say("gostack: refused: a path holds a newline")
+        flush()
         return 1
     root_fd = os.open(root, NOFOLLOW_DIR)
     if can_delete():
         sweep(root, root_fd, True, skip=slug)
     else:
-        print("gostack: Python 3.11 or newer is needed to delete idle folders: nothing deleted")
+        say("gostack: Python 3.11 or newer is needed to delete idle folders: nothing deleted")
     fd, problem = open_base(True)
     for part in (key, slug):
         if fd is not None:
             fd, problem = make_dir(fd, part, 0o700)
     if fd is None:
-        print(f"gostack: refused: {problem or 'cannot open the notes base'}")
+        say(f"gostack: refused: {problem or 'cannot open the notes base'}")
         return 1
+    if os.listdir(fd):
+        say("gostack: slug reused; notes from an earlier task are there")
     os.utime(fd)  # a resumed task does not look idle: its notes count as activity
     fd = root_fd
     for part in (".gostack", "big", slug):
         fd, problem = make_dir(fd, part)
         if fd is None:
-            print(f"gostack: refused: .gostack/big/{slug}: {problem}")
+            say(f"gostack: refused: .gostack/big/{slug}: {problem}")
             return 1
     os.utime(fd)  # a resumed task does not look idle
+    if make_dir(fd, "tmp")[0] is None:  # the rule says TMPDIR=<big>/tmp
+        say(f"gostack: refused: .gostack/big/{slug}/tmp cannot be made")
+        return 1
     add_excludes(root)
+    if (root / "target").is_symlink():
+        say(f"gostack: not deleted: {paths['rust']} (target is a symlink)")
+    flush()
     print("\n".join(f"{k}={v}" for k, v in paths.items()), RULE, sep="\n")
     return 0
 
@@ -370,7 +394,7 @@ def cmd_end(slug, apply):
     notes = notes_base() / key / slug
 
     def refuse(msg):
-        print(f"gostack: not deleted: {msg}")
+        say(f"gostack: not deleted: {msg}")
         return 1
 
     if apply and not can_delete():
@@ -407,19 +431,20 @@ def cmd_end(slug, apply):
         return max(refuse(p) for p in problems)
     extra = sorted(n for n in os.listdir(nfd) if n not in keep)
     if not found and not extra:
-        print("gostack: nothing to delete")
+        say("gostack: nothing to delete")
         return 0
     if not apply:
         for _, _, _, s in found:
-            print(f"gostack: would delete {s.rel} ({fmt_size(s.size)})")
+            say(f"gostack: would delete {s.rel} ({fmt_size(s.size)})")
         if extra:
-            print(f"gostack: would delete from notes: {', '.join(extra)}")
+            say(f"gostack: would delete from notes: {join_names(extra)}")
         return 0
-    deleted = []
+    deleted, gone = [], []
     for label, fd, name, s in found:
         if not remove(fd, name):
-            left = ", ".join(l for l, *_ in found if l not in deleted)
+            left = ", ".join(l for l, *_ in found if l not in gone)
             return refuse(f"{s.rel}: could not delete. Left: {left}; notes kept")
+        gone.append(label)
         deleted.append(f"{label} ({fmt_size(s.size)})")
     for n in extra:
         try:
@@ -432,15 +457,15 @@ def cmd_end(slug, apply):
             pass
         except OSError as e:
             return refuse(f"{key}/{slug}/{n}: {e.strerror}")
-    print(f"gostack: deleted {', '.join(deleted + ([f'{len(extra)} notes files'] if extra else []))}; "
-          f"notes keeps {', '.join(sorted(keep))}")
+    say(f"gostack: deleted {', '.join(deleted + ([f'{len(extra)} notes files'] if extra else []))}; "
+        f"notes keeps {join_names(sorted(keep))}")
     return 0
 
 
 def cmd_sweep(apply):
     root = project_root(Path.cwd())
     if apply and not can_delete():
-        print("gostack: not deleted: Python 3.11 or newer is needed to delete")
+        say("gostack: not deleted: Python 3.11 or newer is needed to delete")
         return 1
     return 1 if sweep(root, os.open(root, NOFOLLOW_DIR), apply) else 0
 
@@ -457,9 +482,12 @@ def main(argv=None):
     if a.cmd != "sweep" and not SLUG.fullmatch(a.slug):
         ap.error("slug must match [a-z0-9][a-z0-9-]{0,39}")
     sys.stdout.reconfigure(errors="backslashreplace")
-    if a.cmd == "start":
-        return cmd_start(a.slug)
-    return cmd_end(a.slug, a.apply) if a.cmd == "end" else cmd_sweep(a.apply)
+    try:
+        if a.cmd == "start":
+            return cmd_start(a.slug)
+        return cmd_end(a.slug, a.apply) if a.cmd == "end" else cmd_sweep(a.apply)
+    finally:
+        flush()
 
 
 if __name__ == "__main__":
