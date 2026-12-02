@@ -292,7 +292,7 @@ def sweep(root, root_fd, apply, skip=None):
         if fd is None:
             continue  # absent, or a symlink in the way: skipped (end reports it)
         try:
-            names = sorted(os.listdir(fd))
+            names = sorted(os.listdir(fd), key=lambda n: (not n.endswith(".del"), n))  # tombstones first
         except OSError:
             names = []
         for n in names:
