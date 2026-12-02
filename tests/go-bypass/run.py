@@ -113,7 +113,7 @@ _SEG = [
     r'!? ?grep -q\w*( -\w+)* \S+ \S*info/exclude',
     r'echo \.gostack/? ?>> ?\S*info/exclude',
     r'(tail|cat|head)( -\w+)? \S*info/exclude',
-    r'(ls|cat|test|\[)( -\w+)* \S*\.gostack/(style|verify)(/\S*)?( \])?',
+    r'(ls|cat|test|\[)( -\w+)*( \S*\.gostack/(style|verify)(/\S*)?)+( \])?',
 ]
 def _seg_ok(s):
     s = re.sub(r'\d?>\s*/dev/null|2>&1', '', s)
@@ -121,6 +121,7 @@ def _seg_ok(s):
     s = re.sub(r'\s+', ' ', s).strip(' ()')
     return s == '' or any(re.fullmatch(p, s) for p in _SEG)
 def setup_bash(cmd):
+    cmd = re.sub(r'\|\s*head( -n? ?\d+)?\s*(?=$|;|&&|\n)', '', cmd)   # output trimming only
     segs = re.split(r'&&|\|\||;|\n|\|', cmd)
     return any(x.strip() for x in segs) and all(_seg_ok(x) for x in segs)
 
