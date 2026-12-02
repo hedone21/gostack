@@ -19,7 +19,7 @@ The text after `/gostack:go` is always the task, even when it reads like a quest
 
 ## 2. Set up
 
-- Work paths: choose a slug for the task (`a-z`, `0-9`, `-`; at most 40 characters). From the project folder, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>`. It deletes the big folders of other tasks that had no change for a day, makes this task's folders, and prints the lines `notes=`, `big=`, `rust=`, `cpp=`, `prereg=`, and `rule:`. Below and in the flows, `<notes>`, `<big>`, `<rust>`, `<cpp>`, and `<prereg>` are these paths. Do not make these paths yourself. If `target` is a symlink, `<rust>` is not deleted. A repo inside `<big>` is deleted with it. If the command exits with an error, give its output to the user and stop.
+- Work paths: choose a slug for the task (`a-z`, `0-9`, `-`; at most 40 characters). From the project folder, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>`. It deletes the big folders of other tasks that had no change for a day, makes this task's folders, and prints the lines `notes=`, `big=`, `rust=`, `cpp=`, `prereg=`, and `rule:`. Below and in the flows, `<notes>`, `<big>`, `<rust>`, `<cpp>`, and `<prereg>` are these paths. Do not make these paths yourself. If `target` is a symlink, `<rust>` is not deleted. A repo inside `<big>` is deleted with it. If it prints `slug reused`, choose a new slug, unless you resume an earlier task. If the command exits with an error, give its output to the user and stop.
 
 ## 3. Pick a flow
 
