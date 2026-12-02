@@ -23,6 +23,12 @@ Run the main session on Sonnet at medium effort (`/model sonnet`). Heavy judgmen
 
 `go` restates your goal and asks when the goal is unclear. Then it picks a flow and dispatches role agents. When the direction is agreed, it decides reversible details by itself, using [principle.md](principle.md).
 
+```
+/gostack:audit [session-id | transcript path]
+```
+
+`audit` prints a short report on the newest session of this project, or on the session you name: tokens per role, flow steps marked `n/a`, and each review verdict. A script reads the transcript, so the report costs almost no tokens. Claude Code records the cost only when a session ends. In a live session the report shows tokens only.
+
 ## Roles
 
 Each agent file fixes its default model and effort. The main session changes them only by the rules in principle.md section 4.
@@ -63,7 +69,7 @@ The skills `tdd`, `review`, `root-cause`, `experiment`, and `swarm` are the step
 tests/check.sh
 ```
 
-This runs `claude plugin validate` and checks the hook, the references between files, and the model and effort of each agent.
+This runs `claude plugin validate`, checks the hook, the references between files, and the model and effort of each agent, and runs the audit script tests.
 
 ## Acknowledgments
 

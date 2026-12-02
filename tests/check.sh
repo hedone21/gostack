@@ -18,13 +18,13 @@ if [ -n "${cmd:-}" ]; then
 fi
 
 # 3. Every gostack:<name> reference names an agent or a skill that exists.
-for ref in $(grep -rhoE 'gostack:[a-z-]+' --include='*.md' . | sort -u); do
+for ref in $(grep -rhoE 'gostack:[a-z-]+' --include='*.md' --exclude-dir=.gostack --exclude-dir=.git . | sort -u); do
   n=${ref#gostack:}
   [ -f "agents/$n.md" ] || [ -f "skills/$n/SKILL.md" ] || err "unknown reference $ref"
 done
 
 # 4. Every flows/<name>.md reference exists.
-for f in $(grep -rhoE 'flows/[a-z0-9-]+\.md' --include='*.md' . | sort -u); do
+for f in $(grep -rhoE 'flows/[a-z0-9-]+\.md' --include='*.md' --exclude-dir=.gostack --exclude-dir=.git . | sort -u); do
   [ -f "skills/go/$f" ] || err "missing skills/go/$f"
 done
 
@@ -41,6 +41,12 @@ for h in "## 1. Direction before autonomy" "## 2. Verification loop" "## 3. Buil
 done
 loop=$(sed -n '/^## 2\. Verification loop$/,/^## 3\./p' principle.md | grep -cE '^[1-7]\. ')
 [ "$loop" = 7 ] || err "principle.md: verification loop has $loop items, expected 7"
+
+# 7. The audit script passes its tests, and the audit skill costs no always-on tokens.
+python3 -m unittest discover -s tests -p 'test_*.py' >/dev/null 2>&1 \
+  || err "audit tests fail (run: python3 -m unittest discover -s tests -p 'test_*.py')"
+grep -qx 'disable-model-invocation: true' skills/audit/SKILL.md 2>/dev/null \
+  || err "skills/audit/SKILL.md: disable-model-invocation must be true"
 
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail

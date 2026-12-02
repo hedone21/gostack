@@ -23,6 +23,12 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 
 `go`는 목표를 다시 말하고, 목표가 모호하면 묻습니다. 그다음 흐름을 고르고 역할 에이전트를 보냅니다. 방향이 합의되면 되돌릴 수 있는 세부 사항은 [principle.md](principle.md)에 따라 스스로 정합니다.
 
+```
+/gostack:audit [세션 id | transcript 경로]
+```
+
+`audit`는 이 프로젝트의 가장 최근 세션(또는 지정한 세션)에 대해 짧은 보고를 출력합니다: 역할별 토큰, `n/a`로 표시한 흐름 단계, 리뷰 판정. 스크립트가 transcript를 읽으므로 토큰을 거의 쓰지 않습니다. Claude Code는 세션이 끝날 때만 비용을 기록합니다. 진행 중인 세션에서는 토큰만 나옵니다.
+
 ## 역할
 
 | 에이전트 | 기본값 | 하는 일 |

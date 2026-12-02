@@ -24,7 +24,8 @@ The user called the stack, so the work is not trivial. Always follow a flow, how
 Read the flow file (an absolute path under this skill folder, not the project). Before any other work, copy its steps into the todo list verbatim. A flow lists skills in order.
 
 - For each step that names a `gostack:` skill, invoke that skill with the Skill tool and follow it. Do not do the step's work yourself, even when the answer looks obvious. The agents do the work, and you read their summaries and run the checks.
-- Do not drop a step. If a step does not apply, keep it and mark it `n/a: <reason>`.
+- Do not drop a step. If a step does not apply, keep it and mark it `n/a: <step> - <reason>`.
+- In your reply, write each skipped step as its own line in exactly this form: `n/a: <step> - <reason>`. The line starts with `n/a:` (a list marker before it is fine). `/gostack:audit` finds skipped steps by these lines.
 - Do not repeat a step that a skill already runs.
 
 | Task | Flow |
