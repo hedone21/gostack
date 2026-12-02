@@ -75,6 +75,11 @@ def git_env():
     return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
 
+def git_repos(root):
+    """The root and every folder above it that holds a .git: a nested repo hides the outer repo's index."""
+    return [c for c in (root, *root.parents) if (c / ".git").exists()]
+
+
 def mount_points():
     """Mount points as bytes, or None when the table cannot be read. Not Linux: [] (only st_dev is checked)."""
     if not sys.platform.startswith("linux"):
@@ -140,7 +145,7 @@ def walk(parent_fd, name, rel, s):
         s.problem = f"cannot read {rel}: {errors[0].strerror}"
 
 
-def scan(parent_fd, name, path, rel, git_root=None, idle_before=None):
+def scan(parent_fd, name, path, rel, repos=(), idle_before=None):
     """Check one folder before deletion. None = absent. With idle_before, a folder that changed after it
     is returned after the walk, without the mount and git checks (the caller keeps it)."""
     try:
@@ -160,13 +165,15 @@ def scan(parent_fd, name, path, rel, git_root=None, idle_before=None):
         s.problem = "cannot read the mount table"
     elif any(m == p or m.startswith(p + b"/") for m in mounts):
         s.problem = "a mount inside"
-    elif git_root is not None:
+    for repo in (repos if s.problem is None else ()):  # each repo is asked from its own folder
         try:
-            r = subprocess.run(["git", "--literal-pathspecs", "-C", str(git_root), "ls-files", "-z", "--", rel],
-                               env=git_env(), capture_output=True, timeout=20)
+            r = subprocess.run(["git", "--literal-pathspecs", "-C", str(repo), "ls-files", "-z", "--",
+                                os.path.relpath(path, repo)], env=git_env(), capture_output=True, timeout=20)
             s.problem = "git ls-files failed" if r.returncode else ("holds files that git tracks" if r.stdout else None)
         except (OSError, subprocess.SubprocessError):
             s.problem = "git ls-files failed"
+        if s.problem:
+            break
     return s
 
 
@@ -255,7 +262,7 @@ def retire(fd, n, rel, idle_before):
 def sweep(root, root_fd, apply, skip=None):
     """Delete (or list) folders of other tasks with no change for 24 h. Returns the number of failed deletions."""
     idle_before = time.time() - IDLE_SECONDS
-    git_root = root if (root / ".git").exists() else None
+    repos = git_repos(root)
     key, live = repo_key(root), {}
     done, failed = [], 0
     for _, parts, prefix in GROUPS:
@@ -277,7 +284,7 @@ def sweep(root, root_fd, apply, skip=None):
             if live[slug]:
                 continue
             rel = "/".join((*parts, n))
-            s = scan(fd, n, str(root / rel), rel, None if tomb else git_root, idle_before)
+            s = scan(fd, n, str(root / rel), rel, () if tomb else repos, idle_before)
             if s is None or s.newest >= idle_before:
                 continue
             if s.problem:
@@ -382,13 +389,13 @@ def cmd_end(slug, apply):
     if sum(keep.values()) > SUMMARY_CAP:
         return refuse("summary files are over 1 MiB")
     root_fd = os.open(root, NOFOLLOW_DIR)
-    git_root = root if (root / ".git").exists() else None
+    repos = git_repos(root)
     problems, found = [], []  # found: (label, parent fd, name, scan)
     for label, parts, prefix in GROUPS:
         path = root.joinpath(*parts, prefix + slug)
         rel = str(path.relative_to(root))
         fd, problem = open_dir(root_fd, parts, through=str(path))
-        s = scan(fd, prefix + slug, str(path), rel, git_root) if fd is not None else None
+        s = scan(fd, prefix + slug, str(path), rel, repos) if fd is not None else None
         if problem or (s and s.problem):
             problems.append(f"{rel}: {problem or s.problem}")
         elif s:
