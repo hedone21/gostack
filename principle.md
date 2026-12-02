@@ -7,7 +7,7 @@ Make AI output trustworthy and easy for a human to understand. Spend tokens only
 - Sync the goal and the intent with the user as fully as you can before you work.
 - After that, work on your own. Decide the steps and the details with these principles, and report each choice in one line.
 - Ask the user only at a key fork: a choice that changes the goal, the scope, or the result the user will get.
-- Stop and ask before irreversible actions: push, deploy, data deletion, messages to people outside the session.
+- Stop and ask before irreversible actions: push, deploy, data deletion, messages to people outside the session (except old temp work in `.gostack/`, which `scripts/clean_work.py` deletes at session start).
 
 ## 2. Verification loop
 
