@@ -13,9 +13,12 @@ in it, git-tracked files, verify/, style/, top-level files. Kept bytes do not co
 total over the cap. When in doubt nothing is deleted: a task with a mount point inside is
 skipped (and named), and a symlinked or git-versioned .gostack, an unreadable mount table
 or a failing `git ls-files` stops the run.
-Without --apply this is a dry run. Exit 0 in every case a hook may meet, 2 for a usage error.
+--apply holds an exclusive lock on the top-level file .clean.lock (kept); when another run
+holds it, this run deletes nothing. Cap evictions stop as soon as a fresh scan of the disk
+shows the temp total at or under the cap. Without --apply this is a dry run. Exit 0 in every case a hook may meet, 2 for a usage error.
 """
 import argparse
+import fcntl
 import math
 import os
 import re
@@ -30,6 +33,7 @@ from pathlib import Path
 KEEP_TOP = frozenset({"verify", "style"})  # top-level folders that are never task folders
 KEEP_SUB = "keep"                          # a `keep` entry at any depth is kept with everything in it
 MOUNTINFO = "/proc/self/mountinfo"
+LOCK = ".clean.lock"                       # top-level file in .gostack, so it is kept
 DAY, HOUR = 86400, 3600
 MAX_LINES = 5                              # lines printed by --apply, before the "+N more" line
 RMTREE_ERR = "onexc" if sys.version_info >= (3, 12) else "onerror"
@@ -286,6 +290,30 @@ def apply_task(t, tracked_files, tracked_dirs, now, use_ctime, mounts):
     return errors, freed
 
 
+def take_lock(gostack):
+    """(fd, None) with an exclusive lock on the lock file, or (None, reason). reason is "" when
+    another run holds the lock. The file is never deleted: unlink and flock together can
+    give two holders."""
+    path = gostack / LOCK
+    try:
+        if os.path.lexists(path) and not stat.S_ISREG(os.lstat(path).st_mode):
+            return None, f"{LOCK} is not a plain file"
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o644)
+    except OSError as err:
+        return None, f"cannot open {LOCK}: {err.strerror or err}"
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{LOCK} is not a plain file")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None, ""
+    except OSError as err:
+        os.close(fd)
+        return None, f"cannot lock {LOCK}: {err.strerror or err}"
+    return fd, None
+
+
 def kb(n):
     return round(n / 1024)
 
@@ -356,6 +384,21 @@ def clean(a):
         print("git ls-files failed: nothing deleted")
         return 0
     tracked_files, tracked_dirs = git
+    if not a.apply:
+        return do_clean(a, gostack, tracked_files, tracked_dirs, mounts)
+    fd, why = take_lock(gostack)
+    if fd is None:
+        if why:
+            print(f"gostack: {safe(why)}: nothing deleted")
+        return 0                           # another run holds the lock: it does the cleanup
+    try:
+        return do_clean(a, gostack, tracked_files, tracked_dirs, mounts)
+    finally:
+        os.close(fd)
+
+
+def do_clean(a, gostack, tracked_files, tracked_dirs, mounts):
+    """Scan, plan, and print (dry run) or delete. With --apply the caller holds the lock."""
     cap = int(a.max_mb * 1024 * 1024)
     now, use_ctime = time.time(), not a.mtime_only
     tasks, warnings, skipped = scan(gostack, tracked_files, tracked_dirs, now, use_ctime, mounts)
@@ -372,25 +415,28 @@ def clean(a):
         emit(lines, 0)
         return 0
     cleaned, failed, errors = [], [], []
-    freed = 0
 
     def go(t):
-        nonlocal freed
         res = apply_task(t, tracked_files, tracked_dirs, now, use_ctime, mounts)
         if res is None:
             return
-        errs, got = res
-        freed += got
+        errs, _ = res
         errors.extend(errs)
         (failed if errs else cleaned).append(t)
 
-    for t, _ in p.delete:
-        go(t)
-    for t in p.reserve:                    # a delete failed: evict the next oldest folders instead
-        if p.before - freed <= cap:
+    def real_temp():                       # measured on disk, not counted from this run's deletes
+        return sum(t.temp_bytes for t in scan(gostack, tracked_files, tracked_dirs, now, use_ctime, mounts)[0])
+
+    for t, why in p.delete:
+        if why == "age":
+            go(t)
+    after = real_temp() if p.delete or p.before > cap else p.before
+    # Cap evictions, oldest first. The reserve is used when a delete failed. Stop once the disk is under the cap.
+    for t in [t for t, why in p.delete if why == "cap"] + p.reserve:
+        if after <= cap:
             break
         go(t)
-    after = p.before - freed
+        after = real_temp()
     lines = []
     if cleaned:
         names = ", ".join(safe(t.path.name, 60) for t in cleaned[:MAX_LINES])
