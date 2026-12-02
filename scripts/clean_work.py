@@ -209,18 +209,10 @@ def over_cap_line(p, cap, min_hours):
             f"changed in the last {min_hours:g} h, not deleted: {names}")
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("project")
-    ap.add_argument("--apply", action="store_true", help="delete (the default is a dry run)")
-    ap.add_argument("--days", type=float, default=14)
-    ap.add_argument("--max-mb", type=float, default=1024)
-    ap.add_argument("--min-hours", type=float, default=24)
-    a = ap.parse_args(argv)
-    if not a.project or not os.path.isdir(a.project):
-        print("clean_work.py: PROJECT must be an existing folder", file=sys.stderr)
-        return 2
-    gostack = Path(os.path.abspath(a.project)) / ".gostack"
+def clean(a):
+    """Dry run or apply for the parsed arguments. Returns the exit code."""
+    project = Path(os.path.realpath(a.project))  # git is searched from the real path, not the typed one
+    gostack = project / ".gostack"
     if gostack.is_symlink():
         gostack = gostack.resolve()
     if not gostack.is_dir():
@@ -228,7 +220,7 @@ def main(argv=None):
     cap = int(a.max_mb * 1024 * 1024)
     if not any(e.is_dir(follow_symlinks=False) and e.name not in KEEP_TOP for e in os.scandir(gostack)):
         return 0
-    git = tracked(a.project)
+    git = tracked(project)
     if git is None:
         print("git ls-files failed: nothing deleted")
         return 0
@@ -260,6 +252,24 @@ def main(argv=None):
     if lines:
         print("\n".join(lines))
     return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("project")
+    ap.add_argument("--apply", action="store_true", help="delete (the default is a dry run)")
+    ap.add_argument("--days", type=float, default=14)
+    ap.add_argument("--max-mb", type=float, default=1024)
+    ap.add_argument("--min-hours", type=float, default=24)
+    a = ap.parse_args(argv)
+    if not a.project or not os.path.isdir(a.project):
+        print("clean_work.py: PROJECT must be an existing folder", file=sys.stderr)
+        return 2
+    try:
+        return clean(a)
+    except Exception as err:  # a hook must not fail the session; nothing is deleted after an error in the scan
+        print(f"gostack: cleanup skipped: {err.__class__.__name__}: {err}")
+        return 0
 
 
 if __name__ == "__main__":
