@@ -21,7 +21,7 @@ The text after `/gostack:go` is always the task, even when it reads like a quest
 
 - Work folder: `.gostack/<short-slug>/` in the project, for design notes, logs, and results. Write it as an absolute path in every brief. In a git repository, add `.gostack/` to `.git/info/exclude` if it is not there.
 - The work folder is temp, and so are the design and review reports in it. At session start `scripts/clean_work.py` deletes a work folder 14 days after its last change, or sooner when all temp work in `.gostack/` is over 1 GB. Do not create `keep/` at setup.
-- Put in `<work folder>/keep/` only what must stay after the task: the file the user gets as the result when the user gave no other place, a pre-registration, raw experiment logs, parsed result tables, golden outputs, and results that a later task reads. Name this in the brief's `Output:` line when it applies.
+- Put in a `keep/` folder only what must stay after the task. `keep/` is kept at any depth in the work folder, for example `<work folder>/keep/` or `<work folder>/run1/keep/`. What to put there: the file the user gets as the result when the user gave no other place, a pre-registration, raw experiment logs, parsed result tables, golden outputs, and results that a later task reads. Name this in the brief's `Output:` line when it applies.
 
 ## 3. Pick a flow
 

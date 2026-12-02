@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/clean_work.py\" \"${CLAUDE_PROJECT_DIR}\" --apply",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/clean_work.py\" --project-env --apply",
             "timeout": 30
           }
         ]
