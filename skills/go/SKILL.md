@@ -13,7 +13,7 @@ Follow the gostack principles (principle.md, loaded at session start).
 
 Pick the flow first (step 3), because each flow lists what the goal must cover. Restate the goal and the finish condition in at most 3 lines. If anything that the flow lists is unclear, ask the user: at most 3 questions, about intent only. Otherwise continue. After this, ask only at a key fork (principle.md section 1).
 
-For trivial work, follow principle.md section 4.
+The user called the stack, so the work is not trivial. Always follow a flow, however small the change looks.
 
 ## 2. Set up
 
