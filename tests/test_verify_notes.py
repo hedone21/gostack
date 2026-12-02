@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -132,11 +133,13 @@ class CapTests(Base):
         self.assert_fail(lint(self.dir), "phone.md", "lines")
 
     def test_topic_over_2400_chars_in_few_lines_fails(self):
-        self.add_gotcha("- " + "word " * 500)
+        self.add_gotcha("\n".join(["- " + "word " * 50] * 10))  # lines under the 300-char line cap
         self.assertLessEqual(len(self.read("phone.md").splitlines()), 40)
         self.assert_fail(lint(self.dir), "phone.md", "chars")
 
     def test_topic_char_cap_boundary(self):
+        for _ in range(8):
+            self.add_gotcha("- " + "b" * 250)  # lines under the 300-char line cap
         base = len(self.read("phone.md"))
         self.add_gotcha("- " + "a" * (2400 - base - 3))  # + "\n" and the "- " already counted
         self.assertEqual(len(self.read("phone.md")), 2400)
@@ -155,7 +158,8 @@ class CapTests(Base):
         self.assert_fail(lint(self.dir), "index.md", "lines")
 
     def test_index_over_1600_chars_fails(self):
-        self.write("index.md", self.read("index.md") + "| phone | " + "r" * 1600 + " | phone.md | - |\n")
+        row = "| phone | " + "r" * 250 + " | phone.md | - |\n"  # rows under the 300-char line cap
+        self.write("index.md", self.read("index.md") + row * 6)
         self.assert_fail(lint(self.dir), "index.md", "chars")
 
 
@@ -304,6 +308,24 @@ class SecretTests(Base):
         r"curl --user admin:hunter22 https://h/api",
         r"mysql --password hunter22",
         r"mysql --password=hunter22",
+        # a literal from echo, printf, yes, or <<< into a line with sudo -S later on (also after ssh, a path)
+        r"echo hunter22 | sudo -S",
+        r"echo hunter22 | ssh pi@rpi4 sudo -S nvpmodel -q",
+        r"echo hunter22 | /usr/bin/sudo -S true",
+        r"ssh pi@rpi4 'echo hunter22 | sudo -S true'",
+        r"yes hunter22 | sudo -S true",
+        r"echo hunter22 2>/dev/null | sudo -S true",
+        r"sudo -S true < <(echo hunter22)",
+        r"echo 'root:hunter22' | sudo chpasswd",
+        r"pwd=hunter22",
+        r"password: <hunter>",
+        # more literal forms
+        r"curl -H 'Authorization: token abc123def456' https://api.github.com",
+        r"SSHPASS=hunter22 sshpass -e ssh pi@rpi4",
+        r"docker login -u u -p hunter22",
+        r"docker login -u u --password hunter22",
+        r"password hunter22",
+        r"machine h login u password hunter22",
     ]
     ALLOWED = [
         r"""printf '%s\n' "$PW" | sudo -S true""",
@@ -331,6 +353,24 @@ class SecretTests(Base):
         r"mysql --password $DB_PW",
         r'{"token": "$HF_TOKEN"}',
         r"echo pw | sudo true",
+        r'echo "root:$PW" | sudo chpasswd',
+        r"""printf '%s\n' "$PW" | ssh pi@rpi4 sudo -S nvpmodel -q""",
+        r"yes | sudo apt install x",
+        r"docker login -u u --password-stdin",
+        r"docker login -u u -p $PW",
+        r"SSHPASS=$PW sshpass -e ssh h",
+        r"curl -H 'Authorization: token $GH_TOKEN' https://h",
+        # names that only contain a key word, the shell's PWD, command substitution, word placeholders
+        r"python bench.py --max_new_tokens=128",
+        r"python bench.py --max-tokens=256",
+        r"vllm serve m --tokenizer=meta-llama/Llama-3.1-8B",
+        r"max_tokens: 512",
+        r"tokenizer_path: /home/u/models/tok.json",
+        r"private_key_path=~/.ssh/id_ed25519",
+        r"PWD=/work make test",
+        r"HF_TOKEN=$(cat ~/.hf_token) huggingface-cli download m",
+        r'curl -H "Authorization: Bearer $(cat ~/.tok)" https://h',
+        r"password: <ask the user>",
     ]
 
     def test_secret_in_topic_fails(self):
@@ -365,6 +405,62 @@ class SecretTests(Base):
                 self.reset()
                 self.add_log_row(s)
                 self.assert_pass(lint(self.dir))
+
+    def test_code_span_keeps_the_same_result(self):
+        # topics put commands in backticks: the result must not change
+        for s in self.ALLOWED:
+            with self.subTest(s=s):
+                self.reset()
+                self.add_gotcha(f"- `{s}`")
+                self.assert_pass(lint(self.dir))
+        for s in self.MUST_FAIL:
+            with self.subTest(s=s):
+                self.reset()
+                self.add_gotcha(f"- `{s}`")
+                self.assert_fail(lint(self.dir), "phone.md", "secret")
+
+
+class SlowLineTests(Base):
+    """A crafted long line finishes fast (no regex backtracking) and fails."""
+    LINES = {"sudo -S": "sudo -S " * 5000, "a.": "a." * 20000, "echo": "echo " * 8000,
+             "token": "token" * 8000, "curl": "curl " * 8000, "echo x | sudo -S": "echo x | sudo -S " * 2000,
+             "sk-": "sk-" * 13000, "}": "token: " + "}" * 40000, "See": "See: a" + " " * 40000 + "b"}
+
+    def timed_lint(self):
+        t = time.monotonic()
+        try:
+            r = subprocess.run([sys.executable, str(SCRIPT), "lint", str(self.dir), "--today", TODAY],
+                               capture_output=True, text=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            self.fail("lint takes over 10 s")
+        return r, time.monotonic() - t
+
+    def test_long_line_is_fast_and_fails(self):
+        for name, line in self.LINES.items():
+            for where in ("topic", "log"):
+                with self.subTest(name=name, where=where):
+                    self.reset()
+                    if where == "topic":
+                        self.add_gotcha("- " + line)
+                    else:
+                        self.add_log_row(line)
+                    r, sec = self.timed_lint()
+                    self.assertLess(sec, 2.0, name)
+                    self.assertEqual(r.returncode, 1, r.stdout[-500:])
+                    self.assertNotIn("Traceback", r.stderr)
+
+    def test_line_cap_300_chars_in_topic_and_index(self):
+        self.add_gotcha("- " + "a" * 298)
+        self.assert_pass(lint(self.dir))
+        self.edit("phone.md", "- aaa", "- aaaa")
+        self.assert_fail(lint(self.dir), "phone.md", "300")
+        self.reset()
+        row = "| phone | " + "r" * 273 + " | phone.md | - |"
+        self.write("index.md", self.read("index.md") + row + "\n")
+        self.assertEqual(len(row), 300)
+        self.assert_pass(lint(self.dir))
+        self.edit("index.md", "| phone | rrr", "| phone | rrrr")
+        self.assert_fail(lint(self.dir), "index.md", "300")
 
 
 class StructureTests(Base):
