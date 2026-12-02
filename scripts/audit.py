@@ -20,7 +20,7 @@ GOSTACK_ROLES = ("gostack:designer", "gostack:implementer", "gostack:experimente
                  "gostack:analyst", "gostack:reviewer", "gostack:aggregator")
 HINT = "(pass a session id or a .jsonl path)"
 # A skipped step is a line that starts with `n/a:` (after list markers) and is not the placeholder.
-NA_LINE = re.compile(r"^(?:\s|[-*+>]|\d+[.)]|\[[ xX]\])*(n/a:\s*(?!<)\S.*)$")
+NA_LINE = re.compile(r"^(?:\s|[-*+>`]|\d+[.)]|\[[ xX]\])*(n/a:\s*(?!<)\S.*)$", re.I)
 
 
 class AuditError(Exception):
@@ -46,7 +46,35 @@ class Audit:
 
 
 def slug(cwd):
-    return re.sub(r"[/.]", "-", cwd)
+    """Claude Code names the folder with path.replace(/[^a-zA-Z0-9]/g, "-") (UTF-16 units)."""
+    return "".join(c if c.isascii() and c.isalnum() else "-" * (len(c.encode("utf-16-le")) // 2) for c in cwd)
+
+
+def _project_folder(cwd, root):
+    name = slug(cwd)
+    folder = Path(root) / "projects" / name
+    if folder.is_dir() or len(name) <= 200:
+        return folder
+    # Names longer than 200 characters are cut and end with a hash. Match by the cwd field instead.
+    for cand in sorted((Path(root) / "projects").glob(glob.escape(name[:200]) + "*")):
+        for f in cand.glob("*.jsonl"):
+            try:
+                with open(f, encoding="utf-8", errors="replace") as fh:
+                    for _ in range(50):
+                        line = fh.readline()
+                        if not line:
+                            break
+                        try:
+                            rec = json.loads(line)
+                        except ValueError:
+                            continue
+                        if isinstance(rec, dict) and rec.get("cwd"):
+                            if rec["cwd"] == cwd:
+                                return cand
+                            break
+            except OSError:
+                pass
+    return folder
 
 
 def config_dir():
@@ -56,7 +84,7 @@ def config_dir():
 
 def find_transcript(arg, cwd, root):
     if not arg:
-        folder = Path(root) / "projects" / slug(cwd)
+        folder = _project_folder(cwd, root)
         if not folder.is_dir():
             raise AuditError(f"no project folder {folder} {HINT}")
         files = [p for p in folder.glob("*.jsonl") if p.is_file()]
@@ -103,12 +131,15 @@ def usage_tokens(u):
     c["input"] = _n(u.get("input_tokens"))
     c["cache_read"] = _n(u.get("cache_read_input_tokens"))
     c["output"] = _n(u.get("output_tokens"))
+    total = _n(u.get("cache_creation_input_tokens"))  # sums all iterations
     cc = u.get("cache_creation")
     if isinstance(cc, dict):
+        # the dict holds the first iteration only; the rest of the total is counted as 5m
         c["cache_write_5m"] = _n(cc.get("ephemeral_5m_input_tokens"))
         c["cache_write_1h"] = _n(cc.get("ephemeral_1h_input_tokens"))
+        c["cache_write_5m"] += max(0, total - c["cache_write_5m"] - c["cache_write_1h"])
     else:
-        c["cache_write_5m"] = _n(u.get("cache_creation_input_tokens"))
+        c["cache_write_5m"] = total
     return c
 
 
@@ -117,8 +148,9 @@ def _msg(rec):
     return m if isinstance(m, dict) else {}
 
 
-def add_usage(acc, role, records):
-    seen = set()
+def add_usage(acc, role, records, seen=None):
+    """seen: message ids already counted (shared across files, so copies in forks count once)."""
+    seen = set() if seen is None else seen
     for rec in records:
         if rec.get("type") != "assistant":
             continue
@@ -195,7 +227,7 @@ def skipped_steps(records):
             for line in t.splitlines():
                 mt = NA_LINE.match(line)
                 if mt:
-                    s = mt.group(1).strip()[:100]
+                    s = mt.group(1).strip().rstrip("`").strip()[:100]
                     if s not in out:
                         out.append(s)
     return out
@@ -263,12 +295,14 @@ def collect(main):
     main = Path(main)
     recs = read_jsonl(main)
     acc, agents = {}, Counter()
-    add_usage(acc, "main", recs)
+    seen = set()
+    add_usage(acc, "main", recs, seen)
     agents["main"] += 1
     reviews = []
-    for meta, srecs in subagents(main):
+    # fork files repeat their parent's messages, so count forks last: the parent owns the copies
+    for meta, srecs in sorted(subagents(main), key=lambda mr: mr[0].get("agentType") == "fork"):
         role = meta.get("agentType") or "unknown"
-        add_usage(acc, role, srecs)
+        add_usage(acc, role, srecs, seen)
         agents[role] += 1
         if role == "gostack:reviewer":
             reviews.append(Review(str(meta.get("description") or ""), verdicts(srecs)))

@@ -24,10 +24,10 @@ Run the main session on Sonnet at medium effort (`/model sonnet`). Heavy judgmen
 `go` restates your goal and asks when the goal is unclear. Then it picks a flow and dispatches role agents. When the direction is agreed, it decides reversible details by itself, using [principle.md](principle.md).
 
 ```
-/gostack:audit [session-id | transcript path]
+/gostack:audit [session-id]
 ```
 
-`audit` prints a short report on the newest session of this project, or on the session you name: tokens per role, flow steps marked `n/a`, and each review verdict. A script reads the transcript, so the report costs almost no tokens. Claude Code records the cost only when a session ends. In a live session the report shows tokens only.
+`audit` prints a short report on the newest session of this project, or on the session you name by id: tokens per role, flow steps marked `n/a`, and each review verdict. A script reads the transcript, so the report costs almost no tokens. Claude Code records the cost only when a session ends. In a live session the report shows tokens only.
 
 ## Roles
 
