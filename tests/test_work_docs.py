@@ -45,6 +45,11 @@ class TestDocs(unittest.TestCase):
         self.assertLess(s5.index("finish condition"), s5.index(END))
         self.assertIn("do not run `end`", s5)
 
+    def test_go_skill_says_what_a_symlinked_target_and_a_repo_in_big_mean(self):
+        s2 = section(text("skills/go/SKILL.md"), 2)
+        self.assertIn("If `target` is a symlink, `<rust>` is not deleted", s2)
+        self.assertIn("A repo inside `<big>` is deleted with it", s2)
+
     def test_brief_template_has_notes_output_and_work_line(self):
         s4 = section(text("skills/go/SKILL.md"), 4)
         self.assertIn("Output: <notes>/<file>", s4)

@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "work.py"
 DAY = 24 * 3600
+SHIFT = 3 * DAY  # sweep tests run the script 3 days ahead, so files made now are 3 days old by ctime
 KEYS = ("notes", "big", "rust", "cpp", "prereg")
 
 
@@ -73,6 +74,15 @@ def age(path, days):
     os.utime(path, (t, t), follow_symlinks=False)
 
 
+def fresh(path, shift=SHIFT):
+    """Make the path, and every entry under it, look changed just now to a script whose clock runs `shift` ahead."""
+    t = time.time() + shift
+    for dp, dns, fns in os.walk(str(path), followlinks=False):
+        for n in dns + fns:
+            os.utime(os.path.join(dp, n), (t, t), follow_symlinks=False)
+    os.utime(str(path), (t, t), follow_symlinks=False)
+
+
 def can_unshare():
     try:
         return subprocess.run(["unshare", "-rm", "true"], capture_output=True, timeout=20).returncode == 0
@@ -98,10 +108,19 @@ class Base(unittest.TestCase):
         e.update(extra or {})
         return e
 
-    def run_work(self, args, cwd, env=None, base=None):
+    def argv(self, args, shift=0):
+        """The command. With shift (seconds), the clock of the script runs that far ahead: the only way to age
+        ctime, which no tool can set. The wrapper lives in the test; work.py has no switch for it."""
+        if not shift:
+            return [sys.executable, str(SCRIPT), *args]
+        code = ("import runpy, sys, time\nt = time.time\nd = float(sys.argv[1])\ntime.time = lambda: t() + d\n"
+                "sys.argv = sys.argv[2:]\nrunpy.run_path(sys.argv[0], run_name='__main__')")
+        return [sys.executable, "-c", code, str(shift), str(SCRIPT), *args]
+
+    def run_work(self, args, cwd, env=None, base=None, shift=0):
         cwd = Path(cwd)
         self.assertFalse(cwd.resolve().is_relative_to(ROOT), "a test must never run work.py in the real repo")
-        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, env=self.env(env, base),
+        return subprocess.run(self.argv(args, shift), cwd=cwd, env=self.env(env, base),
                               capture_output=True, text=True, timeout=120)
 
     def start(self, slug, cwd, env=None):
@@ -253,6 +272,54 @@ class TestPaths(Base):
         self.assertEqual([l.split("=")[0] for l in lines[-6:-1]], list(KEYS))
         self.assertTrue(lines[-1].startswith("rule: notes is in RAM."))
         self.assertIn("summary*", lines[-1])
+
+    def test_rule_line_says_a_repo_in_big_is_deleted_with_it(self):
+        root = repo(self.T / "root")
+        r = self.run_work(["start", "s"], root)
+        self.assertIn("A repo inside big is deleted with it", r.stdout.splitlines()[-1])
+
+    def test_start_makes_the_tmp_folder_the_rule_names(self):
+        root = repo(self.T / "root")
+        p = self.start("s", root)
+        self.assertTrue((p["big"] / "tmp").is_dir())
+
+    def test_start_warns_when_the_slug_has_notes_from_an_earlier_task(self):
+        root = repo(self.T / "root")
+        p = self.start("s", root)
+        r = self.run_work(["start", "s"], root)
+        self.assertNotIn("slug reused", r.stdout)
+        write(p["notes"] / "design.md", "earlier task")
+        write(p["big"] / "data", "earlier data")
+        before, nb = snap(root), snap(p["notes"])
+        r = self.run_work(["start", "s"], root)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual([l for l in r.stdout.splitlines() if "slug reused" in l],
+                         ["gostack: slug reused; notes from an earlier task are there"])
+        self.assertEqual(snap(p["notes"]), nb)
+        self.assertEqual({k: v for k, v in snap(root).items() if k in before}, before)
+
+    def test_start_says_when_target_is_a_symlink(self):
+        root = repo(self.T / "root")
+        os.symlink(self.out, root / "target")
+        r = self.run_work(["start", "s"], root)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn(f"gostack: not deleted: {root / 'target' / 'scratch' / 'gostack-s'} (target is a symlink)",
+                      r.stdout.splitlines())
+        self.assertEqual(snap(self.out), {"o.txt": ("file", b"outside"), "h": ("file", b"hard")})
+
+    def test_start_output_is_capped_and_clean(self):
+        root = repo(self.T / "root")
+        big = root / ".gostack" / "big"
+        big.mkdir(parents=True)
+        for i in range(60):
+            os.symlink(self.out, big / f"l{i}")
+            os.utime(big / f"l{i}", (time.time(), time.time()), follow_symlinks=False)
+        r = self.run_work(["start", "z"], root, shift=SHIFT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertLessEqual(len([l for l in lines if l.startswith("gostack:")]), 6, r.stdout)
+        self.assertIn("gostack: +", r.stdout)
+        self.assertEqual([l.split("=")[0] for l in lines[-6:-1]], list(KEYS))
 
     def test_start_refuses_a_path_with_a_newline(self):
         root = repo(self.T / "a\nb")
@@ -448,6 +515,51 @@ class TestEnd(Base):
         self.assertFalse(paths["big"].exists())
         self.assertFalse(paths["cpp"].exists())
 
+    def test_end_asks_the_outer_repo_when_a_nested_repo_is_the_project(self):
+        # review2 a6: the nearest .git is a nested repo; the outer repo tracks a file in its big folder
+        outer = repo(self.T / "outer")
+        inner = outer / "inner"
+        write(inner / ".gostack" / "big" / "x" / "tracked-by-outer.txt", "outer's file")
+        git(outer, "add", "-f", "inner/.gostack/big/x/tracked-by-outer.txt")
+        git(outer, "commit", "-qm", "outer tracks")
+        git(inner, "init", "-q")
+        paths = self.start("x", inner)
+        write(paths["notes"] / "summary.md", "s")
+        before = snap(inner)
+        r = self.run_work(["end", "x", "--apply"], inner)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("track", r.stdout)
+        self.assertEqual(snap(inner), before)
+        self.assertEqual(git(outer, "status", "--porcelain").count(" D "), 0)
+
+    def test_end_failed_delete_names_only_what_is_left(self):
+        if os.getuid() == 0:
+            self.skipTest("root deletes everything")
+        p, paths = self.fixture()
+        write(paths["rust"] / "ro" / "f", "f")
+        (paths["rust"] / "ro").chmod(0o555)
+        try:
+            r = self.run_work(["end", "x", "--apply"], p)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertFalse(paths["big"].exists())
+            left = re.search(r"Left: ([^;\n]*)", r.stdout).group(1)
+            self.assertEqual(left, "rust, cpp")
+        finally:
+            (paths["rust"] / "ro").chmod(0o755)
+
+    def test_end_output_is_capped_and_clean(self):
+        p, paths = self.fixture()
+        for i in range(200):
+            write(paths["notes"] / f"n{i}.md", "n")
+        write(paths["notes"] / "bad\x1b[31m\nname", "n")
+        r = self.run_work(["end", "x"], p)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertLessEqual(len(r.stdout.splitlines()), 6, r.stdout)
+        self.assertIn("more", r.stdout)
+        self.assertNotRegex(r.stdout.replace("\n", ""), r"[\x00-\x1f\x7f]")
+        r = self.run_work(["end", "x", "--apply"], p)
+        self.assertLessEqual(len(r.stdout.splitlines()), 6, r.stdout)
+
     def test_end_refuses_when_a_folder_cannot_be_read(self):
         if os.getuid() == 0:
             self.skipTest("root reads everything")
@@ -559,18 +671,18 @@ class TestSweep(Base):
         write(p / ".gostack" / "big" / "README", "readme")
         age(p / ".gostack" / "big" / "README", 2)
         before = snap(p)
-        r = self.run_work(["sweep", "--apply"], p)
+        r = self.run_work(["sweep", "--apply"], p, shift=SHIFT)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(snap(p), {k: v for k, v in before.items() if not any(k == g or k.startswith(g + "/") for g in go)})
 
     def test_sweep_keeps_recent_trees(self):
         p = repo(self.T / "proj")
-        self.mk(p, ".gostack/big/b", 0)
+        fresh(self.mk(p, ".gostack/big/b", 0))
         c = self.mk(p, ".gostack/big/c", 2)
         deep = write(c / "d" / "e" / "g.txt", "deep")
         age(c, 2)
-        os.utime(deep, None)
-        self.run_work(["sweep", "--apply"], p)
+        fresh(deep)
+        self.run_work(["sweep", "--apply"], p, shift=SHIFT)
         self.assertTrue((p / ".gostack/big/b").exists())
         self.assertTrue(deep.exists())
 
@@ -579,20 +691,82 @@ class TestSweep(Base):
         for rel in (".gostack/big/a", "target/scratch/gostack-a", "build-gostack-a"):
             self.mk(p, rel, 2)
         before = snap(p)
-        r = self.run_work(["sweep"], p)
+        r = self.run_work(["sweep"], p, shift=SHIFT)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(snap(p), before)
         self.assertIn("would delete", r.stdout)
         self.assertIn(".gostack/big/a", r.stdout)
 
     def test_idle_limit_is_24_hours(self):
+        # the files are old by mtime; only ctime (made now) decides, and the clock of the script runs 23 h or 25 h ahead
+        for hours, gone in ((23, False), (25, True)):
+            p = repo(self.T / f"proj{hours}")
+            d = self.mk(p, ".gostack/big/a", 10)
+            r = self.run_work(["sweep", "--apply"], p, shift=hours * 3600)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(d.exists(), not gone, hours)
+
+    def test_a_copy_that_keeps_old_mtimes_is_live(self):
+        # tar x, rsync -a and cp -a keep the source mtimes; the ctime shows the real time (review2 a1)
         p = repo(self.T / "proj")
-        self.mk(p, ".gostack/big/young", 23 / 24)
-        self.mk(p, ".gostack/big/old", 25 / 24)
-        r = self.run_work(["sweep", "--apply"], p)
+        x = self.start("x", p)
+        write(x["big"] / "sub" / "train.csv", "a,b\n")
+        age(x["big"], 3)
+        r = self.run_work(["start", "y"], p)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertTrue((p / ".gostack/big/young").exists())
-        self.assertFalse((p / ".gostack/big/old").exists())
+        self.assertTrue((x["big"] / "sub" / "train.csv").exists())
+        self.assertNotIn("deleted idle", r.stdout)
+
+    def test_a_task_that_writes_notes_is_live(self):
+        p = repo(self.T / "proj")
+        x, z = self.start("x", p), self.start("z", p)
+        for d in (x, z):
+            write(d["big"] / "f", "f")
+            age(d["big"], 3)
+            age(d["notes"], 3)
+        write(x["notes"] / "design.md", "d")
+        fresh(x["notes"])
+        r = self.run_work(["start", "y"], p, shift=SHIFT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(x["big"].exists())
+        self.assertFalse(z["big"].exists())
+
+    def test_start_refreshes_the_notes_folder_too(self):
+        p = repo(self.T / "proj")
+        x = self.start("x", p)
+        age(x["notes"], 5)
+        self.start("x", p)
+        self.assertGreater(x["notes"].stat().st_mtime, time.time() - 600)
+
+    def test_resume_during_a_sweep_keeps_the_folder(self):
+        # review2 a2: B scans x as idle, A resumes x while B waits in `git ls-files`, B must not delete it
+        p = repo(self.T / "proj")
+        x = self.start("x", p)
+        write(x["big"] / "old.log", "day-old data")
+        age(x["big"], 2)
+        wrap = self.T / "bin"
+        wrap.mkdir()
+        (wrap / "git").write_text(f'#!/bin/sh\ncase "$*" in *ls-files*) sleep 2;; esac\nexec {shutil.which("git")} "$@"\n')
+        (wrap / "git").chmod(0o755)
+        slow = self.env({"PATH": f"{wrap}:{os.environ['PATH']}"})
+        b = subprocess.Popen(self.argv(["start", "y"], SHIFT), cwd=p, env=slow, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True)
+        time.sleep(1.0)  # B is inside `git ls-files` for big/x
+        self.start("x", p)
+        write(x["big"] / "new-result.log", "written by the resumed task")
+        fresh(x["big"])  # the resumed task's writes, on the clock of B (3 days ahead)
+        out, _ = b.communicate(timeout=60)
+        self.assertEqual(b.returncode, 0, out)
+        self.assertTrue((x["big"] / "new-result.log").exists(), out)
+        self.assertTrue((x["big"] / "old.log").exists(), out)
+        self.assertEqual([n for n in os.listdir(p / ".gostack" / "big") if n.startswith(".del")], [])
+
+    def test_sweep_removes_a_stale_tombstone(self):
+        p = repo(self.T / "proj")
+        tomb = self.mk(p, ".gostack/big/.del-a", 3)
+        r = self.run_work(["sweep", "--apply"], p, shift=SHIFT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(tomb.exists())
 
     def test_sweep_exits_1_when_a_delete_fails(self):
         if os.getuid() == 0:
@@ -603,7 +777,7 @@ class TestSweep(Base):
         age(a, 3)
         (a / "ro").chmod(0o555)
         try:
-            r = self.run_work(["sweep", "--apply"], p)
+            r = self.run_work(["sweep", "--apply"], p, shift=SHIFT)
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
             self.assertIn("could not delete", r.stdout)
             self.assertTrue((a / "ro" / "f").exists())
@@ -612,15 +786,16 @@ class TestSweep(Base):
 
     def test_sweep_prints_nothing_when_nothing_is_idle(self):
         p = repo(self.T / "proj")
-        self.mk(p, ".gostack/big/a", 0)
+        self.mk(p, ".gostack/big/a", 3)  # old by mtime, changed just now by ctime
         r = self.run_work(["sweep", "--apply"], p)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertTrue((p / ".gostack/big/a").exists())
 
     def test_start_keeps_its_own_task(self):
         p = repo(self.T / "proj")
         x = self.mk(p, ".gostack/big/x", 3)
         w = self.mk(p, ".gostack/big/w", 3)
-        r = self.run_work(["start", "x"], p)
+        r = self.run_work(["start", "x"], p, shift=SHIFT)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertFalse(w.exists())
         self.assertTrue((x / "f").exists())
@@ -636,7 +811,7 @@ class TestSweep(Base):
         t = self.mk(p, ".gostack/big/t", 3)
         git(p, "add", "-f", ".gostack/big/t/f")
         out_before = snap(self.out)
-        r = self.run_work(["sweep", "--apply"], p)
+        r = self.run_work(["sweep", "--apply"], p, shift=SHIFT)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue(os.path.islink(big / "l"))
         self.assertEqual(snap(self.out), out_before)
@@ -647,8 +822,8 @@ class TestSweep(Base):
         p = repo(self.T / "proj")
         f = self.mk(p, ".gostack/big/f", 3)
         future = time.time() + 10 * 365 * DAY
-        os.utime(f / "f", (future, future))
-        self.run_work(["sweep", "--apply"], p)
+        os.utime(f / "f", (future, future))  # a future time counts as now
+        self.run_work(["sweep", "--apply"], p, shift=SHIFT)
         self.assertTrue((f / "f").exists())
 
     def test_sweep_symlinked_group_is_skipped(self):
@@ -659,7 +834,7 @@ class TestSweep(Base):
         (p / ".gostack").mkdir()
         os.symlink(el / "big", p / ".gostack" / "big")
         before = snap(el)
-        r = self.run_work(["sweep", "--apply"], p)
+        r = self.run_work(["sweep", "--apply"], p, shift=SHIFT)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(snap(el), before)
 
@@ -670,7 +845,7 @@ class TestSweep(Base):
         write(paths["big"] / "f", "f")
         age(paths["big"], 3)
         age(paths["notes"], 3)
-        self.run_work(["sweep", "--apply"], p)
+        self.run_work(["sweep", "--apply"], p, shift=SHIFT)
         self.assertFalse(paths["big"].exists())
         self.assertEqual((paths["notes"] / "design.md").read_bytes(), b"d")
 
@@ -701,7 +876,7 @@ class TestSweep(Base):
         p = repo(self.T / "proj")
         os.symlink(self.out, p / ".gostack")
         out_before = snap(self.out)
-        r = self.run_work(["start", "x"], p)
+        r = self.run_work(["start", "x"], p, shift=SHIFT)
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertEqual(snap(self.out), out_before)
 
@@ -710,7 +885,7 @@ class TestSweep(Base):
         (p / ".gostack").mkdir()
         os.symlink(self.out, p / ".gostack" / "big")
         out_before = snap(self.out)
-        r = self.run_work(["start", "x"], p)
+        r = self.run_work(["start", "x"], p, shift=SHIFT)
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertEqual(snap(self.out), out_before)
 
@@ -732,8 +907,8 @@ class TestConcurrent(Base):
                 write(d / f"d{i % 5}" / f"s{i % 3}" / f"f{i}", b"z" * 100)
         return p, paths
 
-    def both(self, args, p, n=2):
-        procs = [subprocess.Popen([sys.executable, str(SCRIPT), *args], cwd=p, env=self.env(),
+    def both(self, args, p, n=2, shift=0):
+        procs = [subprocess.Popen(self.argv(args, shift), cwd=p, env=self.env(),
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(n)]
         res = [(q.wait(), *q.communicate()) for q in procs]
         return res
@@ -759,7 +934,7 @@ class TestConcurrent(Base):
             write(p / "build-foo" / "f", "foo")
             age(p / "build-foo", 3)
             before = snap(p)
-            for rc, so, se in self.both(["sweep", "--apply"], p, 3):
+            for rc, so, se in self.both(["sweep", "--apply"], p, 3, SHIFT):
                 self.assertNotIn("Traceback", se)
                 self.assertEqual(rc, 0, so + se)
             gone = (".gostack/big/a", "target/scratch/gostack-a", "build-gostack-a")
