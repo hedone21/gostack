@@ -77,6 +77,8 @@ case "$cmd" in
 esac
 # The project path must reach the script only through the environment, never as text in the shell command.
 case "$cmd" in *CLAUDE_PROJECT_DIR*) err "hooks/hooks.json: the clean_work.py command must not name CLAUDE_PROJECT_DIR (use --project-env)" ;; esac
+# --mtime-only is for tests: in the hook it would let a fresh cp -a / mv / tar x copy be deleted at once.
+! grep -qF -- '--mtime-only' hooks/hooks.json || err "hooks/hooks.json: must not pass --mtime-only to clean_work.py"
 if [ -n "$cmd" ]; then
   tmp=$(mktemp -d)
   out=$(CLAUDE_PLUGIN_ROOT="$root" CLAUDE_PROJECT_DIR="$tmp" sh -c "$cmd" 2>&1); rc=$?
