@@ -356,6 +356,9 @@ class SecretTests(Base):
         r"echo hunter22 2>/dev/null | sudo -S true",
         r"sudo -S true < <(echo hunter22)",
         r"echo hunter22 > /tmp/p; sudo -S true < /tmp/p",
+        r"(echo hunter22) | sudo -S true",
+        r"{ echo hunter22; } | sudo -S true",
+        r"(cd /x && echo hunter22) | sudo -S true",
         r"echo 'root:hunter22' | sudo chpasswd",
         r"pwd=hunter22",
         r"password: <hunter>",
@@ -394,6 +397,8 @@ class SecretTests(Base):
         r'{"token": "$HF_TOKEN"}',
         r"echo pw | sudo true",
         r'echo "root:$PW" | sudo chpasswd',
+        r"""(printf '%s\n' "$PW") | sudo -S true""",
+        r'(echo done) ; sudo -S true <<< "$PW"',
         r"""printf '%s\n' "$PW" | ssh pi@rpi4 sudo -S nvpmodel -q""",
         r"yes | sudo apt install x",
         r"docker login -u u --password-stdin",
@@ -464,7 +469,8 @@ class SlowLineTests(Base):
     """A crafted long line finishes fast (no regex backtracking) and fails."""
     LINES = {"sudo -S": "sudo -S " * 5000, "a.": "a." * 20000, "echo": "echo " * 8000,
              "token": "token" * 8000, "curl": "curl " * 8000, "echo x | sudo -S": "echo x | sudo -S " * 2000,
-             "sk-": "sk-" * 13000, "}": "token: " + "}" * 40000, "See": "See: a" + " " * 40000 + "b"}
+             "sk-": "sk-" * 13000, "}": "token: " + "}" * 40000, "See": "See: a" + " " * 40000 + "b",
+             "-SSS": "- -" + "S" * 40000 + "!", "$( open": "$(" * 20000, "( open": "(" * 40000}
 
     def timed_lint(self):
         t = time.monotonic()
