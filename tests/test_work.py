@@ -421,6 +421,33 @@ class TestEnd(Base):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(snap(p), self.without_task(before, p))
 
+    def test_end_stops_when_a_delete_fails_and_keeps_the_rest(self):
+        if os.getuid() == 0:
+            self.skipTest("root deletes everything")
+        p, paths = self.fixture()
+        write(paths["big"] / "ro" / "f", "f")
+        (paths["big"] / "ro").chmod(0o555)
+        try:
+            r = self.run_work(["end", "x", "--apply"], p)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("could not delete", r.stdout)
+            self.assertTrue((paths["rust"] / "a").exists())
+            self.assertTrue((paths["cpp"] / "c").exists())
+            self.assertTrue((paths["notes"] / "design.md").exists())
+            self.assertTrue((p / "src" / "main.py").exists())
+        finally:
+            (paths["big"] / "ro").chmod(0o755)
+
+    def test_end_a_file_in_place_of_a_parent_means_absent(self):
+        p, paths = self.fixture()
+        shutil.rmtree(paths["rust"].parent.parent)
+        write(p / "target", "i am a file")
+        r = self.run_work(["end", "x", "--apply"], p)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((p / "target").read_bytes(), b"i am a file")
+        self.assertFalse(paths["big"].exists())
+        self.assertFalse(paths["cpp"].exists())
+
     def test_end_refuses_when_a_folder_cannot_be_read(self):
         if os.getuid() == 0:
             self.skipTest("root reads everything")
@@ -557,6 +584,31 @@ class TestSweep(Base):
         self.assertEqual(snap(p), before)
         self.assertIn("would delete", r.stdout)
         self.assertIn(".gostack/big/a", r.stdout)
+
+    def test_idle_limit_is_24_hours(self):
+        p = repo(self.T / "proj")
+        self.mk(p, ".gostack/big/young", 23 / 24)
+        self.mk(p, ".gostack/big/old", 25 / 24)
+        r = self.run_work(["sweep", "--apply"], p)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((p / ".gostack/big/young").exists())
+        self.assertFalse((p / ".gostack/big/old").exists())
+
+    def test_sweep_exits_1_when_a_delete_fails(self):
+        if os.getuid() == 0:
+            self.skipTest("root deletes everything")
+        p = repo(self.T / "proj")
+        a = self.mk(p, ".gostack/big/a", 3)
+        write(a / "ro" / "f", "f")
+        age(a, 3)
+        (a / "ro").chmod(0o555)
+        try:
+            r = self.run_work(["sweep", "--apply"], p)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("could not delete", r.stdout)
+            self.assertTrue((a / "ro" / "f").exists())
+        finally:
+            (a / "ro").chmod(0o755)
 
     def test_sweep_prints_nothing_when_nothing_is_idle(self):
         p = repo(self.T / "proj")
