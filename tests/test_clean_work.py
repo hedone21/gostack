@@ -27,8 +27,11 @@ def env_clean(**extra):
     return env
 
 
-def run(*args, env=None, cwd=None):
-    return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True,
+def run(*args, env=None, cwd=None, ctime=False):
+    """Tests set mtimes with utime, but ctime cannot be set. So tests pass --mtime-only,
+    except the tests that are about ctime (ctime=True)."""
+    extra = [] if ctime else ["--mtime-only"]
+    return subprocess.run([sys.executable, str(SCRIPT), *extra, *map(str, args)], capture_output=True,
                           text=True, timeout=60, env=env or env_clean(), cwd=cwd)
 
 

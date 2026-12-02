@@ -258,6 +258,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("project")
     ap.add_argument("--apply", action="store_true", help="delete (the default is a dry run)")
+    ap.add_argument("--mtime-only", action="store_true", help="ignore ctime (tests only: ctime cannot be set)")
     ap.add_argument("--days", type=float, default=14)
     ap.add_argument("--max-mb", type=float, default=1024)
     ap.add_argument("--min-hours", type=float, default=24)
