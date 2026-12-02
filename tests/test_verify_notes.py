@@ -1,0 +1,388 @@
+"""Tests for scripts/verify_notes.py. Run: python3 -m unittest discover -s tests -p 'test_*.py'"""
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "scripts" / "verify_notes.py"
+FIX = ROOT / "tests" / "fixtures" / "verify"
+TODAY = "2026-12-02"
+PAD = "2026-12-02\tphone\tc\t"
+LOG_HEAD = "date\ttopic\tchange\tevidence\n"
+INDEX_HEAD = ["# Verify notes",
+              "Read only the topic you need. Run its Doctor first. Do not read log.tsv.",
+              "If a run proves a note wrong, or a check works only after a failed try, "
+              "fix it now with the gostack:verify-notes skill."]
+
+
+def lint(folder, today=TODAY):
+    args = [sys.executable, str(SCRIPT), "lint", str(folder)]
+    if today:
+        args += ["--today", today]
+    return subprocess.run(args, capture_output=True, text=True, timeout=60)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.proj = Path(self.tmp.name) / "proj"
+        shutil.copytree(FIX / "project", self.proj)
+        self.dir = self.proj / ".gostack" / "verify"
+        shutil.copytree(FIX / "notes", self.dir)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def reset(self):
+        self.tearDown()
+        self.setUp()
+
+    def read(self, name):
+        return (self.dir / name).read_text()
+
+    def write(self, name, text):
+        (self.dir / name).write_text(text)
+
+    def edit(self, name, old, new):
+        text = self.read(name)
+        self.assertIn(old, text)
+        self.write(name, text.replace(old, new, 1))
+
+    def add_gotcha(self, line):
+        self.edit("phone.md", "\n- sudo: ask the user", "\n" + line + "\n- sudo: ask the user")
+
+    def add_log_row(self, evidence, change="c"):
+        with open(self.dir / "log.tsv", "a") as f:
+            f.write(f"2026-12-02\tphone\t{change}\t{evidence}\n")
+
+    def fails(self, r):
+        return [l for l in r.stdout.splitlines() if l.startswith("FAIL:")]
+
+    def hints(self, r):
+        return [l for l in r.stdout.splitlines() if l.startswith("HINT:")]
+
+    def assert_pass(self, r):
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines()[-1], "PASS", r.stdout)
+        self.assertEqual(self.fails(r), [], r.stdout)
+
+    def assert_fail(self, r, file, reason=None, n=1):
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertEqual(lines[-1], f"FAIL ({n})", r.stdout)
+        got = self.fails(r)
+        self.assertEqual(len(got), n, r.stdout)
+        self.assertTrue(any(l.startswith(f"FAIL: {file}:") and (reason is None or reason in l.lower())
+                            for l in got), r.stdout)
+
+
+class BasicTests(Base):
+    def test_good_fixture_passes(self):
+        r = lint(self.dir)
+        self.assert_pass(r)
+        self.assertEqual(self.hints(r), [])
+
+    def test_missing_folder_is_no_notes(self):
+        r = lint(self.proj / "nothing-here")
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.stdout.strip(), "PASS (no notes)")
+
+
+class CapTests(Base):
+    def topic_lines(self, n):
+        # pad Gotchas with short lines up to n lines in total
+        cur = len(self.read("phone.md").splitlines())
+        self.edit("phone.md", "\n- sudo: ask", "\n" + "- x\n" * (n - cur) + "- sudo: ask")
+        self.assertEqual(len(self.read("phone.md").splitlines()), n)
+
+    def test_topic_41_lines_fails_and_40_passes(self):
+        self.topic_lines(40)
+        self.assert_pass(lint(self.dir))
+        self.topic_lines(41)
+        self.assert_fail(lint(self.dir), "phone.md", "lines")
+
+    def test_topic_over_2400_chars_in_few_lines_fails(self):
+        self.add_gotcha("- " + "word " * 500)
+        self.assertLessEqual(len(self.read("phone.md").splitlines()), 40)
+        self.assert_fail(lint(self.dir), "phone.md", "chars")
+
+    def test_topic_char_cap_boundary(self):
+        base = len(self.read("phone.md"))
+        self.add_gotcha("- " + "a" * (2400 - base - 3))  # + "\n" and the "- " already counted
+        self.assertEqual(len(self.read("phone.md")), 2400)
+        self.assert_pass(lint(self.dir))
+        self.edit("phone.md", "- aaa", "- aaaa")
+        self.assertEqual(len(self.read("phone.md")), 2401)
+        self.assert_fail(lint(self.dir), "phone.md", "chars")
+
+    def test_index_31_lines_fails_and_30_passes(self):
+        row = "| phone | again | phone.md | - |\n"
+        n = len(self.read("index.md").splitlines())
+        self.write("index.md", self.read("index.md") + row * (30 - n))
+        self.assertEqual(len(self.read("index.md").splitlines()), 30)
+        self.assert_pass(lint(self.dir))
+        self.write("index.md", self.read("index.md") + row)
+        self.assert_fail(lint(self.dir), "index.md", "lines")
+
+    def test_index_over_1600_chars_fails(self):
+        self.write("index.md", self.read("index.md") + "| phone | " + "r" * 1600 + " | phone.md | - |\n")
+        self.assert_fail(lint(self.dir), "index.md", "chars")
+
+
+class IndexTests(Base):
+    def test_header_edited_fails(self):
+        for i in range(3):
+            with self.subTest(line=i + 1):
+                self.reset()
+                lines = self.read("index.md").splitlines()
+                lines[i] += " "
+                self.write("index.md", "\n".join(lines) + "\n")
+                self.assert_fail(lint(self.dir), "index.md", "header")
+
+    def test_row_to_missing_file_fails(self):
+        self.edit("index.md", "| phone.md |", "| nophone.md |")
+        r = lint(self.dir)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue(any(l.startswith("FAIL: index.md:") and "nophone.md" in l for l in self.fails(r)), r.stdout)
+
+    def test_topic_not_in_index_fails(self):
+        shutil.copy(self.dir / "phone.md", self.dir / "host.md")
+        self.assert_fail(lint(self.dir), "host.md", "index")
+
+    def test_pointer_to_project_doc_passes_and_missing_doc_fails(self):
+        self.assert_pass(lint(self.dir))  # the fixture row points to docs/OPS.md
+        (self.proj / "docs" / "OPS.md").unlink()
+        self.assert_fail(lint(self.dir), "index.md", "docs/ops.md")
+
+    def test_missing_index_fails(self):
+        (self.dir / "index.md").unlink()
+        r = lint(self.dir)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue(any(l.startswith("FAIL: index.md:") for l in self.fails(r)), r.stdout)
+
+
+class TopicTests(Base):
+    def test_verified_missing_or_bad_fails(self):
+        for bad in (None, "Verified: YYYY-MM-DD", "Verified: 2026-13-40", "Verified: 2026-02-30"):
+            with self.subTest(bad=bad):
+                self.reset()
+                if bad is None:
+                    self.edit("phone.md", "Verified: 2026-12-02\n", "")
+                else:
+                    self.edit("phone.md", "Verified: 2026-12-02", bad)
+                self.assert_fail(lint(self.dir), "phone.md", "verified")
+
+    def test_sections_out_of_order_or_missing_fail(self):
+        text = self.read("phone.md")
+        swapped = text.replace("## Commands", "## TMP").replace("## Doctor", "## Commands").replace("## TMP", "## Doctor")
+        self.write("phone.md", swapped)
+        r = lint(self.dir)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue(any("section" in l.lower() for l in self.fails(r)), r.stdout)
+        for name in ("Preconditions", "Doctor", "Commands", "Gotchas"):
+            with self.subTest(missing=name):
+                self.write("phone.md", text.replace(f"## {name}\n", ""))
+                r = lint(self.dir)
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertTrue(any(l.startswith("FAIL: phone.md:") for l in self.fails(r)), r.stdout)
+
+    def test_see_path_must_exist(self):
+        self.edit("phone.md", "See: CLAUDE.md", "See: docs/NOPE.md")
+        self.assert_fail(lint(self.dir), "phone.md", "docs/nope.md")
+        self.edit("phone.md", "See: docs/NOPE.md", "See: docs/OPS.md")
+        self.assert_pass(lint(self.dir))
+
+
+class DoctorTests(Base):
+    DOC = "`adb -s R3CY408S4HN get-state` -> expect device\n"
+
+    def test_doctor_line_count_and_form(self):
+        self.edit("phone.md", self.DOC, "")
+        self.assert_fail(lint(self.dir), "phone.md", "doctor")
+        self.edit("phone.md", "## Doctor\n", "## Doctor\n" + self.DOC + "`adb devices` -> expect R3CY\n")
+        self.assert_fail(lint(self.dir), "phone.md", "doctor")
+        self.edit("phone.md", "`adb devices` -> expect R3CY\n", "")
+        self.assert_pass(lint(self.dir))
+
+    def test_doctor_wrong_form_fails(self):
+        for bad in ("adb get-state -> expect device", "`adb get-state` expect device",
+                    "`adb get-state` -> device", "`adb get-state` -> expect", "``  -> expect device"):
+            with self.subTest(bad=bad):
+                self.reset()
+                self.edit("phone.md", self.DOC, bad + "\n")
+                self.assert_fail(lint(self.dir), "phone.md", "doctor")
+
+    def test_doctor_simple_command_passes(self):
+        self.edit("phone.md", self.DOC, "`adb devices` -> expect R3CY408S4HN device\n")
+        self.assert_pass(lint(self.dir))
+
+
+class SecretTests(Base):
+    # raw strings: no real newline may enter a note line or a log row
+    MUST_FAIL = [
+        r"password: hunter22",
+        r"token=abc123",
+        r"echo pw | sudo -S true",
+        r"printf 'pw\n' | sudo -S true",
+        r"sshpass -p pw ssh h",
+        "-----BEGIN OPENSSH PRIVATE KEY-----",
+        "-----BEGIN PRIVATE KEY-----",
+        "ghp_" + "a1B2c3D4e5" * 2,
+        "github_pat_" + "a1B2c3D4e5" * 2,
+        "sk-" + "a1B2c3D4e5" * 2,
+        "hf_" + "a1B2c3D4e5" * 2,
+        "AKIA" + "A1B2C3D4E5" * 2,
+        "xoxb-" + "1234567890" * 2,
+        "xoxp-" + "1234567890" * 2,
+    ]
+    ALLOWED = [
+        r"""printf '%s\n' "$PW" | sudo -S true""",
+        r"token: $HF_TOKEN",
+        r"sudo: ask the user, pass by stdin",
+        r"password: <ask the user>",
+        r"sshpass -p $PW ssh h",
+        r"sshpass -p <pw> ssh h",
+        r"sudo -S reads the password from stdin",
+        r"ghp_short",
+    ]
+
+    def test_secret_in_topic_fails(self):
+        for s in self.MUST_FAIL:
+            with self.subTest(s=s):
+                self.reset()
+                self.add_gotcha("- " + s)
+                self.assert_fail(lint(self.dir), "phone.md", "secret")
+
+    def test_secret_in_log_fails(self):
+        for s in self.MUST_FAIL:
+            with self.subTest(s=s):
+                self.reset()
+                self.add_log_row(s)
+                self.assert_fail(lint(self.dir), "log.tsv", "secret")
+
+    def test_secret_in_index_fails(self):
+        self.write("index.md", self.read("index.md") + "| phone | password: hunter22 | phone.md | - |\n")
+        self.assert_fail(lint(self.dir), "index.md", "secret")
+
+    def test_secret_in_doctor_fails(self):
+        self.edit("phone.md", "-> expect device", "-> expect device with token=abc123")
+        self.assert_fail(lint(self.dir), "phone.md", "secret")
+
+    def test_allowed_text_passes(self):
+        for s in self.ALLOWED:
+            with self.subTest(s=s, where="topic"):
+                self.reset()
+                self.add_gotcha("- " + s)
+                self.assert_pass(lint(self.dir))
+            with self.subTest(s=s, where="log"):
+                self.reset()
+                self.add_log_row(s)
+                self.assert_pass(lint(self.dir))
+
+
+class LogTests(Base):
+    def test_bad_header_fails(self):
+        self.edit("log.tsv", "evidence", "proof")
+        self.assert_fail(lint(self.dir), "log.tsv", "header")
+
+    def test_bad_rows_fail(self):
+        rows = {"3 fields": "2026-12-02\tphone\tc\n", "5 fields": "2026-12-02\tphone\tc\te\tx\n",
+                "bad date": "2026-13-02\tphone\tc\te\n", "placeholder date": "YYYY-MM-DD\tphone\tc\te\n",
+                "401 chars": PAD + "e" * (401 - len(PAD)) + "\n"}
+        for name, row in rows.items():
+            with self.subTest(name):
+                self.reset()
+                with open(self.dir / "log.tsv", "a") as f:
+                    f.write(row)
+                self.assertEqual(len(row.rstrip("\n")) > 400, name == "401 chars")
+                self.assert_fail(lint(self.dir), "log.tsv")
+
+    def test_400_char_row_passes(self):
+        row = PAD + "e" * (400 - len(PAD))
+        self.assertEqual(len(row), 400)
+        with open(self.dir / "log.tsv", "a") as f:
+            f.write(row + "\n")
+        self.assert_pass(lint(self.dir))
+
+    def test_500_rows_pass(self):
+        with open(self.dir / "log.tsv", "a") as f:
+            f.write("2026-12-02\tphone\tchange\tevidence\n" * 500)
+        self.assert_pass(lint(self.dir))
+
+
+class HintTests(Base):
+    def set_verified(self, day):
+        self.edit("phone.md", "Verified: 2026-12-02", f"Verified: {day}")
+
+    def test_old_verified_gives_hint_not_fail(self):
+        self.set_verified("2026-11-01")  # 31 days before today
+        r = lint(self.dir)
+        self.assert_pass(r)
+        self.assertEqual(len(self.hints(r)), 1, r.stdout)
+        self.assertIn("phone.md", self.hints(r)[0])
+        self.assertIn("doctor", self.hints(r)[0])
+
+    def test_30_days_gives_no_hint(self):
+        self.set_verified("2026-11-02")
+        r = lint(self.dir)
+        self.assert_pass(r)
+        self.assertEqual(self.hints(r), [])
+
+    def test_conflict_line_gives_hint_each_time(self):
+        self.add_gotcha("- CONFLICT: docs/OPS.md:60 says model TBD; run showed Galaxy S25")
+        self.add_gotcha("- CONFLICT: docs/OPS.md:70 says port 22; run showed 2222")
+        r = lint(self.dir)
+        self.assert_pass(r)
+        hints = self.hints(r)
+        self.assertEqual(len(hints), 2, r.stdout)
+        self.assertTrue(all("CONFLICT" in h for h in hints), r.stdout)
+        self.assertEqual(len(self.hints(lint(self.dir))), 2)  # reported again until the user fixes the doc
+
+    def test_default_today_is_used_without_flag(self):
+        self.set_verified("2000-01-01")
+        r = lint(self.dir, today=None)
+        self.assert_pass(r)
+        self.assertEqual(len(self.hints(r)), 1, r.stdout)
+
+
+class SkillTests(Base):
+    SKILL = ROOT / "skills" / "verify-notes" / "SKILL.md"
+
+    def body(self):
+        text = self.SKILL.read_text()
+        m = re.match(r"---\n(.*?)\n---\n(.*)\Z", text, re.S)
+        self.assertTrue(m, "no frontmatter")
+        return m.group(1), m.group(2).strip("\n")
+
+    def test_skill_shape(self):
+        front, body = self.body()
+        self.assertNotIn("disable-model-invocation: true", front)
+        self.assertRegex(front, r"(?m)^name: verify-notes$")
+        self.assertRegex(front, r"(?m)^description: .+")
+        self.assertLessEqual(len(body.splitlines()), 35)
+        self.assertIn('python3 "${CLAUDE_PLUGIN_ROOT}/scripts/verify_notes.py" lint .gostack/verify', body)
+
+    def test_templates_pass_the_lint(self):
+        _front, body = self.body()
+        blocks = re.findall(r"```[^\n]*\n(.*?)```", body, re.S)
+        index = [b for b in blocks if b.startswith("# Verify notes\n")]
+        topic = [b for b in blocks if "\n## Doctor\n" in b]
+        self.assertEqual((len(index), len(topic)), (1, 1), "need one index and one topic template")
+        shutil.rmtree(self.dir)
+        self.dir.mkdir(parents=True)
+        (self.dir / "index.md").write_text(index[0])
+        (self.dir / "phone.md").write_text(topic[0])
+        (self.dir / "log.tsv").write_text(LOG_HEAD)
+        (self.proj / "CLAUDE.md").write_text("")
+        (self.proj / "docs").mkdir(exist_ok=True)
+        (self.proj / "docs" / "OPS.md").write_text("")
+        r = lint(self.dir)
+        self.assert_pass(r)
+
+
+if __name__ == "__main__":
+    unittest.main()

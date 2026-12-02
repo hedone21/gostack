@@ -1,0 +1,2 @@
+date	topic	change	evidence
+2026-12-02	phone	serial OLD1 -> R3CY408S4HN	adb -s R3CY408S4HN get-state -> device
