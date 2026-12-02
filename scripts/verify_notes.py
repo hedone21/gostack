@@ -2,9 +2,9 @@
 """Lint the verify notes of a project.
 
 Usage: python3 verify_notes.py lint [DIR] [--today YYYY-MM-DD]
-  DIR: the notes folder. Default: .gostack/verify, searched upward from the current folder
-  (stops at the git root). The project root is DIR/../..
-Prints `FAIL: <file>:<line>: <reason>` and `HINT: <text>` lines, then `PASS` or `FAIL (<n>)`.
+  DIR: the notes folder. Default: the nearest .gostack/verify from the current folder up to the
+  nearest folder with a .git; with no .git, only the current folder. The project root is DIR/../..
+Prints `checking: <folder>` first, then `FAIL: <file>:<line>: <reason>` and `HINT: <text>` lines, then `PASS` or `FAIL (<n>)`.
 Exit 0 when there is no FAIL (hints are allowed), else 1.
 """
 import argparse
@@ -439,14 +439,15 @@ class Lint:
 
 
 def find_notes(start):
-    """Search upward from start for .gostack/verify; stop at the git root or at /."""
+    """The nearest .gostack/verify from start up to the nearest folder with a .git (the project root).
+    With no .git above start, only start itself. Returns (folder, found)."""
     d = Path(start).resolve()
-    for cand in [d, *d.parents]:
+    chain = [d, *d.parents]
+    root = next((c for c in chain if (c / ".git").exists()), d)
+    for cand in chain[:chain.index(root) + 1]:
         if (cand / ".gostack" / "verify").is_dir():
-            return cand / ".gostack" / "verify"
-        if (cand / ".git").exists():
-            break
-    return None
+            return cand / ".gostack" / "verify", True
+    return root / ".gostack" / "verify", False
 
 
 def main(argv=None):
@@ -461,15 +462,20 @@ def main(argv=None):
         today = real_date(a.today)
         if today is None:
             ap.error("--today must be a real YYYY-MM-DD date")
-    folder = a.dir
-    if folder is None:
-        folder = find_notes(Path.cwd())
-        if folder is None:
+    # a file name may hold bytes that are not UTF-8: print them escaped, never a traceback
+    sys.stdout.reconfigure(errors="backslashreplace")
+    if a.dir is None:
+        folder, found = find_notes(Path.cwd())
+        print(f"checking: {folder}")
+        if not found:
             print("PASS (no notes)")
             return 0
-    elif not Path(folder).is_dir():
-        print(f"FAIL: {folder}: no such folder\nFAIL (1)")
-        return 1
+    else:
+        folder = a.dir
+        print(f"checking: {Path(folder).resolve()}")
+        if not Path(folder).is_dir():
+            print(f"FAIL: {folder}: no such folder\nFAIL (1)")
+            return 1
     lint = Lint(folder, today)
     code = lint.run()
     print("\n".join(lint.out))

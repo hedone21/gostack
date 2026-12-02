@@ -4,7 +4,7 @@ description: Add or fix a gostack verify note in .gostack/verify/ after a run pr
 ---
 
 # verify-notes
-Notes live in `.gostack/verify/`: `index.md`, one `<topic>.md` per setup, `log.tsv`. Copy these templates (caps: index 30 lines, topic 40 lines):
+Notes live in `.gostack/verify/`: `index.md`, one `<topic>.md` per setup, `log.tsv`. Copy these templates (caps: index 30 lines, topic 40 lines, 300 chars a line):
 
 ```
 # Verify notes
@@ -36,4 +36,4 @@ See: CLAUDE.md
 4. Never store: passwords, tokens, keys, sudo passwords (they go only through stdin from the user), full command outputs, run results, guesses, product bugs. Write how to get a secret ("sudo: ask the user, pass by stdin"), never the value.
 5. A fact owned by the project's CLAUDE.md or an ops doc: point to it (index row or `See:`), do not copy it. If a run shows that doc is wrong, do not edit it: add a `CONFLICT:` gotcha and list it in your reply. The live doctor wins over any doc.
 6. First note: create `index.md` and `log.tsv` (header only); add `.gostack/` to `.git/info/exclude` if missing. Do not edit CLAUDE.md.
-7. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/verify_notes.py" lint` until it prints PASS. Put the changed topic and any CONFLICT in your reply.
+7. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/verify_notes.py" lint` until it prints PASS. It checks the nearest `.gostack/verify` from the current folder up to the folder with `.git`, and its first line names that folder: check it is the one you edited. Put the changed topic and any CONFLICT in your reply.
