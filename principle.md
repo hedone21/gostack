@@ -19,6 +19,9 @@ Make AI output trustworthy and easy for a human to understand. Spend tokens only
 6. Keep only review findings that a run proves.
 7. Give each claim its evidence, or label it: confirmed, inferred, or guess.
 
+- Before verification work, read `.gostack/verify/index.md` if it exists, then only the topic you need, and run its doctor first. Name it in briefs.
+- When a run proves a note wrong, or a check works only after a failed try, fix or add it in the same run with the `gostack:verify-notes` skill.
+
 ## 3. Building
 
 - Features: use TDD where it is possible. Test behavior, not implementation.

@@ -51,6 +51,8 @@ Output: <absolute work folder>/<file>
 Constraints: <scope; anything the flow adds>
 ```
 
+If `.gostack/verify/index.md` exists, put its path in `Read:`. If it does not exist and the step runs checks on a device, host, or other setup, add to `Constraints:` `If a check works only after a failed try, record it with the gostack:verify-notes skill.`
+
 ## 5. Report
 
 Follow principle.md section 5. Give the path of the work folder.

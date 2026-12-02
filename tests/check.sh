@@ -44,9 +44,21 @@ loop=$(sed -n '/^## 2\. Verification loop$/,/^## 3\./p' principle.md | grep -cE 
 
 # 7. The audit script passes its tests, and the audit skill costs no always-on tokens.
 python3 -m unittest discover -s tests -p 'test_*.py' >/dev/null 2>&1 \
-  || err "audit tests fail (run: python3 -m unittest discover -s tests -p 'test_*.py')"
+  || err "python tests fail (run: python3 -m unittest discover -s tests -p 'test_*.py')"
 grep -qx 'disable-model-invocation: true' skills/audit/SKILL.md 2>/dev/null \
   || err "skills/audit/SKILL.md: disable-model-invocation must be true"
+
+# 8. Verify notes: principle, go skill, reviewer, and the skill are wired in.
+[ "$(wc -l < principle.md)" -le 54 ] || err "principle.md: more than 54 lines"
+grep -qF '.gostack/verify/index.md' principle.md || err "principle.md: no pointer to .gostack/verify/index.md"
+grep -qF '.gostack/verify/index.md' skills/go/SKILL.md || err "skills/go/SKILL.md: no pointer to .gostack/verify/index.md"
+grep -qF '.gostack/verify/' agents/reviewer.md || err "agents/reviewer.md: no mention of .gostack/verify/"
+if [ -f skills/verify-notes/SKILL.md ]; then
+  ! grep -qx 'disable-model-invocation: true' skills/verify-notes/SKILL.md || err "skills/verify-notes/SKILL.md: must be model-invocable"
+  grep -qF '${CLAUDE_PLUGIN_ROOT}/scripts/verify_notes.py' skills/verify-notes/SKILL.md || err "skills/verify-notes/SKILL.md: no script path"
+else
+  err "skills/verify-notes/SKILL.md is missing"
+fi
 
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail

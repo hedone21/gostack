@@ -53,6 +53,8 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 
 `tdd`, `review`, `root-cause`, `experiment`, `swarm` skill은 흐름이 부르는 단계입니다. 직접 불러도 됩니다.
 
+`verify-notes` skill은 검증 방법(기기 id, doctor 명령, 실행 명령)에 대해 실행으로 확인한 짧은 메모를 `.gostack/verify/`에 남깁니다. 그래서 재시도할 때 다시 찾지 않고 메모를 읽습니다.
+
 ## 토큰을 줄이는 방법
 
 - 대부분의 일은 Sonnet이 합니다. Opus와 Fable은 판단하는 지점에서만 씁니다.

@@ -55,6 +55,8 @@ Each agent file fixes its default model and effort. The main session changes the
 
 The skills `tdd`, `review`, `root-cause`, `experiment`, and `swarm` are the steps that flows call. You can also call them directly.
 
+The skill `verify-notes` keeps short, proven notes on how to verify (device id, doctor command, commands) in `.gostack/verify/`, so a retry reads them instead of finding them again.
+
 ## How it saves tokens
 
 - Sonnet does most of the work. Opus and Fable run only at judgment points.
