@@ -1,0 +1,70 @@
+# gostack
+
+[English](README.md)
+
+토큰을 적게 쓰는 Claude Code용 검증 stack입니다.
+
+gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철학을 잇습니다. AI 결과물은 검증한 다음에 믿고, 보고는 사람이 작업을 이해하도록 돕습니다. pstack의 구조(3-모델 검토 panel, 같은 일의 병렬 후보, 대부분 역할의 높은 reasoning effort)는 저자의 토큰 한도를 빠르게 소진했습니다. gostack은 검증 루프는 유지하고, 판단이 필요한 곳에만 토큰을 씁니다.
+
+## 설치
+
+```bash
+/plugin marketplace add hedone21/gostack
+/plugin install gostack@gostack
+```
+
+주 세션은 Sonnet, medium effort로 실행합니다(`/model sonnet`). 무거운 판단은 역할 에이전트가 합니다.
+
+## 사용
+
+```
+/gostack:go <작업>
+```
+
+`go`는 목표를 다시 말하고, 목표가 모호하면 묻습니다. 그다음 흐름을 고르고 역할 에이전트를 보냅니다. 방향이 합의되면 되돌릴 수 있는 세부 사항은 [principle.md](principle.md)에 따라 스스로 정합니다.
+
+## 역할
+
+| 에이전트 | 기본값 | 하는 일 |
+|---|---|---|
+| designer (설계자) | opus, high | 데이터 구조, 인터페이스, 테스트 계획. fable은 opus가 두 번 실패하거나 사용자가 요청할 때만. |
+| implementer (구현자) | sonnet, medium | TDD: 실패하는 테스트 먼저, 그다음 최소 변경. |
+| experimenter (실험가) | sonnet, medium | 실험 스크립트, smoke 테스트, 결과 parser, 공개 점수와 비교. |
+| analyst (분석가) | sonnet, high | 원인 모르는 문제를 가설과 증거로 추적. opus, fable 순으로 올림. |
+| reviewer (검토자) | opus, xhigh | 엄격한 검토. 실행으로 증명된 문제만 남김. 작은 diff에 강한 오라클이 있고, 위험 영역도 설계도 아니면 sonnet(high). |
+| aggregator (취합가) | sonnet, medium | 병렬 결과를 모아 검증. 코드 통합이나 충돌 판단은 opus(high). |
+
+## 흐름
+
+| 흐름 | 파일 |
+|---|---|
+| 다른 프로그램의 기능 구현 | [port-feature](skills/go/flows/port-feature.md) |
+| 새로운 기능 구현 | [new-feature](skills/go/flows/new-feature.md) |
+| 버그 수정 (원인 모름) | [bug-fix](skills/go/flows/bug-fix.md) |
+| 성능 원인 분석 | [perf](skills/go/flows/perf.md) |
+| 품질 지표 실험 (정확도, 오차 등) | [experiment](skills/go/flows/experiment.md) |
+| 논문 조사 | [paper-survey](skills/go/flows/paper-survey.md) |
+
+`tdd`, `review`, `root-cause`, `experiment`, `swarm` skill은 흐름이 부르는 단계입니다. 직접 불러도 됩니다.
+
+## 토큰을 줄이는 방법
+
+- 대부분의 일은 Sonnet이 합니다. Opus와 Fable은 판단하는 지점에서만 씁니다.
+- 단위마다 검토는 한 번입니다. 다중 모델 panel과 같은 일의 병렬 후보는 없습니다.
+- 기계적 검사(테스트, lint, 범위)는 모델이 아니라 스크립트로 합니다.
+- 하위 에이전트는 파일 경로를 받고 짧은 요약을 돌려줍니다. 자세한 내용은 `.gostack/<작업>/`에 남습니다.
+- 첫 재시도는 같은 에이전트를 이어서 씁니다. 그래서 모든 것을 다시 읽지 않습니다. 모델은 두 번째 실패 뒤에만 올립니다.
+
+## 개발
+
+```bash
+tests/check.sh
+```
+
+## 감사의 말
+
+gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)(MIT License, Copyright (c) 2026 Lauren Tan)에서 영감을 받았습니다. 일부 규칙은 pstack에서 가져와 고쳤습니다.
+
+## 라이선스
+
+MIT

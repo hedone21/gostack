@@ -1,0 +1,51 @@
+---
+name: go
+description: gostack entry point. Syncs the goal with the user, picks a flow, and dispatches role agents with fixed models and effort.
+disable-model-invocation: true
+argument-hint: <task>
+---
+
+# go
+
+Follow the gostack principles (principle.md, loaded at session start).
+
+## 1. Sync the goal
+
+Pick the flow first (step 3), because each flow lists what the goal must cover. Restate the goal and the finish condition in at most 3 lines. If anything that the flow lists is unclear, ask the user: at most 3 questions, about intent only. Otherwise continue. After this, ask only at a key fork (principle.md section 1).
+
+For trivial work, follow principle.md section 4.
+
+## 2. Set up
+
+- Work folder: `.gostack/<short-slug>/` in the project, for design notes, logs, and results. Write it as an absolute path in every brief. In a git repository, add `.gostack/` to `.git/info/exclude` if it is not there.
+
+## 3. Pick a flow
+
+Read the flow file, then copy its steps into the todo list. A flow lists skills in order. Do not repeat a step that a skill already runs.
+
+| Task | Flow |
+|---|---|
+| Implement a feature that exists in another program | `flows/port-feature.md` |
+| Build a new feature | `flows/new-feature.md` |
+| Fix a bug whose cause is unknown | `flows/bug-fix.md` |
+| Find why performance is below the target | `flows/perf.md` |
+| Run an experiment that measures quality (accuracy, error, or another metric) | `flows/experiment.md` |
+| Survey papers | `flows/paper-survey.md` |
+
+If no flow fits, build a plan from the same agents and skills. Show the plan in 3 lines and continue.
+
+## 4. Dispatch
+
+Use `subagent_type: "gostack:<role>"`. Pass `model` or `effort` only when principle.md section 4 or the skill you follow says so. Every brief has these parts:
+
+```
+Goal: <one line>
+Finish condition: <one line>
+Read: <paths>
+Output: <absolute work folder>/<file>
+Constraints: <scope; anything the flow adds>
+```
+
+## 5. Report
+
+Follow principle.md section 5. Give the path of the work folder.

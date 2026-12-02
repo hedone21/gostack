@@ -1,0 +1,16 @@
+{
+  "name": "gostack",
+  "owner": {
+    "name": "hedone21"
+  },
+  "metadata": {
+    "description": "gostack: a token-lean verification stack for Claude Code"
+  },
+  "plugins": [
+    {
+      "name": "gostack",
+      "source": "./",
+      "description": "A token-lean verification stack for Claude Code."
+    }
+  ]
+}

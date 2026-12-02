@@ -1,0 +1,74 @@
+# gostack
+
+[한국어](README.ko.md)
+
+A token-lean verification stack for Claude Code.
+
+gostack keeps the philosophy of [pstack](https://github.com/cursor/plugins/tree/main/pstack): AI output must be verified before you trust it, and reports must help a human understand the work. pstack's structure (three-model review panels, parallel candidates for one task, high reasoning effort on most roles) used up the author's token budget quickly. gostack keeps the verification loop and spends tokens only where judgment is needed.
+
+## Install
+
+```bash
+/plugin marketplace add hedone21/gostack
+/plugin install gostack@gostack
+```
+
+Run the main session on Sonnet at medium effort (`/model sonnet`). Heavy judgment goes to role agents.
+
+## Use
+
+```
+/gostack:go <task>
+```
+
+`go` restates your goal and asks when the goal is unclear. Then it picks a flow and dispatches role agents. When the direction is agreed, it decides reversible details by itself, using [principle.md](principle.md).
+
+## Roles
+
+Each agent file fixes its default model and effort. The main session changes them only by the rules in principle.md section 4.
+
+| Agent | Default | Job |
+|---|---|---|
+| designer | opus, high | Data shapes, interfaces, test plan. Fable only after opus fails twice, or when you ask for it. |
+| implementer | sonnet, medium | TDD: failing test first, then the smallest change. |
+| experimenter | sonnet, medium | Experiment scripts, smoke tests, result parsers, comparison with published scores. |
+| analyst | sonnet, high | Root cause of an unknown problem, by hypotheses and evidence. Escalates to opus, then fable. |
+| reviewer | opus, xhigh | Strict review. Keeps only findings that a run proves. Uses sonnet (high) only for a small diff with a strong oracle, no risk area, and no design. |
+| aggregator | sonnet, medium | Merges and verifies parallel results. Uses opus (high) to integrate code or judge conflicts. |
+
+## Flows
+
+| Flow | File |
+|---|---|
+| Implement a feature from another program | [port-feature](skills/go/flows/port-feature.md) |
+| Build a new feature | [new-feature](skills/go/flows/new-feature.md) |
+| Fix a bug whose cause is unknown | [bug-fix](skills/go/flows/bug-fix.md) |
+| Find why performance is below the target | [perf](skills/go/flows/perf.md) |
+| Run an experiment that measures quality | [experiment](skills/go/flows/experiment.md) |
+| Survey papers | [paper-survey](skills/go/flows/paper-survey.md) |
+
+The skills `tdd`, `review`, `root-cause`, `experiment`, and `swarm` are the steps that flows call. You can also call them directly.
+
+## How it saves tokens
+
+- Sonnet does most of the work. Opus and Fable run only at judgment points.
+- One review per unit. No multi-model panels, no parallel candidates for the same task.
+- Mechanical checks (tests, lint, scope) run as scripts, not as model calls.
+- Subagents get file paths and return short summaries. Details stay in `.gostack/<task>/`.
+- The first retry continues the same agent, so it does not read everything again. The model is raised only after a second failure.
+
+## Development
+
+```bash
+tests/check.sh
+```
+
+This runs `claude plugin validate` and checks the hook, the references between files, and the model and effort of each agent.
+
+## Acknowledgments
+
+gostack is inspired by [pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT License, Copyright (c) 2026 Lauren Tan). Some rules are adapted from it.
+
+## License
+
+MIT

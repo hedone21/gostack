@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Structure checks for the gostack plugin. Run from anywhere: tests/check.sh
+set -uo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+fail=0
+err() { echo "FAIL: $*"; fail=1; }
+
+# 1. Claude Code accepts the plugin and the marketplace.
+claude plugin validate . >/dev/null 2>&1 || err "claude plugin validate . (run it to see why)"
+
+# 2. The SessionStart hook prints principle.md.
+cmd=$(python3 -c 'import json;print(json.load(open("hooks/hooks.json"))["hooks"]["SessionStart"][0]["hooks"][0]["command"])' 2>/dev/null) \
+  || err "hooks/hooks.json has no SessionStart command"
+if [ -n "${cmd:-}" ]; then
+  out=$(CLAUDE_PLUGIN_ROOT="$root" sh -c "$cmd" 2>&1)
+  [ "$out" = "$(cat principle.md 2>/dev/null)" ] && [ -n "$out" ] || err "SessionStart hook output is not principle.md"
+fi
+
+# 3. Every gostack:<name> reference names an agent or a skill that exists.
+for ref in $(grep -rhoE 'gostack:[a-z-]+' --include='*.md' . | sort -u); do
+  n=${ref#gostack:}
+  [ -f "agents/$n.md" ] || [ -f "skills/$n/SKILL.md" ] || err "unknown reference $ref"
+done
+
+# 4. Every flows/<name>.md reference exists.
+for f in $(grep -rhoE 'flows/[a-z0-9-]+\.md' --include='*.md' . | sort -u); do
+  [ -f "skills/go/$f" ] || err "missing skills/go/$f"
+done
+
+# 5. Each agent sets model and effort explicitly.
+for a in agents/*.md; do
+  [ -f "$a" ] || { err "no agents"; break; }
+  grep -qE '^model: (opus|sonnet|fable)$' "$a" || err "$a: model missing or invalid"
+  grep -qE '^effort: (low|medium|high|xhigh)$' "$a" || err "$a: effort missing or invalid"
+done
+
+# 6. principle.md keeps its sections and the 7-item verification loop.
+for h in "## 1. Direction before autonomy" "## 2. Verification loop" "## 3. Building" "## 4. Token discipline" "## 5. Reporting"; do
+  grep -qxF "$h" principle.md || err "principle.md: missing section '$h'"
+done
+loop=$(sed -n '/^## 2\. Verification loop$/,/^## 3\./p' principle.md | grep -cE '^[1-7]\. ')
+[ "$loop" = 7 ] || err "principle.md: verification loop has $loop items, expected 7"
+
+[ $fail -eq 0 ] && echo "PASS"
+exit $fail
