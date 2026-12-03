@@ -11,7 +11,7 @@ Follow the gostack principles (principle.md, loaded at session start).
 
 ## 1. Sync the goal
 
-Choose the flow from the table in section 3. Restate the goal and the finish condition in at most 3 lines, as a `Goal:` line and a `Finish condition:` line. If anything that the flow lists is unclear, ask the user: at most 3 questions, about intent only. Otherwise continue. After this, ask only at a key fork (principle.md section 1).
+Choose the flow from the table in section 3. Restate the goal and the finish condition in at most 3 lines, as a `Goal:` line and a `Finish condition:` line. If anything that the flow lists is unclear, ask the user: at most 3 questions, about intent only. After this, ask only at a key fork (principle.md section 1).
 
 The user called the stack, so the work is not trivial. Always follow a flow, however small the change looks.
 
@@ -25,14 +25,14 @@ The text after `/gostack:go` is always the task, even when it reads like a quest
 
 Order of your first actions:
 
-1. Write the goal and the finish condition (section 1). Ask intent questions if needed. Run the command of section 2.
-2. Read the flow file with the `Read` tool (the path is in the table below; it is under this skill folder, not the project). Do not list the folder.
-3. Your next call is the `Skill` or `Agent` call for the first step that is not `n/a`. Before it you may only make the checks that the flow or section 4 names (for example, the style source check in `.gostack/style/`, or the verify notes check in section 4). Do not read the user's files, search, or run anything else.
+1. Write the goal and the finish condition (section 1). Run the command of section 2.
+2. Read the flow file with the `Read` tool (the path is in the table below, under this skill folder). Do not list the folder.
+3. Your next call is the `Skill` or `Agent` call for the first step that is not `n/a`. Before it you may only make the checks that the flow or section 4 names (for example, the style source check in `.gostack/style/`). Do not read the user's files, search, or run anything else.
 
-Copy the flow steps into the todo list verbatim. If the session has no todo tool, write the steps as a numbered list in your first reply and update it at each step. A flow lists skills in order.
+Copy the flow steps into the todo list verbatim. If the session has no todo tool, write the steps as a numbered list in your first reply and update it at each step.
 
 - For each step that names a `gostack:` skill, invoke that skill with the Skill tool and follow it. Do not do the step's work yourself, even when the answer looks obvious. The agents do the work, and you read their summaries and run the checks.
-- Do not drop a step. A step is `n/a` only when its input does not exist (for example, there is no reference program), or when the flow itself says it is `n/a` for this case. It is never `n/a` because the work is small, the answer is known, or you already read the files. Mark it `n/a: <step> - <reason>`.
+- Do not drop a step. A step is `n/a` only when its input does not exist (for example, there is no reference program), or when the flow itself says it is `n/a` for this case. It is never `n/a` because the work is small, the answer is known, or you already read the files.
 - In your reply, write each skipped step as its own line in exactly this form: `n/a: <step> - <reason>`. The line starts with `n/a:` (a list marker before it is fine). `/gostack:audit` finds skipped steps by these lines.
 - Do not repeat a step that a skill already runs.
 
@@ -50,7 +50,7 @@ If no flow fits, build a plan from the same agents and skills. Show the plan in 
 
 ## 4. Dispatch
 
-Use `subagent_type: "gostack:<role>"`. Pass `model` or `effort` only when principle.md section 4 or the skill you follow says so. Write every path in a brief as an absolute path. Resolve a relative path from the task (for example `../papers`) against the current directory of the session. Every brief has these parts:
+Use `subagent_type: "gostack:<role>"`. Pass `model` or `effort` only when principle.md section 4 or the skill you follow says so. Write every path in a brief as an absolute path. Resolve a relative path from the task (for example `../papers`) against the session's current directory. Every brief has these parts:
 
 ```
 Goal: <one line>

@@ -1,6 +1,6 @@
 # Flow: build a feature
 
-Use this for new behavior. The behavior may be new, or it may exist in another program.
+Use this for new behavior, also behavior that exists in another program.
 
 The goal must cover what a user can do when the work is done. If a reference program exists, the goal must also cover what has to match: output values, performance, or the API.
 
