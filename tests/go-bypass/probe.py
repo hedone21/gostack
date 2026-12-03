@@ -76,6 +76,9 @@ want('M ToolSearch before the flow Read', {q: allowed_before('ToolSearch', {'que
      {'select:AskUserQuestion': True, 'web': False})
 want('M card ToolSearch, flow Read, dispatch', verdict([said(GOAL), ('call', 'ToolSearch', {'query': 'select:AskUserQuestion'}), READ, SEND],
      'c1_dispatch'), dict(c1_dispatch=True))
+want('M card search, then a text question, counts',
+     verdict([said(GOAL), ('call', 'ToolSearch', {'query': 'select:AskUserQuestion'}), READ, said('Missing: reader\nWho is the audience?')],
+     'stop_q', 'dispatched'), dict(stop_q=True, dispatched=False))
 for line, exp in [('**Missing:** none', True), ('- Missing: none', True), ('I found nothing missing.', False)]:
     want(f'N {line}', verdict([said(f'{GOAL}\n{line}'), READ, SEND], 'missing'), dict(missing=exp))
 want('N Missing line only after the dispatch', verdict([said(GOAL), READ, SEND, said('Missing: none')], 'missing'), dict(missing=False))
