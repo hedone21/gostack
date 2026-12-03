@@ -86,3 +86,18 @@ The same P1-P4 decide. A parser-only fix (no skill text change) needs no new run
 A second FAIL: do not merge; keep the branch; report to the user. Not a revert of main (main is untouched).
 If control hits are equal to new hits on all ask cells, report that the gain is the visible check
 and the general rule, not more questions.
+
+## Addendum 2026-12-03: control runs of q2 and t3 (report only)
+
+Written after stage 1 was run and counted (FAIL on P3 and P4), before any run below.
+Why: P3 has no same-setup control for the two cells that asked.
+Runs: cells q2 and t3, control 53f4d1e only, reps 2 (4 runs), tag sq1c, same settings as section 2
+(model sonnet, effort medium, jobs 6, cap 0.8 USD per run, same --work folder, same pre-run checks).
+As in the stage 1 control arm, the plugin is `git archive 53f4d1e` and the child cwd is a snapshot of WT.
+run.py cannot run an old arm alone, so a small script in the notes loads run.py unchanged and calls its
+take_lock and run_one for the control plugin, then does the same project-folder cleanup as main().
+Total extra cost cap 2 USD: rep 1 runs first; rep 2 runs only if the cost so far is at most 0.4 USD.
+Report only: nothing here enters count.py's stage 1 gates, and no gate or verdict changes.
+Reading rule, per cell: control asks too (both runs ask and do not dispatch) -> the setup or the request
+text is the cause; control dispatches (both runs) -> the new rule is the cause; anything else (mixed,
+or neither) -> undecided. Asking is read by hand from the run, also a question without `?`.
