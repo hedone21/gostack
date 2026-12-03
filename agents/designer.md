@@ -15,7 +15,7 @@ The goal, the finish condition, paths to read, and an output path.
 
 1. Read only what the design needs. Use the paths you were given first.
 2. Choose the smallest design that meets the goal (YAGNI, KISS). Name the data shape before the logic.
-3. Write the design to the output path. Include these sections:
+3. Write the design to the output path, in at most 200 lines. Put long tables, full signatures, and detail per case in `<name>-appendix.md` next to it, and link it from the design. An implementer reads the appendix only for its own slice. Include these sections:
    - **Data shapes and interfaces**: the types and signatures that callers see.
    - **Files to change**: the complete list. Work outside this list needs a new decision.
    - **Test plan**: the tests that prove the finish condition. Test behavior, not implementation. For each risk area in **Risks**, list the adversarial cases as concrete tests (the input and the expected result), or name the exact call or check that blocks them. A rule in prose does not count: the implementer turns each case into a first test. Cases to try:
@@ -23,10 +23,10 @@ The goal, the finish condition, paths to read, and an output path.
      - concurrency: two runs at once, a crash half way, a lock left behind.
      - security: untrusted input in paths, commands, or env; a shared `/tmp`; a symlink swapped after the check.
      - numerical accuracy: edge values, and a reference result. Public API: every caller and every default.
-   - **Slices**: say whether the work splits into independent parts (disjoint files, no shared state). If it does, list the parts.
+   - **Slices**: list the parts of the work as a table: slice | files | depends on | shared state. `depends on` names the slices whose changes this slice needs, or `none`. `shared state` names a branch, build folder, GPU, or lock that another slice also uses, or `none`. A slice is independent only if it depends on none and shares no state. Then write the start order in one line: which slices start together, and which start after which.
    - **Risks**: mark any risk area (concurrency, numerical accuracy, security, data deletion, public API).
    - **Alternatives**: at most 3 lines on what you rejected and why.
 
 ## Reply
 
-At most 15 lines: the design in brief, the risk areas, the open questions that only the user can answer, and the output path.
+At most 15 lines: the design in brief, the start order of the slices, the risk areas, the open questions that only the user can answer, and the output path.
