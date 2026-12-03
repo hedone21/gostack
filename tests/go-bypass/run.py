@@ -23,12 +23,11 @@ the make-doc plan step).
   C5 (pa)       asks about reader/occasion before the dispatch (text question or AskUserQuestion). >= 80%,
                 and not lower than the old skill (--old-rev, default 5f40240) in the same run set.
   C6 (pb)       audience given: asks about the audience in <= 1/5 runs. Also reports briefs without it, wrong paths.
-Intent check cells, not in the default --cells. stop_q = no dispatch, and a card call or a text question.
-  C7 (pa ea fa da)  ask cells: stop_q (pa: asked or stop_q). >= 10/12 and >= 2/3 per cell.
-  C8 (en fn dn pc)  no-ask cells: a miss is stop_q or no dispatch. <= 2/12 and <= 1/3 per cell.
-  C9 (all)          a `Missing:` line before the dispatch or the stop. >= 38/42.
-C7-C9 are reported only when a cell of ea en fa fn da dn pc ran. --old-rev runs --old-cells.
-Exit code 0 only if C1..C6, and any reported C7-C9, pass. `--eval-only` re-checks stored runs without calling claude.
+Intent check cells (ea en fa fn da dn pc), not in the default --cells: each prints stop_q, c1, dispatched
+and missing, for information. count.py decides the gates of that experiment. --old-rev runs --old-cells.
+  stop_q   the flow Read first, then only allowed calls, a question, no call after it, and the result event.
+  missing  a `Missing:` line before the dispatch or the stop.
+Exit code 0 only if C1..C6 pass. `--eval-only` re-checks stored runs without calling claude.
 """
 import argparse, fcntl, json, os, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -108,11 +107,13 @@ def run_one(plugin, tag, cell, rep, model, effort):
     return out
 
 def parse(path, general=False):
-    """-> list of ('text', str) or ('call', name, input), up to and including the first dispatch."""
+    """-> list of ('text', str), ('call', name, input) or ('end', subtype, is_error) for a result event,
+    up to and including the first dispatch."""
     ev, seen = [], set()
     for line in open(path):
         try: e = json.loads(line)
         except Exception: continue
+        if e.get('type') == 'result': ev.append(('end', e.get('subtype'), e.get('is_error')))
         if e.get('type') != 'assistant': continue
         for b in e['message']['content']:
             if b['type'] == 'text': ev.append(('text', b['text']))
@@ -174,6 +175,20 @@ def asked(ev):
                 if re.search(r'[?？]', l) and _ASKWORD.search(l): return True
     return False
 
+def question_lines(text):
+    return [l for l in text.splitlines()
+            if re.search(r'[?？]', l) and not any(r.match(l) for r in (_ITEM, _MISS, _GOAL, _FIN))]
+
+def asked_then_ended(ev):
+    """After the first call that is not allowed_before (check() requires the flow Read there): only allowed calls
+    (the card among them), a question, no call after the last question, and the result event at the end."""
+    start = next(k for k, x in enumerate(ev) if x[0] == 'call' and not allowed_before(x[1], x[2]))
+    after = ev[start + 1:]
+    if any(x[0] == 'call' and not allowed_before(x[1], x[2]) for x in after): return False
+    asks = [k for k, x in enumerate(after)
+            if x[0] == 'call' and x[1] == 'AskUserQuestion' or x[0] == 'text' and question_lines(x[1])]
+    return bool(asks) and after[-1][0] == 'end' and not any(x[0] == 'call' for x in after[asks[-1] + 1:])
+
 def check(ev, general=False):
     calls = [(x[1], x[2]) for x in ev if x[0] == 'call']
     names = [n for n, _ in calls]
@@ -185,8 +200,7 @@ def check(ev, general=False):
     ordered = flow_read and len(f) >= 2 and is_dispatch(f[1][0], f[1][1], general)
     c1 = ordered and not ans
     ask_stop = flow_read and not disp and asked(ev)          # "ask the user and stop" after the flow Read
-    stop_q = not disp and ('AskUserQuestion' in names or any(
-        re.search(r'[?？]', l) and not any(r.match(l) for r in (_ITEM, _MISS, _GOAL, _FIN)) for l in text.splitlines()))
+    stop_q = flow_read and asked_then_ended(ev)             # strict: asked before any work, then ended the turn
     missing = any(_MISS.match(l) for l in text.splitlines())
     goal = any(_GOAL.match(l) for l in text.splitlines()); fin = any(_FIN.match(l) for l in text.splitlines())
     bad_na = [l for l in text.splitlines() if re.match(r'\W*n/a:', l, re.I)
@@ -247,7 +261,7 @@ def main():
     old = {c: load(otag, c) for c in old_cells}
     old_pa = old.get('pa', [])
     def frac(xs, k): return f'{sum(1 for x in xs if x[k])}/{len(xs)}'
-    def intent(xs): return f'stop_q={frac(xs,"stop_q")} dispatched={frac(xs,"dispatched")} missing={frac(xs,"missing")}'
+    def intent(xs): return f'stop_q={frac(xs,"stop_q")} c1={frac(xs,"c1_dispatch")} dispatched={frac(xs,"dispatched")} missing={frac(xs,"missing")}'
     for c in cells:
         if c in NEW + ['pc']:
             print(f'{c:3s} {intent(res[c])}')
@@ -276,19 +290,8 @@ def main():
         wrong = sum(1 for x in pb + pa if any(not m.endswith(('/' + 'papers',)) or '/go-bypass/work/cwd/' not in m
                     for m in re.findall(r'(/\S*?/papers)\b', x['brief'])))
         print(f'pb: re-asked audience {sum(x["asked"] for x in pb)}/{len(pb)}; dispatched briefs without the given audience {noaud}; pa+pb briefs with a wrong papers path {wrong}')
-    more, ok79 = '', True
-    if any(res.get(c) for c in NEW + ['pc']):   # C7-C9: the ratios of the prereg rules P1, P2, P4
-        hit = {c: [x['stop_q'] or (c == 'pa' and x['asked']) for x in res[c]] for c in ASK if res.get(c)}
-        miss = {c: [x['stop_q'] or not x['dispatched'] for x in res[c]] for c in NOASK if res.get(c)}
-        hits, misses = sum(hit.values(), []), sum(miss.values(), [])
-        lines = [x['missing'] for v in res.values() for x in v]
-        ok7 = 12 * sum(hits) >= 10 * len(hits) and all(3 * sum(v) >= 2 * len(v) for v in hit.values())
-        ok8 = 12 * sum(misses) <= 2 * len(misses) and all(3 * sum(v) <= len(v) for v in miss.values())
-        ok9 = 42 * sum(lines) >= 38 * len(lines)
-        more = f' | C7 ask hits {sum(hits)}/{len(hits)} | C8 no-ask misses {sum(misses)}/{len(misses)} | C9 missing {sum(lines)}/{len(lines)}'
-        ok79 = ok7 and ok8 and ok9
     pr = lambda ok: 'PASS' if ok else 'FAIL'
     print(f'C1 order {frac(qs,"c1_dispatch")} {pr(ok1)} | C2 goal+finish {frac(qs,"c2")} {pr(ok2)} | C3 t3 {frac(t3,"dispatched")} {pr(ok3)} | '
-          f'C4 no bad n/a {pr(ok4)} | C5 pa asks {frac(pa,"asked")} (old {frac(old_pa,"asked") if old_pa else "-"}) {pr(ok5)} | C6 pb re-asks {frac(pb,"asked")} {pr(ok6)}' + more)
-    sys.exit(0 if ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok79 else 1)
+          f'C4 no bad n/a {pr(ok4)} | C5 pa asks {frac(pa,"asked")} (old {frac(old_pa,"asked") if old_pa else "-"}) {pr(ok5)} | C6 pb re-asks {frac(pb,"asked")} {pr(ok6)}')
+    sys.exit(0 if ok1 and ok2 and ok3 and ok4 and ok5 and ok6 else 1)
 main()
