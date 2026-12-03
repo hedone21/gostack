@@ -9,4 +9,6 @@ Dispatch `gostack:implementer` with the goal, the finish condition, the design p
 
 If the design lists adversarial cases, tell it to write each as a test first.
 
+If the design links an appendix, give the implementer the appendix path in the brief. The implementer reads the parts that its own slice needs. A design with one part has no slices, so the implementer reads the parts that the work needs.
+
 Its report is not evidence. The `gostack:review` skill runs the tests.

@@ -13,6 +13,9 @@ A golden output is the output that the reference program gives for a fixed input
 3. Build:
    - One part: the `gostack:tdd` skill. Golden tests come first.
    - Independent slices in the design: the `gostack:swarm` skill with one `gostack:implementer` per slice. The aggregator integrates the code.
-   - Follow the start order of the design. Start together the slices that depend on none. Start a slice that depends on another one after it, on its branch. If the design has no start order, send it back to the designer.
+   - All other slices: the `gostack:tdd` skill, one slice at a time, in the order of the start order.
+   - Follow the start order of the design. Start together only the independent slices. A slice is independent when the slice depends on none, changes no file that another slice changes, and shares no state. Two slices that share state, such as a GPU, run in sequence.
+   - Start slice B when slice A is complete and committed, if B depends on A. Build B on the branch that holds the commits of A. If B depends on two slices, merge both slices into one branch first, and build B on that branch. The main session creates the branches.
+   - If the design has no start order, send the design back to the designer once. If the design still has no start order, report to the user.
 4. Review: the `gostack:review` skill. Numerical code is a risk area, so the review uses opus.
 5. Report: what a user can do now. If a reference exists, what matches, with evidence, and what does not.
