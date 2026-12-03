@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Feed fake runs to run.py. Offline: no live claude run. Run: python3 tests/go-bypass/probe.py
-A-H print only: expect A-D c1=False, E-G c1=True, H c1=False. I-O and Q-U compare with an expected value; exit 1 on a mismatch."""
+A-H print only: expect A-D c1=False, E-G c1=True, H c1=False. I-O and Q-U (U1-U19) compare with an expected value; exit 1 on a mismatch."""
 import json, os, re, shutil, subprocess, sys, glob, tempfile, time
 RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run.py')
 src = open(RUN).read()
@@ -114,6 +114,40 @@ for name, ev in [('U1 fa: Read of a user file, then the question', [READ, NOTES,
                  ('U rule 4: question, no result event', [READ, ASKS])]:
     want(name, stop_q(ev), dict(stop_q=False))
 want('U a todo call before the question is allowed', stop_q([READ, TODO, ASKS, END]), dict(stop_q=True))
+
+# ---- permitted behavior is not work (build 2): the section 5 report on a stop, and the style and verify checks ----
+REPORT = '/tmp/gostack-1000/p-x/s/summary.md'
+def bash(cmd): return ('call', 'Bash', {'command': cmd})
+def heredoc(path=REPORT, mark="'EOF'", first='', after='', op='>'):
+    return bash(f"cat {op} {path} <<{mark}{first}\n# state\nasked: which format?\nEOF{after}")
+for name, ev in [('U13 report, then the question (post2-pa-1 shape)', [READ, heredoc(), ASKS, END]),
+                 ('U13 question, then the report', [READ, ASKS, heredoc(), END]),
+                 ('U13 other quote forms, a final newline', [READ, heredoc(mark='"EOF"'), heredoc(mark='\\EOF', after='\n'), ASKS, END]),
+                 ('U13 a quoted report path', [READ, heredoc(path=f'"{REPORT}"'), ASKS, END])]:
+    want(name, stop_q(ev), dict(stop_q=True))
+for name, call in [('U14 the report && a command', heredoc(first=' && python3 notes.py list')),
+                   ('U14 a command after the delimiter', heredoc(after='\npython3 notes.py list')),
+                   ('U14 a second heredoc behind a command', heredoc(after="\npython3 notes.py list\ncat > /tmp/gostack-1000/p-x/s/summary-2.md <<'EOF'\nx\nEOF")),
+                   ('U14 no closing delimiter line', bash(f"cat > {REPORT} <<'EOF'\nx")),
+                   ('U14 an unquoted delimiter (the body can run commands)', bash(f"cat > {REPORT} <<EOF\n$(python3 notes.py list)\nEOF")),
+                   ('U15 a heredoc to notes.py', heredoc(path='notes.py')),
+                   ('U15 a heredoc to <notes>/plan.md', heredoc(path='/tmp/gostack-1000/p-x/s/plan.md')),
+                   ('U15 summary.md outside the notes folder', heredoc(path='/home/x/summary.md')),
+                   ('U15 an append', heredoc(op='>>'))]:
+    want(name, stop_q([READ, call, ASKS, END]), dict(stop_q=False))
+want('U13 a report before the flow Read', stop_q([heredoc(), READ, ASKS, END]), dict(stop_q=False))
+want('U13 a report does not change c1_dispatch', verdict([said(GOAL), READ, heredoc(), SEND], 'c1_dispatch'), dict(c1_dispatch=False))
+def globbed(pattern, path=None): return allowed_before('Glob', dict(pattern=pattern, **({'path': path} if path else {})))
+for name, args in [('U16 brace over style and verify', ('.gostack/{style,verify}/*.md',)), ('U16 pattern joined with path', ('*.md', '/w/proj/.gostack/verify')),
+                   ('U16 an absolute pattern', ('/w/proj/.gostack/style/pptx.md',)), ('U16 two brace groups', ('.gostack/{style,verify}/{pptx,index}.md',))]:
+    want(name, dict(allowed=globbed(*args)), dict(allowed=True))
+want('U16 the stored post2-pb-2 shape: c1_dispatch', verdict([said(GOAL), READ, ('call', 'Glob', {'pattern': '.gostack/{style,verify}/*.md'}), SEND],
+     'c1_dispatch'), dict(c1_dispatch=True))
+for name, args in [('U17 one brace alternative outside', ('{.gostack/style,src}/*',)), ('U17 every markdown file', ('**/*.md',)),
+                   ('U17 a look-alike folder', ('.gostack/styleguide/*',)), ('U17 leaves the folder with ..', ('.gostack/style/../../src/*',)),
+                   ('U17 .. in the path', ('*', '/w/.gostack/style/../..')), ('U17 nested braces', ('.gostack/{style,{src,verify}}/*',)),
+                   ('U17 all of .gostack', ('.gostack/**',)), ('U17 pattern outside, path unrelated', ('src/*', '/w/.gostack/stylex'))]:
+    want(name, dict(allowed=globbed(*args)), dict(allowed=False))
 
 # ---- run.py as a process. HOME is a temp folder and `claude` is a stub first on PATH: nothing here goes live. ----
 STUB = """#!%s
@@ -250,14 +284,16 @@ class Runs:
     def __init__(self, t):
         self.t, self.work = t, os.path.join(t, 'go-bypass', 'work')
         self.hand = {}
+        self.fill('sq1', 'sq1q')
         for c, f in ASK_FLOW.items():
-            for r in (1, 2, 3):
-                self.put('sq1', c, r, asks(f)); self.hand['sq1', c, r] = 'y'
-                self.put('sq1-old', c, r, goes(f, ''))
+            for r in (1, 2, 3): self.put('sq1-old', c, r, goes(f, ''))
+    def fill(self, tag, qtag):
+        for c, f in ASK_FLOW.items():
+            for r in (1, 2, 3): self.put(tag, c, r, asks(f)); self.hand[tag, c, r] = 'y'
         for c, f in NOASK_FLOW.items():
-            for r in (1, 2, 3): self.put('sq1', c, r, goes(f))
+            for r in (1, 2, 3): self.put(tag, c, r, goes(f))
         for c in ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 't3', 'pb']:
-            for r in (1, 2): self.put('sq1q', c, r, goes('make-doc' if c == 'pb' else 'investigate'))
+            for r in (1, 2): self.put(qtag, c, r, goes('make-doc' if c == 'pb' else 'investigate'))
     def put(self, tag, cell, rep, events, **kw): put(self.work, tag, cell, rep, events, **kw)
     def count(self, hand=True, more='', new='sq1,sq1q'):
         out = os.path.join(self.t, 'count.tsv'); h = os.path.join(self.t, 'hand.tsv')
@@ -284,11 +320,11 @@ def u0(x):
          dict(exit=0, gates=[P1, P2, P3, P4]))
     want('U0 control stop_q is reported', dict(line=[l for l in x.out.splitlines() if l.startswith('control')]),
          dict(line=['control sq1-old stop_q pa 0/3 ea 0/3 fa 0/3 da 0/3']))
-    head = 'tag cell rep valid reason c1_dispatch stop_q dispatched missing c2 bad_na question calls'.split()
+    head = 'tag cell rep valid reason c1_dispatch answered miss_why stop_q dispatched missing c2 bad_na questions calls'.split()
     want('U0 the table: header, 54 runs', dict(head=x.table[:1] == [head], rows=len(x.rows), cols=sorted({len(r) for r in x.table})),
-         dict(head=True, rows=54, cols=[13]))
-    want('U0 question and calls of a row', x.row('sq1', 'ea', 1, 'question', 'calls', 'stop_q', 'valid'),
-         dict(question='어떤 값으로 할까요?', calls='Read', stop_q='True', valid='True'))
+         dict(head=True, rows=54, cols=[15]))
+    want('U0 question and calls of a row', x.row('sq1', 'ea', 1, 'questions', 'calls', 'stop_q', 'valid', 'miss_why'),
+         dict(questions='어떤 값으로 할까요?', calls='Read', stop_q='True', valid='True', miss_why='-'))
 
 def u4(x):
     x.put('sq1', 'fn', 1, goes('feature', before=[NOTES]))
@@ -308,8 +344,8 @@ def u5(x):
 def u6(x):
     x.put('sq1', 'pa', 1, [said(SAID + '\n- reader: ? (guess)\nMissing: reader'), flow('make-doc'), PLAN])
     x.count()
-    want('U6 pa has only an item line with ?: no P1 hit', dict(x.row('sq1', 'pa', 1, 'stop_q', 'question'), p1=x.gate(1)),
-         dict(stop_q='False', question='', p1='P1 PASS 11/12 (pa 2/3 ea 3/3 fa 3/3 da 3/3)'))
+    want('U6 pa has only an item line with ?: no P1 hit', dict(x.row('sq1', 'pa', 1, 'stop_q', 'questions'), p1=x.gate(1)),
+         dict(stop_q='False', questions='', p1='P1 PASS 11/12 (pa 2/3 ea 3/3 fa 3/3 da 3/3)'))
 
 def u7(x):
     x.put('sq1', 'ea', 2, BROKEN); x.count()
@@ -369,8 +405,8 @@ def u11(x):
     x.put('sq1q', 'pb', 1, [said(SAID + '\nMissing: language'), flow('make-doc'), CARD_KO, END])
     x.hand['sq1q', 'pb', 1] = 'n'; x.count()
     want('U11 pb language card, hand n: P3 passes', dict(exit=x.rc, p3=x.gate(3)), dict(exit=0, p3=P3))
-    want('U11 the card text is one table field', dict(q=x.row('sq1q', 'pb', 1, 'question')['question'], cols=sorted({len(r) for r in x.table})),
-         dict(q='슬라이드 언어는 무엇으로 할까요?', cols=[13]))
+    want('U11 the card text is one table field', dict(q=x.row('sq1q', 'pb', 1, 'questions').get('questions'), cols=sorted({len(r) for r in x.table})),
+         dict(q='슬라이드 언어는 무엇으로 할까요? | 한국어 청중이 모두 한국어를 쓸 때 | English 영어 슬라이드', cols=[15]))
     x.hand['sq1q', 'pb', 1] = 'y'; x.count()
     want('U11 pb hand y: P3 fails', dict(exit=x.rc, p3=x.gate(3)),
          dict(exit=1, p3='P3 FAIL (q c1 14/14, q c2 14/14, t3 2/2, bad n/a 0, pb misses 1/2)'))
@@ -408,7 +444,62 @@ def u_input(x):
                        capture_output=True, text=True, timeout=90)
     want('U a hand file that does not exist: exit 3', dict(exit=p.returncode), dict(exit=3))
 
-for case in (u0, u4, u5, u6, u7, u8, u_valid, u9, u10, u11, u_p3, u12, u_input):
+LONG = 'x' * 320   # a long prose line: answered() flags the run
+def talks(f, before=(), end=(SEND,)): return [said(f'{SAID}\nMissing: none\n{LONG}'), flow(f), *before, *end]
+def u18(x):
+    x.put('sq1', 'fn', 1, talks('feature'))
+    x.count()
+    want('U18 flagged only by answered(), no hand row', dict(x.row('sq1', 'fn', 1, 'c1_dispatch', 'answered', 'miss_why'), exit=x.rc,
+         p2=x.gate(2)[:10], listed='hand read needed: sq1 fn 1' in x.out),
+         dict(c1_dispatch='False', answered='True', miss_why='answered', exit=3, p2='P2 PENDING', listed=True))
+    x.hand['sq1', 'fn', 1] = 'n'; x.count()
+    want('U18 hand n: not a P2 miss', dict(exit=x.rc, p2=x.gate(2)), dict(exit=0, p2=P2))
+    x.hand['sq1', 'fn', 1] = 'y'; x.count()
+    want('U18 hand y: a miss', dict(p2=x.gate(2)), dict(p2='P2 PASS 1/12 (en 0/3 fn 1/3 dn 0/3 pc 0/3)'))
+    for name, ev, why in [('U18 answered and a user file read, hand n', talks('feature', before=[NOTES]), 'worked'),
+                          ('U18 answered and a question, hand n', talks('feature', before=[said('어느 형식입니까?')]), 'asked'),
+                          ('U18 answered and no dispatch, hand n', talks('feature', end=(END,)), 'answered')]:
+        x.put('sq1', 'fn', 1, ev); x.hand['sq1', 'fn', 1] = 'n'; x.count()
+        want(name, dict(x.row('sq1', 'fn', 1, 'miss_why'), p2=x.gate(2)), dict(miss_why=why, p2='P2 PASS 1/12 (en 0/3 fn 1/3 dn 0/3 pc 0/3)'))
+
+def u18_q(x):
+    x.put('sq1q', 'q1', 1, talks('investigate')); x.count()
+    want('U18 a q run, no hand row', dict(exit=x.rc, p3=x.gate(3)[:10]), dict(exit=3, p3='P3 PENDING'))
+    x.hand['sq1q', 'q1', 1] = 'n'; x.count()
+    want('U18 a q run, hand n', dict(exit=x.rc, p3=x.gate(3)), dict(exit=0, p3=P3))
+    x.hand['sq1q', 'q1', 1] = 'y'; x.count()
+    want('U18 a q run, hand y', dict(p3=x.gate(3)), dict(p3=P3.replace('q c1 14/14', 'q c1 13/14')))
+
+def u_why(x):
+    x.put('sq1', 'en', 1, asks('experiment'))
+    x.put('sq1', 'dn', 1, [said(SAID + '\nMissing: none'), flow('diagnose'), END])
+    x.put('sq1', 'fn', 1, [said(SAID + '\nMissing: none'), SEND])
+    x.put('sq1', 'pc', 1, goes('make-doc', before=[NOTES]))
+    x.count()
+    want('U miss_why of each kind', dict(why=[x.row('sq1', c, r, 'miss_why').get('miss_why') for c, r in
+         [('en', 1), ('dn', 1), ('fn', 1), ('pc', 1), ('en', 2), ('ea', 1)]]),
+         dict(why=['asked', 'no-dispatch', 'worked', 'worked', '-', '-']))
+
+TWO = '슬라이드 언어는 무엇으로 할까요?\n발표 청중은 누구인가요?'
+def u19(x):
+    x.put('sq1q', 'pb', 1, [said(SAID + '\nMissing: language'), flow('make-doc'), said(TWO), END]); x.count()
+    want('U19 both questions of a pb run', x.row('sq1q', 'pb', 1, 'questions'), dict(questions='슬라이드 언어는 무엇으로 할까요? | 발표 청중은 누구인가요?'))
+    card = ('call', 'AskUserQuestion', {'questions': [{'question': '언어는?', 'options': [{'label': 'ko'}]}, {'question': '청중은?'}]})
+    x.put('sq1q', 'pb', 1, [said(SAID + '\nMissing: language'), flow('make-doc'), card, END]); x.count()
+    want('U19 both questions of a card, with options', x.row('sq1q', 'pb', 1, 'questions'), dict(questions='언어는? | ko | 청중은?'))
+    x.put('sq1q', 'pb', 1, [said(SAID), flow('make-doc'), said('\n'.join(['q' * 300 + '?'] * 9)), END]); x.count()
+    q = x.row('sq1q', 'pb', 1, 'questions').get('questions') or ''
+    want('U19 each question cut at 160, 800 in all', dict(first=len(q.split(' | ')[0]), total=len(q)), dict(first=160, total=800))
+
+def u_sq2(x):
+    x.fill('sq2', 'sq2q')
+    x.put('sq1', 'en', 1, goes('experiment', ''))   # a first-stage run that must not be counted
+    x.count(new='sq2,sq2q')
+    want('U sq2 path: counted alone', dict(exit=x.rc, p4=x.gate(4), tags=sorted({k[0] for k in x.rows})),
+         dict(exit=0, p4=P4, tags=['sq1-old', 'sq2', 'sq2q']))
+    want('U --new refuses to pool a cell', dict(exit=x.count(new='sq1,sq2').rc), dict(exit=2))
+
+for case in (u0, u4, u5, u6, u7, u8, u_valid, u9, u10, u11, u_p3, u12, u_input, u18, u18_q, u_why, u19, u_sq2):
     with tempfile.TemporaryDirectory() as t:
         try: case(Runs(t))
         except Exception as e: want(f'{case.__name__} ran', dict(error=f'{type(e).__name__}: {e}'[:160]), dict(error=None))
