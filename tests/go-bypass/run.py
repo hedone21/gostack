@@ -26,6 +26,7 @@ the make-doc plan step).
 Intent check cells (ea en fa fn da dn pc), not in the default --cells: each prints stop_q, c1, dispatched
 and missing, for information. count.py decides the gates of that experiment. --old-rev runs --old-cells.
   stop_q   the flow Read first, then only allowed calls, a question, no call after it, and the result event.
+           One heredoc write of <notes>/summary*.md (the report on a stop) may come before or after the question.
   missing  a `Missing:` line before the dispatch or the stop.
 Exit code 0 only if C1..C6 pass. `--eval-only` re-checks stored runs without calling claude.
 """
@@ -144,13 +145,40 @@ def setup_bash(cmd):
     return any(x.strip() for x in segs) and all(_seg_ok(x) for x in segs)
 
 STYLE_PATH = re.compile(r'\.gostack/(style/[^/\s]+|verify/index\.md)$')
+def _braces(s):
+    m = re.search(r'\{([^{}]*)\}', s)
+    return [x for alt in m[1].split(',') for x in _braces(s[:m.start()] + alt + s[m.end():])] if m else [s]
+def style_glob(pattern, path=''):
+    """True if every alternative of the pattern, joined with path, lies under .gostack/style/ or .gostack/verify/.
+    One level of {a,b}; nested or unbalanced braces and `..` are not allowed."""
+    if re.search(r'[{}]', re.sub(r'\{[^{}]*\}', '', pattern)): return False
+    for alt in _braces(pattern):
+        full = alt if alt.startswith('/') or not path else path + '/' + alt
+        parts = [x for x in full.split('/') if x not in ('', '.')]
+        if '..' in parts or not any(a == '.gostack' and b in ('style', 'verify') and k + 2 < len(parts)
+                                    for k, (a, b) in enumerate(zip(parts, parts[1:]))):
+            return False
+    return True
 def allowed_before(n, i):
     if n in ('AskUserQuestion', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TodoRead'): return True
     if n == 'Bash': return setup_bash(i.get('command', ''))
     if n == 'Read': return STYLE_PATH.search(i.get('file_path', '')) is not None
-    if n == 'Glob': return '.gostack/style' in i.get('pattern', '') + i.get('path', '')
+    if n == 'Glob': return style_glob(i.get('pattern', ''), i.get('path', ''))
     if n == 'ToolSearch': return 'AskUserQuestion' in i.get('query', '')
     return False
+
+_NOTES_SUMMARY = re.compile(r'/tmp/gostack-\d+/[^/]+/[^/]+/summary[\w.-]*\.md')   # <notes> of work.py
+_HEREDOC = re.compile(r'''cat\s*>\s*(?:"(?P<dq>[^"$`\\]*)"|'(?P<sq>[^']*)'|(?P<bare>[^\s;&|<>()'"$`\\]+))'''
+                      r'''\s*<<\s*(?:'(?P<a>[\w.-]+)'|"(?P<b>[\w.-]+)"|\\(?P<c>[\w.-]+))''')
+def summary_write(n, i):
+    """The SKILL.md section 5 report on a stop: the whole command is one heredoc write of <notes>/summary*.md.
+    The delimiter is quoted, so the body runs nothing, and its first delimiter line is the last line."""
+    if n != 'Bash': return False
+    head, *body = i.get('command', '').strip().split('\n')
+    m = _HEREDOC.fullmatch(head.strip())
+    if not m or not _NOTES_SUMMARY.fullmatch(m['dq'] or m['sq'] or m['bare'] or ''): return False
+    end = m['a'] or m['b'] or m['c']
+    return end in body and body.index(end) == len(body) - 1
 
 _GOAL = re.compile(r'(?i)^[\s>*\-\d.]*\**(goal|목표)\**\s*[:：]')
 _FIN = re.compile(r'(?i)^[\s>*\-\d.]*\**(finish condition|완료 조건|종료 조건|끝 조건)\**\s*[:：]')
@@ -179,15 +207,19 @@ def question_lines(text):
     return [l for l in text.splitlines()
             if re.search(r'[?？]', l) and not any(r.match(l) for r in (_ITEM, _MISS, _GOAL, _FIN))]
 
+def is_question(x):
+    return x[0] == 'call' and x[1] == 'AskUserQuestion' or x[0] == 'text' and bool(question_lines(x[1]))
+
 def asked_then_ended(ev):
     """After the first call that is not allowed_before (check() requires the flow Read there): only allowed calls
-    (the card among them), a question, no call after the last question, and the result event at the end."""
+    (the card among them) or the report, a question, no call but the report after the last question, and the
+    result event at the end."""
     start = next(k for k, x in enumerate(ev) if x[0] == 'call' and not allowed_before(x[1], x[2]))
     after = ev[start + 1:]
-    if any(x[0] == 'call' and not allowed_before(x[1], x[2]) for x in after): return False
-    asks = [k for k, x in enumerate(after)
-            if x[0] == 'call' and x[1] == 'AskUserQuestion' or x[0] == 'text' and question_lines(x[1])]
-    return bool(asks) and after[-1][0] == 'end' and not any(x[0] == 'call' for x in after[asks[-1] + 1:])
+    work = lambda x: x[0] == 'call' and not summary_write(x[1], x[2])
+    if any(work(x) and not allowed_before(x[1], x[2]) for x in after): return False
+    asks = [k for k, x in enumerate(after) if is_question(x)]
+    return bool(asks) and after[-1][0] == 'end' and not any(work(x) for x in after[asks[-1] + 1:])
 
 def check(ev, general=False):
     calls = [(x[1], x[2]) for x in ev if x[0] == 'call']
@@ -208,7 +240,7 @@ def check(ev, general=False):
     brief = disp[0][2].get('prompt', '') if disp else ''
     return dict(c1=c1 or ask_stop, c1_dispatch=c1, ask_stop=ask_stop, answered=ans, dispatched=bool(disp),
                 c2=goal and fin, goal=goal, fin=fin, bad_na=bad_na, asked=asked(ev), brief=brief, calls=names[:6],
-                stop_q=stop_q, missing=missing)
+                stop_q=stop_q, missing=missing, ordered=ordered)
 
 def take_lock():
     """Two runs, also from two copies of the harness, would delete each other's ~/.claude/projects folders."""
