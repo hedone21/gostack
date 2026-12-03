@@ -118,6 +118,10 @@ class DataTests(unittest.TestCase):
         for bad in ("n/a: <step> - <reason>", "see n/a: inline", "n/a: from user - no", "n/a: brief - no", "n/a: <step> - <reason>"):
             self.assertNotIn(bad, got)
 
+    def test_intent_check_lines_are_not_skipped_steps(self):
+        reply = "Missing: none\n- metric: accuracy (file results/base.csv)\n- reference: n/a (guess)"
+        self.assertEqual(self.a.skipped_steps([msg(1, "m", reply)]), [])
+
     def test_reviews(self):
         self.assertEqual([(r.label, r.verdicts) for r in self.audit.reviews],
                          [("Review fix", ["FAIL", "PASS"]), ("Review docs", ["?"]), ("Review stopped", [])])

@@ -11,7 +11,11 @@ Follow the gostack principles (principle.md, loaded at session start).
 
 ## 1. Sync the goal
 
-Choose the flow from the table in section 3. Restate the goal and the finish condition in at most 3 lines, as a `Goal:` line and a `Finish condition:` line. If anything that the flow lists is unclear, ask the user: at most 3 questions, about intent only. After this, ask only at a key fork (principle.md section 1).
+Choose the flow from the table in section 3. Restate the goal and the finish condition in at most 3 lines, as a `Goal:` line and a `Finish condition:` line.
+
+After you read the flow, check the intent. Write one line for each item that the flow's goal must cover, and for the finish condition: `- <item>: <value> (given | file <path> | guess)`. `given`: the request, this conversation, a loaded rule (CLAUDE.md, memory), or a file that the flow has you check states it; an approved proposal counts. `file <path>`: a file named in the request or this conversation states it; name it in the first brief. A `guess` is missing if another reasonable value changes what the user gets. Mark as `guess` a name that may mean several things, a vague word that you turn into a number or rule ("slow", "equal or better"), and an open list ("etc."). Do not ask about your steps, what the flow lets you choose, or what a run can settle.
+
+Then write `Missing: <items>` or `Missing: none`. If something is missing, ask with the AskUserQuestion tool before any work, at most 3 questions. Your own default does not fill a missing item. If the tool does not exist (headless runs), ask as text and end your turn. Add the answers to the goal lines. After this, ask only at a key fork (principle.md section 1).
 
 The user called the stack, so the work is not trivial. Always follow a flow, however small the change looks.
 
@@ -27,7 +31,7 @@ Order of your first actions:
 
 1. Write the goal and the finish condition (section 1). Run the command of section 2.
 2. Read the flow file with the `Read` tool (the path is in the table below, under this skill folder). Do not list the folder.
-3. Your next call is the `Skill` or `Agent` call for the first step that is not `n/a`. Before it you may only make the checks that the flow or section 4 names (for example, the style source check in `.gostack/style/`). Do not read the user's files, search, or run anything else.
+3. After the intent check (section 1), your next call is the AskUserQuestion call or the `Skill` or `Agent` call for the first step that is not `n/a`. Before it you may only make the checks that the flow or section 4 names (for example, the style source check in `.gostack/style/`). Do not read the user's files, search, or run anything else.
 
 Copy the flow steps into the todo list verbatim. If the session has no todo tool, write the steps as a numbered list in your first reply and update it at each step.
 

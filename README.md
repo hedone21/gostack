@@ -21,7 +21,7 @@ Run the main session on Sonnet at medium effort (`/model sonnet`). Heavy judgmen
 /gostack:go <task>
 ```
 
-`go` restates your goal and asks when the goal is unclear. Then it picks a flow and dispatches role agents. When the direction is agreed, it decides reversible details by itself, using [principle.md](principle.md).
+`go` restates your goal, lists what your request leaves open, and asks with a question card before work. Then it picks a flow and dispatches role agents. When the direction is agreed, it decides reversible details by itself, using [principle.md](principle.md).
 
 ```
 /gostack:audit [session-id]

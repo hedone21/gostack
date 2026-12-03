@@ -21,7 +21,7 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 /gostack:go <작업>
 ```
 
-`go`는 목표를 다시 말하고, 목표가 모호하면 묻습니다. 그다음 흐름을 고르고 역할 에이전트를 보냅니다. 방향이 합의되면 되돌릴 수 있는 세부 사항은 [principle.md](principle.md)에 따라 스스로 정합니다.
+`go`는 목표를 다시 말하고, 요청에 빠진 의도가 있으면 작업 전에 질문 카드로 묻습니다. 그다음 흐름을 고르고 역할 에이전트를 보냅니다. 방향이 합의되면 되돌릴 수 있는 세부 사항은 [principle.md](principle.md)에 따라 스스로 정합니다.
 
 ```
 /gostack:audit [세션 id]
