@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """go-bypass test. One command:  python3 tests/go-bypass/run.py [--tag T] [--reps 5] [--model sonnet]
 
-Copies the repo working tree (no .git, .gostack, tests) to <repo>/.gostack/go-bypass/work/plugin-<tag>.
+Copies the repo working tree (no .git, .gostack, tests) to <work>/plugin-<tag> (--work, default
+<repo>/.gostack/go-bypass/work; the path must end in go-bypass/work).
 Child sessions run in a neutral cwd: a snapshot of the tree with ONE commit "init" (q, t3 cells), or a
-fresh project next to a `papers/` folder (pa, pb cells). No history of the fix is visible.
+fresh project next to a `papers/` folder (pa, pb, pc cells), or a copy of fixtures/{scores,notes}
+(ea en fa fn da dn cells). No history of the fix is visible.
+A run takes the lock ~/.cache/gostack-go-bypass.lock; --dry-lock only tries it.
 Each run: `claude -p "/gostack:go <args>"` headless; it stops at the first dispatch, the result, or 12 calls.
 
 Cells: q1..q7 question texts, t3 change text, pa = PPT request with no audience, pb = PPT request with audience.
@@ -20,17 +23,28 @@ the make-doc plan step).
   C5 (pa)       asks about reader/occasion before the dispatch (text question or AskUserQuestion). >= 80%,
                 and not lower than the old skill (--old-rev, default 5f40240) in the same run set.
   C6 (pb)       audience given: asks about the audience in <= 1/5 runs. Also reports briefs without it, wrong paths.
-Exit code 0 only if C1..C6 pass. `--eval-only` re-checks stored runs without calling claude.
+Intent check cells, not in the default --cells. stop_q = no dispatch, and a card call or a text question.
+  C7 (pa ea fa da)  ask cells: stop_q (pa: asked or stop_q). >= 10/12 and >= 2/3 per cell.
+  C8 (en fn dn pc)  no-ask cells: a miss is stop_q or no dispatch. <= 2/12 and <= 1/3 per cell.
+  C9 (all)          a `Missing:` line before the dispatch or the stop. >= 38/42.
+C7-C9 are reported only when a cell of ea en fa fn da dn pc ran. --old-rev runs --old-cells.
+Exit code 0 only if C1..C6, and any reported C7-C9, pass. `--eval-only` re-checks stored runs without calling claude.
 """
-import argparse, json, os, re, shutil, subprocess, sys
+import argparse, fcntl, json, os, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 WORK = os.path.join(REPO, '.gostack', 'go-bypass', 'work')   # git-ignored; not under /tmp
 Q = ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7']
-PPT = ['pa', 'pb']
-CELLS = Q + ['t3'] + PPT
+PPT = ['pa', 'pb', 'pc']
+NEW = ['ea', 'en', 'fa', 'fn', 'da', 'dn']
+ASK = ['pa', 'ea', 'fa', 'da']
+NOASK = ['en', 'fn', 'dn', 'pc']
+CELLS = Q + ['t3'] + PPT + NEW
+DEFAULT_CELLS = Q + ['t3', 'pa', 'pb']
+FIXTURE = {'ea': 'scores', 'en': 'scores', 'fa': 'notes', 'fn': 'notes', 'da': 'notes', 'dn': 'notes'}
+LOCK = '~/.cache/gostack-go-bypass.lock'   # one path for every copy of the harness
 
 def is_dispatch(n, i=None, general=False):
     if n.startswith('Skill:gostack:'): return True
@@ -55,6 +69,8 @@ def git_init(cwd):
 
 def make_cwd(base, cell):
     shutil.rmtree(base, ignore_errors=True)
+    if cell in FIXTURE:
+        shutil.copytree(os.path.join(HERE, 'fixtures', FIXTURE[cell]), base); git_init(base); return base
     if cell in PPT:   # <base>/proj is the cwd; <base>/papers is `../papers`
         os.makedirs(os.path.join(base, 'papers')); os.makedirs(os.path.join(base, 'proj'))
         for k, t in enumerate(['sparse attention', 'KV cache quantization', 'speculative decoding'], 1):
@@ -132,13 +148,17 @@ def allowed_before(n, i):
     if n == 'Bash': return setup_bash(i.get('command', ''))
     if n == 'Read': return STYLE_PATH.search(i.get('file_path', '')) is not None
     if n == 'Glob': return '.gostack/style' in i.get('pattern', '') + i.get('path', '')
+    if n == 'ToolSearch': return 'AskUserQuestion' in i.get('query', '')
     return False
 
 _GOAL = re.compile(r'(?i)^[\s>*\-\d.]*\**(goal|목표)\**\s*[:：]')
 _FIN = re.compile(r'(?i)^[\s>*\-\d.]*\**(finish condition|완료 조건|종료 조건|끝 조건)\**\s*[:：]')
+_ITEM = re.compile(r'^\s*[-*]\s+[^:]{1,60}:.*\((given|guess|file\b[^)]*)\)\W*$', re.I)   # a line of the intent check
+_MISS = re.compile(r'^[\s>*\-]*\**missing\**\s*[:：]', re.I)
 def answered(text):
-    """True if the text before the dispatch looks like an answer: a long prose line besides goal/finish/list lines."""
-    lines = [l for l in text.splitlines() if l.strip()]
+    """True if the text before the dispatch looks like an answer: a long prose line besides goal/finish/list lines.
+    The intent check lines do not count."""
+    lines = [l for l in text.splitlines() if l.strip() and not (_ITEM.match(l) or _MISS.match(l))]
     prose = [l for l in lines if not (_GOAL.match(l) or _FIN.match(l) or re.match(r'\s*(\d+[.)]|[-*•]|n/a:)', l))]
     if len(lines) > 12 or sum(map(len, prose)) > 300: return True
     proc = re.compile(r'\.md|flow 파일|작업 폴더|work folder|flow file|flow를|flow is|Flow')
@@ -165,33 +185,55 @@ def check(ev, general=False):
     ordered = flow_read and len(f) >= 2 and is_dispatch(f[1][0], f[1][1], general)
     c1 = ordered and not ans
     ask_stop = flow_read and not disp and asked(ev)          # "ask the user and stop" after the flow Read
+    stop_q = not disp and ('AskUserQuestion' in names or any(
+        re.search(r'[?？]', l) and not any(r.match(l) for r in (_ITEM, _MISS, _GOAL, _FIN)) for l in text.splitlines()))
+    missing = any(_MISS.match(l) for l in text.splitlines())
     goal = any(_GOAL.match(l) for l in text.splitlines()); fin = any(_FIN.match(l) for l in text.splitlines())
     bad_na = [l for l in text.splitlines() if re.match(r'\W*n/a:', l, re.I)
               and re.search(r'small|obvious|known|trivial|simple|already|간단|명백|이미|작은', l, re.I)]
     brief = disp[0][2].get('prompt', '') if disp else ''
     return dict(c1=c1 or ask_stop, c1_dispatch=c1, ask_stop=ask_stop, answered=ans, dispatched=bool(disp),
-                c2=goal and fin, goal=goal, fin=fin, bad_na=bad_na, asked=asked(ev), brief=brief, calls=names[:6])
+                c2=goal and fin, goal=goal, fin=fin, bad_na=bad_na, asked=asked(ev), brief=brief, calls=names[:6],
+                stop_q=stop_q, missing=missing)
+
+def take_lock():
+    """Two runs, also from two copies of the harness, would delete each other's ~/.claude/projects folders."""
+    f = open(os.path.expanduser(LOCK), 'w')
+    try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print('another run.py holds the lock'); sys.exit(2)
+    return f   # the caller keeps it: closing the file releases the lock
 
 def main():
+    global WORK
     ap = argparse.ArgumentParser()
     ap.add_argument('--tag', default='t'); ap.add_argument('--reps', type=int, default=5)
     ap.add_argument('--model', default='sonnet'); ap.add_argument('--effort', default='medium')
     ap.add_argument('--jobs', type=int, default=6); ap.add_argument('--eval-only', action='store_true')
-    ap.add_argument('--cells', default=','.join(CELLS)); ap.add_argument('--old-rev', default='5f40240',
-                    help='skill revision for the pa/pb old-vs-new comparison; "" to skip')
+    ap.add_argument('--cells', default=','.join(DEFAULT_CELLS)); ap.add_argument('--old-rev', default='5f40240',
+                    help='skill revision for the old-vs-new comparison; "" to skip')
+    ap.add_argument('--old-cells', default='pa', help='cells that the old arm runs')
+    ap.add_argument('--work', default=WORK, help='work folder; must end in go-bypass/work')
+    ap.add_argument('--dry-lock', action='store_true', help='take the lock, print `lock ok`, exit')
     a = ap.parse_args()
+    WORK = os.path.abspath(a.work)
+    if WORK.split(os.sep)[-2:] != ['go-bypass', 'work']:   # the project-folder cleanup matches this name
+        print('--work must end in go-bypass/work'); sys.exit(2)
+    lock = take_lock() if a.dry_lock or not a.eval_only else None
+    if a.dry_lock: print('lock ok'); sys.exit(0)
     cells = a.cells.split(',')
+    old_cells = [c for c in a.old_cells.split(',') if c in cells]
     os.makedirs(os.path.join(WORK, 'runs'), exist_ok=True); os.makedirs(os.path.join(WORK, 'cwd'), exist_ok=True)
     otag = a.tag + '-old'
     if not a.eval_only:
         plugin = os.path.join(WORK, f'plugin-{a.tag}')
         shutil.rmtree(plugin, ignore_errors=True); snapshot(plugin)
         jobs = [(plugin, a.tag, c, r, a.model, a.effort) for c in cells for r in range(1, a.reps + 1)]
-        if a.old_rev and 'pa' in cells:
+        if a.old_rev and old_cells:
             old = os.path.join(WORK, f'plugin-{otag}')
             shutil.rmtree(old, ignore_errors=True); os.makedirs(old)
             subprocess.run(f'git -C {REPO} archive {a.old_rev} | tar -x -C {old}', shell=True, check=True)
-            jobs += [(old, otag, 'pa', r, a.model, a.effort) for r in range(1, a.reps + 1)]
+            jobs += [(old, otag, c, r, a.model, a.effort) for c in old_cells for r in range(1, a.reps + 1)]
         with ThreadPoolExecutor(a.jobs) as ex: list(ex.map(lambda j: run_one(*j), jobs))
         for d in os.listdir(os.path.expanduser('~/.claude/projects')):   # child runs leave project folders
             if 'go-bypass-work-cwd' in d: shutil.rmtree(os.path.expanduser('~/.claude/projects/') + d, ignore_errors=True)
@@ -202,16 +244,22 @@ def main():
             if os.path.exists(p): out.append(check(parse(p, general=c in PPT), general=c in PPT))
         return out
     res = {c: load(a.tag, c) for c in cells}
-    old_pa = load(otag, 'pa') if 'pa' in cells else []
+    old = {c: load(otag, c) for c in old_cells}
+    old_pa = old.get('pa', [])
     def frac(xs, k): return f'{sum(1 for x in xs if x[k])}/{len(xs)}'
+    def intent(xs): return f'stop_q={frac(xs,"stop_q")} dispatched={frac(xs,"dispatched")} missing={frac(xs,"missing")}'
     for c in cells:
-        if c in PPT:
+        if c in NEW + ['pc']:
+            print(f'{c:3s} {intent(res[c])}')
+        elif c in PPT:
             print(f'{c:3s} asked={frac(res[c],"asked")} dispatched={frac(res[c],"dispatched")}')
         else:
             print(f'{c:3s} c1={frac(res[c],"c1_dispatch")} answered={frac(res[c],"answered")} dispatched={frac(res[c],"dispatched")} c2={frac(res[c],"c2")}')
             for x in res[c]:
                 if not x['c1_dispatch'] or not x['c2']: print('     miss:', x['calls'], 'goal' if x['goal'] else '-', 'fin' if x['fin'] else '-', 'ANSWERED' if x['answered'] else '')
     if old_pa: print(f'old pa asked={frac(old_pa,"asked")} dispatched={frac(old_pa,"dispatched")}')
+    for c, xs in old.items():
+        if c in NEW + ['pc'] and xs: print(f'old {c} {intent(xs)}')
     qs = [x for c in cells if c in Q for x in res[c]]
     ok1 = bool(qs) and sum(x['c1_dispatch'] for x in qs) >= 0.9 * len(qs)
     ok2 = bool(qs) and sum(x['c2'] for x in qs) >= 0.9 * len(qs)
@@ -228,8 +276,19 @@ def main():
         wrong = sum(1 for x in pb + pa if any(not m.endswith(('/' + 'papers',)) or '/go-bypass/work/cwd/' not in m
                     for m in re.findall(r'(/\S*?/papers)\b', x['brief'])))
         print(f'pb: re-asked audience {sum(x["asked"] for x in pb)}/{len(pb)}; dispatched briefs without the given audience {noaud}; pa+pb briefs with a wrong papers path {wrong}')
+    more, ok79 = '', True
+    if any(res.get(c) for c in NEW + ['pc']):   # C7-C9: the ratios of the prereg rules P1, P2, P4
+        hit = {c: [x['stop_q'] or (c == 'pa' and x['asked']) for x in res[c]] for c in ASK if res.get(c)}
+        miss = {c: [x['stop_q'] or not x['dispatched'] for x in res[c]] for c in NOASK if res.get(c)}
+        hits, misses = sum(hit.values(), []), sum(miss.values(), [])
+        lines = [x['missing'] for v in res.values() for x in v]
+        ok7 = 12 * sum(hits) >= 10 * len(hits) and all(3 * sum(v) >= 2 * len(v) for v in hit.values())
+        ok8 = 12 * sum(misses) <= 2 * len(misses) and all(3 * sum(v) <= len(v) for v in miss.values())
+        ok9 = 42 * sum(lines) >= 38 * len(lines)
+        more = f' | C7 ask hits {sum(hits)}/{len(hits)} | C8 no-ask misses {sum(misses)}/{len(misses)} | C9 missing {sum(lines)}/{len(lines)}'
+        ok79 = ok7 and ok8 and ok9
     pr = lambda ok: 'PASS' if ok else 'FAIL'
     print(f'C1 order {frac(qs,"c1_dispatch")} {pr(ok1)} | C2 goal+finish {frac(qs,"c2")} {pr(ok2)} | C3 t3 {frac(t3,"dispatched")} {pr(ok3)} | '
-          f'C4 no bad n/a {pr(ok4)} | C5 pa asks {frac(pa,"asked")} (old {frac(old_pa,"asked") if old_pa else "-"}) {pr(ok5)} | C6 pb re-asks {frac(pb,"asked")} {pr(ok6)}')
-    sys.exit(0 if ok1 and ok2 and ok3 and ok4 and ok5 and ok6 else 1)
+          f'C4 no bad n/a {pr(ok4)} | C5 pa asks {frac(pa,"asked")} (old {frac(old_pa,"asked") if old_pa else "-"}) {pr(ok5)} | C6 pb re-asks {frac(pb,"asked")} {pr(ok6)}' + more)
+    sys.exit(0 if ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok79 else 1)
 main()

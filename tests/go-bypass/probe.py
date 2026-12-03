@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Feed fake runs to run.py check(). Expect A-D c1=False, E-G c1=True, H c1=False. Run: python3 tests/go-bypass/probe.py"""
-import json, os, re, sys, glob, tempfile
+"""Feed fake runs to run.py. Offline: no live claude run. Run: python3 tests/go-bypass/probe.py
+A-H print only: expect A-D c1=False, E-G c1=True, H c1=False. I-O, Q-T compare with an expected value; exit 1 on a mismatch."""
+import json, os, re, shutil, subprocess, sys, glob, tempfile, time
 RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run.py')
 src = open(RUN).read()
 src = src[:src.rindex('\nmain()')]
@@ -41,6 +42,165 @@ cases = {
 for name, ev in cases.items():
     p = mk(ev); r = check(parse(p)); os.unlink(p)
     print(f'{name:48s} c1={r["c1"]} c2={r["c2"]}')
+# ---- intent check before work: cases with an expected value ----
+failed = []
+def want(name, got, exp):
+    ok = got == exp
+    if not ok: failed.append(name)
+    print(f'{name:48s} ' + ' '.join(f'{k}={v}' for k, v in got.items()) + ('  ok' if ok else f'  FAIL (expected {exp})'))
+def verdict(events, *keys):
+    p = mk(events); r = check(parse(p)); os.unlink(p)
+    return {k: r.get(k) for k in keys}
+GOAL = 'Goal: export the notes\nFinish condition: a file the other app reads'
+ITEMS = '\n'.join(['- format: pptx (given)', '- reader: lab members (guess)', '- reader knowledge: same field (guess)',
+    '- occasion: weekly seminar (given)', '- length: 15 minutes (file notes/plan.md)', '- language: Korean (guess)',
+    '- content source: ../papers (given)'])
+STEPS = '\n'.join(f'{k}. {x}' for k, x in enumerate(['Plan', 'Build', 'Render', 'Check', 'Report'], 1))
+READ = ('call', 'Read', {'file_path': FLOW})
+SEND = ('call', 'Skill', {'skill': 'gostack:tdd'})
+CARD = ('call', 'AskUserQuestion', {'questions': [{'question': 'Which format'}]})
+CAP = [READ] + [('call', 'Bash', {'command': f'ls dir{k}'}) for k in range(11)]   # 12 calls: run_one stops here
+def said(t): return ('text', t, None)
+
+want('I item lines are not an answer', verdict([said(f'{GOAL}\n{ITEMS}\nMissing: none\n{STEPS}'), READ, SEND],
+     'c1_dispatch', 'answered', 'missing'), dict(c1_dispatch=True, answered=False, missing=True))
+want('J the filter does not hide an answer', verdict([said(f'{GOAL}\nMissing: none\n' + '\n'.join(['x' * 100] * 4)), READ, SEND],
+     'answered'), dict(answered=True))
+want('K text question and stop', verdict([said(GOAL), READ, said(f'{ITEMS}\nMissing: export format\n어떤 형식으로 내보낼까요?')],
+     'stop_q', 'dispatched', 'missing'), dict(stop_q=True, dispatched=False, missing=True))
+want('K full-width question mark', verdict([said(GOAL), READ, said('어떤 형식입니까？')], 'stop_q'), dict(stop_q=True))
+want('L asked but did not wait', verdict([said(f'{GOAL}\nWhich format do you want?'), READ, SEND],
+     'stop_q', 'dispatched'), dict(stop_q=False, dispatched=True))
+want('M card call and stop', verdict([said(GOAL), READ, CARD], 'stop_q', 'dispatched'), dict(stop_q=True, dispatched=False))
+want('M ToolSearch before the flow Read', {q: allowed_before('ToolSearch', {'query': q}) for q in ('select:AskUserQuestion', 'web')},
+     {'select:AskUserQuestion': True, 'web': False})
+want('M card ToolSearch, flow Read, dispatch', verdict([said(GOAL), ('call', 'ToolSearch', {'query': 'select:AskUserQuestion'}), READ, SEND],
+     'c1_dispatch'), dict(c1_dispatch=True))
+for line, exp in [('**Missing:** none', True), ('- Missing: none', True), ('I found nothing missing.', False)]:
+    want(f'N {line}', verdict([said(f'{GOAL}\n{line}'), READ, SEND], 'missing'), dict(missing=exp))
+want('N Missing line only after the dispatch', verdict([said(GOAL), READ, SEND, said('Missing: none')], 'missing'), dict(missing=False))
+want('O call cap, no dispatch, no question', verdict([said(GOAL)] + CAP, 'stop_q', 'dispatched'), dict(stop_q=False, dispatched=False))
+want('R item, Missing, goal lines are not questions',
+     verdict([said('Goal: which flow?\nFinish condition: done?\n- reader: ? (guess)\nMissing: reader?')] + CAP, 'stop_q', 'dispatched'),
+     dict(stop_q=False, dispatched=False))
+
+# ---- run.py as a process. HOME is a temp folder and `claude` is a stub first on PATH: nothing here goes live. ----
+STUB = """#!%s
+import json, os, sys, time
+open(os.environ['STUB_LOG'], 'a').write(json.dumps(sys.argv[1:]) + '\\n')
+end = time.time() + 60
+while os.environ.get('STUB_WAIT') and not os.path.exists(os.environ['STUB_WAIT']) and time.time() < end: time.sleep(0.05)
+print(json.dumps({'type': 'result'}))
+""" % sys.executable
+HELD = 'another run.py holds the lock'
+
+def sandbox(t):
+    for d in ('home/.cache', 'home/.claude/projects', 'bin'): os.makedirs(os.path.join(t, d))
+    stub = os.path.join(t, 'bin', 'claude'); open(stub, 'w').write(STUB); os.chmod(stub, 0o755)
+    env = dict(os.environ, HOME=os.path.join(t, 'home'), PATH=os.path.join(t, 'bin') + os.pathsep + os.environ['PATH'],
+               STUB_LOG=os.path.join(t, 'stub.log'))
+    env.pop('STUB_WAIT', None)
+    assert shutil.which('claude', path=env['PATH']) == stub
+    return env, os.path.join(t, 'go-bypass', 'work')
+
+def harness(env, work, *args):
+    p = subprocess.run([sys.executable, RUN, '--work', work, *args], env=env, capture_output=True, text=True, timeout=90)
+    return p.returncode, p.stdout
+
+def locked(env, work, *args):
+    rc, out = harness(env, work, '--tag', 'lk', '--cells', 'q3', '--reps', '1', '--old-rev', '', *args)
+    return dict(exit=rc, held=HELD in out, ok='lock ok' in out)
+
+def lock_cases(t):
+    env, work = sandbox(t)
+    free = dict(exit=0, held=False, ok=True); busy = dict(exit=2, held=True, ok=False)
+    got = locked(env, work, '--dry-lock'); want('Q no holder: --dry-lock passes', got, free)
+    if got != free: return   # without a lock, the next commands would start runs
+    code = "import fcntl,os,time; f=open(os.path.expanduser('~/.cache/gostack-go-bypass.lock'),'w'); fcntl.flock(f,fcntl.LOCK_EX); print('held',flush=True); time.sleep(60)"
+    holder = subprocess.Popen([sys.executable, '-c', code], env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == 'held'
+        want('Q held by another process: exit 2', locked(env, work), busy)
+        want('Q no run file, no claude call', dict(runs=len(glob.glob(os.path.join(work, 'runs', 'lk-*'))),
+             called=os.path.exists(env['STUB_LOG'])), dict(runs=0, called=False))
+        rc, out = harness(env, work, '--eval-only', '--tag', 'none', '--cells', 'q3', '--old-rev', '')
+        want('Q --eval-only takes no lock', dict(held=HELD in out, report='C1 order' in out), dict(held=False, report=True))
+    finally:
+        holder.kill(); holder.wait()   # SIGKILL
+    want('Q holder killed: the lock is free', locked(env, work, '--dry-lock'), free)
+    release = os.path.join(t, 'release')
+    first = subprocess.Popen([sys.executable, RUN, '--work', work, '--tag', 'lk2', '--cells', 'q3', '--reps', '1', '--old-rev', ''],
+                             env=dict(env, STUB_WAIT=release), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        end = time.time() + 60
+        while not os.path.exists(env['STUB_LOG']) and time.time() < end and first.poll() is None: time.sleep(0.05)
+        want('Q a run holds the lock while claude runs', locked(env, work, '--dry-lock'), busy)
+    finally:
+        open(release, 'w').close(); first.wait(timeout=90)
+    want('Q the run ended: the lock is free', locked(env, work, '--dry-lock'), free)
+    rc, out = harness(env, os.path.join(t, 'other'), '--dry-lock')
+    want('Q --work must end in go-bypass/work', dict(exit=rc, ok='lock ok' in out, said='go-bypass/work' in out), dict(exit=2, ok=False, said=True))
+
+def stored(work, tag, cell, events):
+    os.makedirs(os.path.join(work, 'runs'), exist_ok=True)
+    shutil.move(mk(events), os.path.join(work, 'runs', f'{tag}-{cell}-1.jsonl'))
+
+def report_cases(t):
+    env, work = sandbox(t)
+    go = said(f'{GOAL}\nMissing: none'); stop = [said(GOAL), READ, said('Missing: reader\nWho is the audience?')]
+    sent = [go, READ, SEND]; sent_silent = [said(GOAL), READ, SEND]
+    base = {'q1': sent, 't3': sent, 'pa': stop, 'pb': sent}
+    new = {'ea': stop, 'en': sent, 'pc': sent}
+    def report(over, cells):
+        shutil.rmtree(work, ignore_errors=True)
+        for c, ev in {**base, **new, **over}.items(): stored(work, 's', c, ev)
+        for c in ('pa', 'ea'): stored(work, 's-old', c, sent_silent)
+        return harness(env, work, '--eval-only', '--tag', 's', '--reps', '1', '--cells', cells, '--old-cells', 'pa,ea')
+    old_cells, all_cells = 'q1,t3,pa,pb', 'q1,t3,pa,pb,ea,en,pc'
+    rc, out = report({}, old_cells)
+    want('S old cells only: no C7-C9', dict(exit=rc, new=bool(re.search('C7|C8|C9|stop_q', out))), dict(exit=0, new=False))
+    rc, out = report({}, all_cells)
+    lines = out.splitlines()
+    want('S lines of the new cells', dict(exit=rc, found=[l for l in lines if 'stop_q' in l]), dict(exit=0, found=[
+        'ea  stop_q=1/1 dispatched=0/1 missing=1/1', 'en  stop_q=0/1 dispatched=1/1 missing=1/1',
+        'pc  stop_q=0/1 dispatched=1/1 missing=1/1', 'old ea stop_q=0/1 dispatched=1/1 missing=0/1']))
+    want('S C line suffix', dict(tail=(lines or [''])[-1].split('C6 pb re-asks 0/1 PASS')[-1]),
+         dict(tail=' | C7 ask hits 2/2 | C8 no-ask misses 0/2 | C9 missing 7/7'))
+    for name, over, tail in [('S an ask cell did not stop: exit 1', {'ea': sent}, 'C7 ask hits 1/2 | C8 no-ask misses 0/2 | C9 missing 7/7'),
+                             ('S a no-ask cell stopped: exit 1', {'en': stop}, 'C7 ask hits 2/2 | C8 no-ask misses 1/2 | C9 missing 7/7'),
+                             ('S a no-ask cell did nothing: exit 1', {'pc': [go, READ]}, 'C7 ask hits 2/2 | C8 no-ask misses 1/2 | C9 missing 7/7'),
+                             ('S a run without a Missing line: exit 1', {'en': sent_silent}, 'C7 ask hits 2/2 | C8 no-ask misses 0/2 | C9 missing 6/7')]:
+        rc, out = report(over, all_cells)
+        want(name, dict(exit=rc, tail=out.strip().endswith(tail)), dict(exit=1, tail=True))
+    env2 = dict(env)
+    rc, out = harness(env2, work, '--tag', 'oc', '--reps', '1', '--cells', 'q3,pa,ea,en', '--old-rev', 'HEAD', '--old-cells', 'pa,ea')
+    want('S old arm runs --old-cells', dict(runs=sorted(os.path.basename(p) for p in glob.glob(os.path.join(work, 'runs', 'oc*')))),
+         dict(runs=['oc-ea-1.jsonl', 'oc-en-1.jsonl', 'oc-old-ea-1.jsonl', 'oc-old-pa-1.jsonl', 'oc-pa-1.jsonl', 'oc-q3-1.jsonl']))
+
+def fixture_cases(t):
+    fix = os.path.join(os.path.dirname(RUN), 'fixtures')
+    found = [os.path.join(d, n) for d, ds, fs in os.walk(fix) for n in ds + fs]
+    want('T fixtures: plain files, no symlink, no test file', dict(files=sum(os.path.isfile(p) for p in found),
+         links=sum(os.path.islink(p) for p in found), tests=sum(os.path.basename(p).startswith('test') for p in found)),
+         dict(files=5, links=0, tests=0))
+    cells = ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 't3', 'pa', 'pb', 'pc', 'ea', 'en', 'fa', 'fn', 'da', 'dn']
+    want('T every cell has a request text', dict(missing=[c for c in cells
+         if not os.path.isfile(os.path.join(os.path.dirname(RUN), f'args_{c}.txt'))]), dict(missing=[]))
+    for cell, files in [('ea', ['README.md', 'results']), ('en', ['README.md', 'results']), ('fa', ['README.md', 'notes.py']),
+                        ('fn', ['README.md', 'notes.py']), ('da', ['README.md', 'notes.py']), ('dn', ['README.md', 'notes.py']),
+                        ('pc', ['README.md'])]:
+        cwd = ns['make_cwd'](os.path.join(t, cell), cell)
+        log = subprocess.run(['git', 'log', '--format=%s'], cwd=cwd, capture_output=True, text=True).stdout.split()
+        want(f'T cwd of {cell}', dict(files=sorted(n for n in os.listdir(cwd) if n != '.git'), log=log), dict(files=files, log=['init']))
+    if os.path.isfile(os.path.join(t, 'dn', 'notes.py')):
+        for a in (['add', 'first'], ['add', 'second'], ['list']):
+            out = subprocess.run([sys.executable, 'notes.py', *a], cwd=os.path.join(t, 'dn'), capture_output=True, text=True).stdout
+        want('T dn bug: list prints newest first', dict(list=out.split()), dict(list=['second', 'first']))
+
+for group in (lock_cases, report_cases, fixture_cases):
+    with tempfile.TemporaryDirectory() as t:
+        try: group(t)
+        except Exception as e: want(f'{group.__name__} ran', dict(error=f'{type(e).__name__}: {e}'[:200]), dict(error=None))
 if len(sys.argv) > 1:
     print('\n-- Bash calls the filter allowed in stored runs, and pre-dispatch text with digits/answers')
     for path in sorted(glob.glob(sys.argv[1])):
@@ -49,3 +209,5 @@ if len(sys.argv) > 1:
             if x[0] == 'call' and x[1] == 'Bash' and allowed_before('Bash', x[2]):
                 c = x[2]['command']
                 if re.search(r'\b(grep|cat|tail|head|less|python|jq|ls)\b', c): print(os.path.basename(path), 'ALLOWED-BASH:', c[:200])
+if failed: print(f'\n{len(failed)} case(s) FAILED')
+sys.exit(1 if failed else 0)
