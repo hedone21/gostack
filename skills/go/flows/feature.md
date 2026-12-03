@@ -2,8 +2,6 @@
 
 Use this for new behavior, also behavior that exists in another program.
 
-The goal must cover what a user can do when the work is done. If a reference program exists, the goal must also cover what has to match: output values, performance, or the API.
-
 A golden output is the output that the reference program gives for a fixed input.
 
 1. If a reference program exists, in parallel:

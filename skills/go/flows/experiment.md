@@ -2,7 +2,7 @@
 
 Use this for a quality metric (accuracy, error, or another metric) of an algorithm or a system. To find why a number is off (speed, error, or accuracy below a target), use `diagnose.md`.
 
-The goal must cover the data or inputs, the metric, the pass bar (the result that counts as good enough), and the published or reference result to compare with, if one exists. It must also say whether the run is new or a replay, and for a replay, where the stored data is. gostack deletes raw data in <big> at the end of each task, so data for a later replay must be at a path that the user names.
+gostack deletes raw data in <big> at the end of each task, so data for a later replay must be at a path that the user names.
 
 A replay applies a new rule to stored results. It starts no new run.
 

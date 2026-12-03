@@ -2,8 +2,6 @@
 
 Use this for a paper, a report, a design note, or a reply to reviewers. For a reply that needs a new result, use `experiment.md` first.
 
-The goal must cover the kind of document, the reader and what they know, and where the evidence is (data, runs, notes, reviewer comments).
-
 1. Plan: a `general-purpose` agent with `model: opus, effort: high`. The outline, and for each claim, number, and figure, its source (file, run id, or citation). For a claim with no source, ask the user for it or leave the claim out.
 2. Draft: a `general-purpose` agent with `model: sonnet, effort: medium`. Numbers, tables, and figures come from scripts that read the stored data, not from memory. Keep a copy of the data with its source next to the figure. Do not change text that the user did not ask to change. Report a mismatch between the data and the text instead of fixing it.
 3. Check: the `gostack:review` skill. The reviewer compares each claim with its source.

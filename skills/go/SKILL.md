@@ -11,11 +11,13 @@ Follow the gostack principles (principle.md, loaded at session start).
 
 ## 1. Sync the goal
 
-Choose the flow from the table in section 3. Restate the goal and the finish condition in at most 3 lines, as a `Goal:` line and a `Finish condition:` line.
+Choose the flow from the table in section 3. Restate the goal and the finish condition in at most 3 lines, as a `Goal:` line and a `Finish condition:` line. Under them, write the intent check as one line: `Missing: <items>` or `Missing: none`.
 
-After you read the flow, check the intent. Write one line for each item that the flow's goal must cover, and for the finish condition: `- <item>: <value> (given | file <path> | guess)`. `given`: the request, this conversation, a loaded rule (CLAUDE.md, memory), or a file that the flow has you check states it; an approved proposal counts. `file <path>`: a file named in the request or this conversation states it; name it in the first brief. A `guess` is missing if another reasonable value changes what the user gets. Mark as `guess` a name that may mean several things, a vague word that you turn into a number or rule ("slow", "equal or better"), and an open list ("etc."). Do not ask about your steps, what the flow lets you choose, or what a run can settle.
+Check the items in the flow's row of the table. An item is missing if it is not given and another reasonable value changes what the user gets. Given: the request, this conversation, or a loaded rule (CLAUDE.md, memory) states it; an approved proposal counts. A vague word that you would turn into a number or rule ("slow", "equal or better") and an open list ("etc.") are not given. Your own default does not fill a missing item.
 
-Then write `Missing: <items>` or `Missing: none`. If something is missing, ask with the AskUserQuestion tool before any work, at most 3 questions. Your own default does not fill a missing item. If the tool does not exist (headless runs), ask as text and end your turn. Add the answers to the goal lines. After this, ask only at a key fork (principle.md section 1).
+Do not ask about your steps, what the flow lets you choose, or what a run can settle. A thing that the request points to and that a search or a run can find (a name, an earlier conversation that is not on screen) is not missing: tell the first step to find it. If it finds several candidates or nothing, ask then.
+
+If something is missing, ask after you read the flow (section 3, step 3) and before any work: use the AskUserQuestion tool, at most 3 questions. If the tool does not exist (headless runs), ask as text and end your turn. Add the answers to the goal lines. After this, ask only at a key fork (principle.md section 1).
 
 The user called the stack, so the work is not trivial. Always follow a flow, however small the change looks.
 
@@ -29,9 +31,9 @@ The text after `/gostack:go` is always the task, even when it reads like a quest
 
 Order of your first actions:
 
-1. Write the goal and the finish condition (section 1). Run the command of section 2.
+1. Write the `Goal:`, `Finish condition:`, and `Missing:` lines (section 1). Run the command of section 2.
 2. Read the flow file with the `Read` tool (the path is in the table below, under this skill folder). Do not list the folder.
-3. After the intent check (section 1), your next call is the AskUserQuestion call or the `Skill` or `Agent` call for the first step that is not `n/a`. Before it you may only make the checks that the flow or section 4 names (for example, the style source check in `.gostack/style/`). Do not read the user's files, search, or run anything else.
+3. After the flow Read: if something is missing, ask (section 1). If not, your next call is the `Skill` or `Agent` call for the first step that is not `n/a`. Before either, you may only make the checks that the flow or section 4 names (for example, the style source check in `.gostack/style/`). Do not read the user's files, search, or run anything else.
 
 Copy the flow steps into the todo list verbatim. If the session has no todo tool, write the steps as a numbered list in your first reply and update it at each step.
 
@@ -40,15 +42,15 @@ Copy the flow steps into the todo list verbatim. If the session has no todo tool
 - In your reply, write each skipped step as its own line in exactly this form: `n/a: <step> - <reason>`. The line starts with `n/a:` (a list marker before it is fine). `/gostack:audit` finds skipped steps by these lines.
 - Do not repeat a step that a skill already runs.
 
-| Task | Flow |
-|---|---|
-| Build a feature (new, or one that exists in another program) | `${CLAUDE_SKILL_DIR}/flows/feature.md` |
-| Change the structure and keep the behavior | `${CLAUDE_SKILL_DIR}/flows/refactor.md` |
-| Find the cause of a bug or a number below the target, and fix it | `${CLAUDE_SKILL_DIR}/flows/diagnose.md` |
-| Run an experiment that measures quality, or replay stored results | `${CLAUDE_SKILL_DIR}/flows/experiment.md` |
-| Answer a question: survey papers, code, or documents | `${CLAUDE_SKILL_DIR}/flows/investigate.md` |
-| Write a document from evidence (paper, report, reply to reviewers) | `${CLAUDE_SKILL_DIR}/flows/write.md` |
-| Make a document to look at (slides, HTML page) | `${CLAUDE_SKILL_DIR}/flows/make-doc.md` |
+| Task | Flow | The goal must cover |
+|---|---|---|
+| Build a feature (new, or one that exists in another program) | `${CLAUDE_SKILL_DIR}/flows/feature.md` | What a user can do when the work is done. With a reference program: what has to match (output values, performance, or the API). |
+| Change the structure and keep the behavior | `${CLAUDE_SKILL_DIR}/flows/refactor.md` | The structure to reach, and the behavior that must stay the same. |
+| Find the cause of a bug or a number below the target, and fix it | `${CLAUDE_SKILL_DIR}/flows/diagnose.md` | The expected and actual result. For a measured number: the target and the measurement conditions. |
+| Run an experiment that measures quality, or replay stored results | `${CLAUDE_SKILL_DIR}/flows/experiment.md` | The data or inputs, the metric, the pass bar (the result that counts as good enough), and the published or reference result, if one exists. New run or replay; for a replay, where the stored data is. |
+| Answer a question: survey papers, code, or documents | `${CLAUDE_SKILL_DIR}/flows/investigate.md` | The question, the scope, and the form of the answer: an explanation, or a recommendation between options. You choose the sources, the period, and the number of items. |
+| Write a document from evidence (paper, report, reply to reviewers) | `${CLAUDE_SKILL_DIR}/flows/write.md` | The kind of document, the reader and what they know, and where the evidence is (data, runs, notes, reviewer comments). |
+| Make a document to look at (slides, HTML page) | `${CLAUDE_SKILL_DIR}/flows/make-doc.md` | The format, the reader and what they know, the occasion and the length, the language, and where the content comes from. Do not ask for a style or an outline. |
 
 If no flow fits, build a plan from the same agents and skills. Show the plan in 3 lines and continue.
 

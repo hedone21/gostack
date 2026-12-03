@@ -2,8 +2,6 @@
 
 Use this when the structure changes and the behavior must not. A change that adds or fixes behavior is not a refactor: split it out and use `feature.md` or `diagnose.md`.
 
-The goal must cover the structure to reach and the behavior that must stay the same.
-
 A pin is a check that fails if the behavior changes: characterization tests, recorded outputs, or an equivalence script.
 
 1. Design: `gostack:designer`. The target structure, the behavior contract, the pin, and small steps in which the pin stays green. Delete dead code first. When an API changes, move every caller and delete the old API in the same step.

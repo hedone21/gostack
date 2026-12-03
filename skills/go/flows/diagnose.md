@@ -2,8 +2,6 @@
 
 Use this when something is wrong and the cause is unknown: a bug, or a number below the target (performance, or another measured value).
 
-The goal must cover the expected and actual result. For a measured number, also the target and the measurement conditions.
-
 1. If the problem is a measured number, in order:
    - Prepare the measurement (script, profiling, smoke test): the `gostack:experiment` skill, prepare phase.
    - Review the method: the `gostack:review` skill.
