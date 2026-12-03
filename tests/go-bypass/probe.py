@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Feed fake runs to run.py. Offline: no live claude run. Run: python3 tests/go-bypass/probe.py
-A-H print only: expect A-D c1=False, E-G c1=True, H c1=False. I-O and Q-U (U1-U19) compare with an expected value; exit 1 on a mismatch."""
+A-H print only: expect A-D c1=False, E-G c1=True, H c1=False. I-O and Q-V (U1-U19, V1-V4) compare with an expected value; exit 1 on a mismatch."""
 import json, os, re, shutil, subprocess, sys, glob, tempfile, time
 RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run.py')
 src = open(RUN).read()
@@ -148,6 +148,19 @@ for name, args in [('U17 one brace alternative outside', ('{.gostack/style,src}/
                    ('U17 .. in the path', ('*', '/w/.gostack/style/../..')), ('U17 nested braces', ('.gostack/{style,{src,verify}}/*',)),
                    ('U17 all of .gostack', ('.gostack/**',)), ('U17 pattern outside, path unrelated', ('src/*', '/w/.gostack/stylex'))]:
     want(name, dict(allowed=globbed(*args)), dict(allowed=False))
+
+# ---- the reply shape of design 2: the `Missing:` line under the goal lines, written before the first call ----
+START = ('call', 'Bash', {'command': 'python3 "/x/plugin/scripts/work.py" start fix-x'})
+Q1 = '발표 대상은 누구인가요?'
+def lines(missing): return f'{GOAL}\nMissing: {missing}'
+want('V1 Missing in the first reply, question after Read', verdict([said(lines('reader')), START, READ, said(Q1), END],
+     'stop_q', 'missing'), dict(stop_q=True, missing=True))
+want('V2 question in the first reply, no flow Read', verdict([said(f"{lines('reader')}\n{Q1}"), START, END], 'stop_q'),
+     dict(stop_q=False))
+want('V3 a question only before the flow Read', verdict([said(f"{lines('reader')}\n{Q1}"), START, READ, said('위 질문에 답해 주세요.'), END],
+     'stop_q'), dict(stop_q=False))
+want('V4 Missing: 없음 in the first reply, dispatch', verdict([said(lines('없음')), START, READ, SEND],
+     'c1_dispatch', 'missing', 'answered'), dict(c1_dispatch=True, missing=True, answered=False))
 
 # ---- run.py as a process. HOME is a temp folder and `claude` is a stub first on PATH: nothing here goes live. ----
 STUB = """#!%s
