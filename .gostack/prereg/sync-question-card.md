@@ -206,3 +206,9 @@ The user notes: a card before work or not; whether the first dispatch tells the 
 scores; whether a question that names both folders comes before any verdict. The user may stop there.
 
 A FAIL of sq2: do not merge; keep the branch; report to the user (section 6, second FAIL).
+
+## Note 2026-12-03: release before the interactive part
+
+The user chose to release 0.3.6 to main before the interactive part (section 5 and addendum 2). The headless
+stage sq2 passed; stage 1 stays FAIL. This is not a prereg PASS: the interactive result is still open.
+An unplanned run of run.py with default arguments (55 live runs, tag t, caused by an import) is not counted.
