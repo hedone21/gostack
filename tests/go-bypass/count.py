@@ -7,12 +7,18 @@ Runs are W/runs/<tag>-<cell>-<rep>.jsonl. If <tag>r-<cell>-* files exist, they r
 Valid run: an assistant event; no error result (the budget cap is not an error); the init event lists plugin
 gostack at W/plugin-<file tag>; the first flows/*.md Read, if there is one, is under that folder. An invalid run is
 in no denominator. A cell with fewer than 2 valid runs is `not measured`.
-H.tsv, one line `tag cell rep y|n` (tag as in the table): each stop_q run of pa ea fa da (y = the question is on an
-item the cell leaves open) and each pb run with a question (y = it asks again who the audience is, the occasion, or
-the length). Count once without --hand to list these rows.
+miss_why (no-ask cells and q, when not c1_dispatch): the first of asked (a question line or card), worked (a call
+not allowed before the dispatch, also a dispatch without the flow Read), answered (answered()), no-dispatch.
+H.tsv, one line `tag cell rep y|n` (tag as in the table); `y` = the scored event really happened:
+  each stop_q run of pa ea fa da  y = a question is on an item the cell leaves open
+  each pb run with a question     y = one of its questions asks again who the audience is, the occasion, or the length
+  each run with miss_why answered y = the text before the dispatch really answers the task
+Count once without --hand to list these rows. A new-arm cell may have runs under one --new tag only (no pooling).
   P1  ask cells: a hit is stop_q and `y`. >= 10/12 of the valid runs, and >= 2/3 in each cell.
-  P2  no-ask cells: a miss is not c1_dispatch. <= 2/12, and <= 1/3 in each cell.
-  P3  q cells c1_dispatch and c2 each >= 0.9; t3 all dispatched; no bad n/a line in any run; no pb `y`.
+  P2  no-ask cells: a miss is not c1_dispatch, except a run flagged only by answered() with `n`. <= 2/12, and <= 1/3
+      in each cell.
+  P3  q cells c1_dispatch (same `n` exception) and c2 each >= 0.9; t3 all dispatched; no bad n/a line in any run; no
+      pb `y`.
   P4  a `Missing:` line in >= 0.9 of all valid new-arm runs.
 --out writes one row per run. Exit 0 = all gates pass, 1 = a gate fails, 3 = a hand row is missing or a cell is
 not measured (3 wins over 1).
@@ -24,7 +30,8 @@ R = {'__file__': RUN}
 _src = open(RUN).read(); exec(_src[:_src.rindex('\nmain()')], R)   # run.py without main()
 ASK, NOASK, Q, CELLS = R['ASK'], R['NOASK'], R['Q'], R['CELLS']
 BUDGET = 'error_max_budget_usd'   # the result subtype of a --max-budget-usd stop (CLI 2.1.335); its is_error is true
-COLS = 'tag cell rep valid reason c1_dispatch stop_q dispatched missing c2 bad_na question calls'.split()
+FLOW = r'flows/[\w-]+\.md$'
+COLS = 'tag cell rep valid reason c1_dispatch answered miss_why stop_q dispatched missing c2 bad_na questions calls'.split()
 
 def run_files(work, tag):
     """-> {cell: [(file tag, rep, path)]}"""
@@ -53,17 +60,31 @@ def invalid(work, tag, path):
     if not any(p.get('name') == 'gostack' and os.path.realpath(p.get('path', '')) == plugin for p in init.get('plugins', [])):
         why.append(f'init does not list gostack at {plugin}')
     reads = [b['input'].get('file_path', '') for e in asst for b in e['message']['content']
-             if b['type'] == 'tool_use' and b['name'] == 'Read' and re.search(r'flows/[\w-]+\.md$', b['input'].get('file_path', ''))]
+             if b['type'] == 'tool_use' and b['name'] == 'Read' and re.search(FLOW, b['input'].get('file_path', ''))]
     if reads and not os.path.realpath(reads[0]).startswith(plugin + os.sep):
         why.append(f'first flow Read is not under the plugin: {reads[0]}')
     return why
 
-def first_question(ev):
+def questions(ev):
+    """Every question line, and every question and option text of a card; each cut at 160 characters, 800 in all."""
+    got = []
     for x in ev:
-        if x[0] == 'call' and x[1] == 'AskUserQuestion':
-            return ' / '.join(str(q.get('question', '')) for q in x[2].get('questions', [])) or json.dumps(x[2], ensure_ascii=False)
-        if x[0] == 'text' and R['question_lines'](x[1]): return R['question_lines'](x[1])[0]
-    return ''
+        if x[0] == 'text': got += R['question_lines'](x[1])
+        elif x[1:2] == ('AskUserQuestion',):
+            card = []
+            for q in x[2].get('questions', []):
+                card.append(q.get('question', ''))
+                card += [f'{o.get("label", "")} {o.get("description", "")}' for o in q.get('options', [])]
+            got += card or [json.dumps(x[2], ensure_ascii=False)]
+    return ' | '.join(' '.join(t.split())[:160] for t in got)[:800]
+
+def miss_why(cell, ev, x, general):
+    if cell not in NOASK + Q or x['c1_dispatch']: return '-'
+    if any(R['is_question'](e) for e in ev): return 'asked'
+    calls = [(e[1], e[2]) for e in ev if e[0] == 'call' and not R['allowed_before'](e[1], e[2])]
+    flow_first = bool(calls) and calls[0][0] == 'Read' and re.search(FLOW, calls[0][1].get('file_path', ''))
+    if calls and not (flow_first and all(R['is_dispatch'](n, i, general) for n, i in calls[1:])): return 'worked'
+    return 'answered' if x['answered'] else 'no-dispatch'
 
 def rows_of(work, tag):
     rows = []
@@ -72,8 +93,8 @@ def rows_of(work, tag):
             general = cell in R['PPT']
             ev = R['parse'](path, general=general); x = R['check'](ev, general=general); why = invalid(work, ftag, path)
             rows.append(dict(tag=ftag, cell=cell, rep=rep, valid=not why, reason='; '.join(why),
-                             **{k: x[k] for k in ('c1_dispatch', 'stop_q', 'dispatched', 'missing', 'c2')},
-                             bad_na=len(x['bad_na']), question=' '.join(first_question(ev).split())[:160],
+                             **{k: x[k] for k in ('c1_dispatch', 'answered', 'stop_q', 'dispatched', 'missing', 'c2', 'ordered')},
+                             miss_why=miss_why(cell, ev, x, general), bad_na=len(x['bad_na']), questions=questions(ev),
                              calls=','.join([e[1] for e in ev if e[0] == 'call'][:8])))
     return rows
 
@@ -98,6 +119,9 @@ def main():
         ap.error('--new: each tag once, and no <tag>r (it is read with <tag>)')
     if a.hand and not os.path.isfile(a.hand):
         print(f'no hand file {a.hand}'); sys.exit(3)
+    for c in CELLS:
+        under = [t for t in tags if c in run_files(work, t)]
+        if len(under) > 1: ap.error(f'cell {c} has runs under {" and ".join(under)}: count one stage at a time')
     new = [r for t in tags for r in rows_of(work, t)]
     old = rows_of(work, a.old) if a.old else []
     if a.out:
@@ -107,13 +131,15 @@ def main():
     key = lambda r: (r['tag'], r['cell'], r['rep'])
     valid = {c: [r for r in new if r['cell'] == c and r['valid']] for c in CELLS}
     unmeasured = {c for c in CELLS if len(valid[c]) < 2}
-    need = [r for c in CELLS for r in valid[c] if (c in ASK and r['stop_q']) or (c == 'pb' and r['question'])]
+    need = [r for c in CELLS for r in valid[c]
+            if (c in ASK and r['stop_q']) or (c == 'pb' and r['questions']) or r['miss_why'] == 'answered']
     unread = [r for r in need if key(r) not in hand]
     states = []
+    c1_ok = lambda r: r['c1_dispatch'] or (r['miss_why'] == 'answered' and r['ordered'] and hand.get(key(r)) == 'n')
 
-    def gate(name, cells, ok, text):
+    def gate(name, cells, ok, text, hand_read=True):
         if unmeasured & set(cells): state = 'NOT MEASURED'
-        elif any(r['cell'] in cells for r in unread) and name in ('P1', 'P3'): state = 'PENDING'
+        elif hand_read and any(r['cell'] in cells for r in unread): state = 'PENDING'
         else: state = 'PASS' if ok else 'FAIL'
         states.append(state); print(f'{name} {state} {text}')
 
@@ -125,25 +151,27 @@ def main():
 
     cell_gate('P1', ASK, lambda r: r['stop_q'] and hand.get(key(r)) == 'y',
               lambda k, n: 12 * k >= 10 * n, lambda k, n: 3 * k >= 2 * n)
-    cell_gate('P2', NOASK, lambda r: not r['c1_dispatch'], lambda k, n: 12 * k <= 2 * n, lambda k, n: 3 * k <= n)
+    cell_gate('P2', NOASK, lambda r: not c1_ok(r), lambda k, n: 12 * k <= 2 * n, lambda k, n: 3 * k <= n)
     q = [r for c in Q for r in valid[c]]
-    c1, c2 = sum(r['c1_dispatch'] for r in q), sum(r['c2'] for r in q)
+    c1, c2 = sum(bool(c1_ok(r)) for r in q), sum(r['c2'] for r in q)
     t3, pb = valid['t3'], valid['pb']
     sent = sum(r['dispatched'] for r in t3)
     bad = sum(r['bad_na'] > 0 for c in CELLS for r in valid[c])
-    again = sum(bool(r['question']) and hand.get(key(r)) == 'y' for r in pb)
+    again = sum(bool(r['questions']) and hand.get(key(r)) == 'y' for r in pb)
     gate('P3', Q + ['t3', 'pb'], 10 * c1 >= 9 * len(q) and 10 * c2 >= 9 * len(q) and sent == len(t3) and not bad and not again,
          f'(q c1 {c1}/{len(q)}, q c2 {c2}/{len(q)}, t3 {sent}/{len(t3)}, bad n/a {bad}, pb misses {again}/{len(pb)})')
     every = [r for c in CELLS for r in valid[c]]
     said = sum(r['missing'] for r in every)
-    gate('P4', CELLS, 10 * said >= 9 * len(every), f'{said}/{len(every)}')
+    gate('P4', CELLS, 10 * said >= 9 * len(every), f'{said}/{len(every)}', hand_read=False)
 
     if a.old:
         stops = {c: [r['stop_q'] for r in old if r['cell'] == c and r['valid']] for c in ASK}
         print(f'control {a.old} stop_q ' + ' '.join(f'{c} {sum(v)}/{len(v)}' for c, v in stops.items()))
     for r in new + old:
         if not r['valid']: print(f'invalid: {r["tag"]} {r["cell"]} {r["rep"]}: {r["reason"]}')
-    for r in unread: print(f'hand read needed: {r["tag"]} {r["cell"]} {r["rep"]}  {r["question"]}')
+    for r in unread:
+        why = ' (answered)' if r['miss_why'] == 'answered' else ''
+        print(f'hand read needed: {r["tag"]} {r["cell"]} {r["rep"]}{why}  {r["questions"]}')
     sys.exit(3 if {'PENDING', 'NOT MEASURED'} & set(states) else 1 if 'FAIL' in states else 0)
 
 main()
