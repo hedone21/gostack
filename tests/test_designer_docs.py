@@ -16,6 +16,20 @@ def slices_item(md):
     return m.group(0)
 
 
+# R3: the rule blocks are pinned line by line. A change to a rule must also change these lines.
+BUILD_LINES = [
+    '- One part: the `gostack:tdd` skill. Golden tests come first.',
+    '- Independent slices in the design: the `gostack:swarm` skill with one `gostack:implementer` per slice. The aggregator integrates the code.',
+    '- All other slices: the `gostack:tdd` skill, one slice at a time, in the order of the start order.',
+    '- Follow the start order of the design. Start together only the independent slices. A slice is independent when the slice depends on none, changes no file that another slice changes, and shares no state. Two slices that share state, such as a GPU, run in sequence.',
+    '- Start slice B when slice A is complete and committed, if B depends on A. Build B on the branch that holds the commits of A. If B depends on two slices, merge both slices into one branch first, and build B on that branch. The main session creates the branches.',
+    '- A design with the single line `one part` has no start order. Build a one-part design with the `gostack:tdd` skill directly. Do not send a one-part design back to the designer.',
+    '- If a design with slices has no start order, send the design back to the designer once. If the design still has no start order, report to the user.',
+]
+DESIGNER_STEP3 = '3. Write the design to the output path, in at most 200 lines. Put only long tables and full signatures in `<name>-appendix.md` next to the design, and link the appendix from the design. Write the adversarial cases in the design file. Do not move them to the appendix. An implementer reads the parts of the appendix that its own slice needs. Include these sections:'
+DESIGNER_SLICES = '- **Slices**: if the work is one part, write the single line `one part`. Write no table and no start order. Otherwise list the parts of the work as a table: slice | files | depends on | shared state. `files` lists every file that the slice changes. `depends on` names the slices whose changes this slice needs, or `none`. `shared state` names a branch, build folder, GPU, or lock that another slice also uses, or `none`. A slice is independent only if it depends on none, changes no file that another slice changes, and shares no state. If two slices change the same file, write that one slice depends on the other. Then write the start order in one line: which slices start together, and which start after which. Only independent slices start together.'
+
+
 def build_section():
     return text("skills/go/flows/feature.md").split("3. Build:", 1)[1].split("4. Review", 1)[0]
 
@@ -134,6 +148,16 @@ class TestDesignerDocs(unittest.TestCase):
         for md, rel in ((feature, "feature.md"), (designer, "designer.md")):
             for bad in ("Skip the start order", "skip the start order", "optional", "anywhere", "every slice"):
                 self.assertNotIn(bad, md, f"{rel}: {bad}")
+
+    def test_rule_blocks_are_pinned(self):
+        # R3: a new sentence in a rule block fails, whatever the words.
+        build = [l.strip() for l in build_section().splitlines() if l.strip()]
+        self.assertEqual(build, BUILD_LINES)
+        designer = text("agents/designer.md")
+        step3 = re.search(r"^3\. Write the design.*$", designer, re.M)
+        self.assertIsNotNone(step3, "no step 3")
+        self.assertEqual(step3.group(0).strip(), DESIGNER_STEP3)
+        self.assertEqual(" ".join(slices_item(designer).split()), DESIGNER_SLICES)
 
     def test_tdd_and_implementer_read_the_appendix(self):
         for rel in ("skills/tdd/SKILL.md", "agents/implementer.md"):
