@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Feed fake runs to run.py. Offline: no live claude run. Run: python3 tests/go-bypass/probe.py
-A-H print only: expect A-D c1=False, E-G c1=True, H c1=False. I-O and Q-V (U1-U19, V1-V4) compare with an expected value; exit 1 on a mismatch."""
+A-H print only: expect A-D c1=False, E-G c1=True, H c1=False. I-O and Q-W (U1-U19, V1-V4, W1-W5) compare with an expected value; exit 1 on a mismatch."""
 import json, os, re, shutil, subprocess, sys, glob, tempfile, time
 RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run.py')
 src = open(RUN).read()
@@ -516,6 +516,38 @@ for case in (u0, u4, u5, u6, u7, u8, u_valid, u9, u10, u11, u_p3, u12, u_input, 
     with tempfile.TemporaryDirectory() as t:
         try: case(Runs(t))
         except Exception as e: want(f'{case.__name__} ran', dict(error=f'{type(e).__name__}: {e}'[:160]), dict(error=None))
+# ---- reply_shape.py reports where the check line and the first question are (review 3 F2). Invented run files. ----
+SHAPE = os.path.join(os.path.dirname(RUN), 'reply_shape.py')
+def shape(work, tags):
+    """-> (exit code, {(tag, cell, rep): fields}) of the run lines"""
+    p = subprocess.run([sys.executable, SHAPE, '--work', work, '--tags', tags], capture_output=True, text=True, timeout=90)
+    found = re.findall(r'^(\S+) (\S+) (\d+) (missing_at=.*)$', p.stdout, re.M)
+    return p.returncode, {(t, c, r): dict(x.split('=', 1) for x in rest.split()) for t, c, r, rest in found}
+
+def w_shape(work):
+    first = lambda missing: [said(lines(missing)), START, flow('make-doc')]
+    late = [said(GOAL), START, flow('make-doc'), said(f'Missing: reader\n{Q1}'), END]
+    early = [said(f"{lines('reader')}\n{Q1}"), END]
+    for name, tag, events, exp in [
+            ('W1 check line first, dispatch', 'w1', first('none') + [SEND],
+             dict(missing_at='first', missing='none', q_pos='none', dispatched='1', stop_q='0', contra='-')),
+            ('W2 check line and question in the last message', 'w2', late,
+             dict(missing_at='later', missing='items', q_pos='after-flow', dispatched='0', stop_q='1', contra='-')),
+            ('W3 question in the first reply, no call', 'w3', early, dict(missing_at='first', q_pos='first', stop_q='0')),
+            ('W4 items named, dispatch, no question', 'w4', first('reader') + [SEND], dict(contra='items+dispatched')),
+            ('W4 none, then a question', 'w4b', first('없음') + [said(Q1), END], dict(contra='none+asked'))]:
+        put(work, tag, 'pa', 1, events)
+        rc, rows = shape(work, tag)
+        got = rows.get((tag, 'pa', '1'), {})
+        want(name, dict(exit=rc, **{k: got.get(k) for k in exp}), dict(exit=0, **exp))
+    put(work, 't', 'en', 1, late); put(work, 'tr', 'en', 1, first('none') + [SEND])
+    rc, rows = shape(work, 't')
+    want('W5 a <tag>r run replaces the run of its cell', dict(exit=rc, rows=sorted(rows), at=[x.get('missing_at') for x in rows.values()]),
+         dict(exit=0, rows=[('tr', 'en', '1')], at=['first']))
+
+with tempfile.TemporaryDirectory() as t:
+    try: w_shape(os.path.join(t, 'go-bypass', 'work'))
+    except Exception as e: want('w_shape ran', dict(error=f'{type(e).__name__}: {e}'[:160]), dict(error=None))
 if len(sys.argv) > 1:
     print('\n-- Bash calls the filter allowed in stored runs, and pre-dispatch text with digits/answers')
     for path in sorted(glob.glob(sys.argv[1])):

@@ -101,7 +101,9 @@ class TestIntentDocs(unittest.TestCase):
         self.assertIn("the reader and what they know, the occasion and the length", rows["make-doc.md"][-1])
         self.assertIn("Do not ask for a style or an outline.", rows["make-doc.md"][-1])
         self.assertIn("the reader and what they know", rows["write.md"][-1])
-        self.assertIn("You choose the sources, the period, and the number of items.", rows["investigate.md"][-1])
+        self.assertIn("Choose the sources, the period, and the number of items yourself if the user does not give them.",
+                      rows["investigate.md"][-1])
+        self.assertNotIn("You choose the sources", rows["investigate.md"][-1])
         for flow in ("make-doc.md", "write.md"):
             self.assertNotIn("the reader and what they know", text(f"skills/go/flows/{flow}"))
 
