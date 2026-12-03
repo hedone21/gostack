@@ -259,12 +259,12 @@ class Runs:
         for c in ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 't3', 'pb']:
             for r in (1, 2): self.put('sq1q', c, r, goes('make-doc' if c == 'pb' else 'investigate'))
     def put(self, tag, cell, rep, events, **kw): put(self.work, tag, cell, rep, events, **kw)
-    def count(self, hand=True):
+    def count(self, hand=True, more='', new='sq1,sq1q'):
         out = os.path.join(self.t, 'count.tsv'); h = os.path.join(self.t, 'hand.tsv')
         if os.path.exists(out): os.unlink(out)
-        args = [sys.executable, COUNT, '--work', self.work, '--new', 'sq1,sq1q', '--old', 'sq1-old', '--out', out]
+        args = [sys.executable, COUNT, '--work', self.work, '--new', new, '--old', 'sq1-old', '--out', out]
         if hand:
-            open(h, 'w').write(''.join(f'{t}\t{c}\t{r}\t{v}\n' for (t, c, r), v in self.hand.items())); args += ['--hand', h]
+            open(h, 'w').write(''.join(f'{t}\t{c}\t{r}\t{v}\n' for (t, c, r), v in self.hand.items()) + more); args += ['--hand', h]
         p = subprocess.run(args, capture_output=True, text=True, timeout=90)
         self.table = [l.split('\t') for l in open(out).read().splitlines()] if os.path.exists(out) else []
         self.rows = {(x[0], x[1], x[2]): dict(zip(self.table[0], x)) for x in self.table[1:]}
@@ -398,7 +398,17 @@ def u12(x):
     want('U12 a cell with no run file', dict(exit=x.rc, p3=x.gate(3)[:15], p4=x.gate(4)[:15]),
          dict(exit=3, p3='P3 NOT MEASURED', p4='P4 NOT MEASURED'))
 
-for case in (u0, u4, u5, u6, u7, u8, u_valid, u9, u10, u11, u_p3, u12):
+def u_input(x):
+    x.count(more='sq1 ea 2 n\n')
+    want('U two hand rows that disagree: no row', dict(exit=x.rc, p1=x.gate(1)[:10], listed='hand read needed: sq1 ea 2' in x.out),
+         dict(exit=3, p1='P1 PENDING', listed=True))
+    want('U --new: a repeated tag, a <tag>r', dict(twice=x.count(new='sq1,sq1').rc, rerun=x.count(new='sq1,sq1r').rc),
+         dict(twice=2, rerun=2))
+    p = subprocess.run([sys.executable, COUNT, '--work', x.work, '--new', 'sq1,sq1q', '--hand', os.path.join(x.t, 'none.tsv')],
+                       capture_output=True, text=True, timeout=90)
+    want('U a hand file that does not exist: exit 3', dict(exit=p.returncode), dict(exit=3))
+
+for case in (u0, u4, u5, u6, u7, u8, u_valid, u9, u10, u11, u_p3, u12, u_input):
     with tempfile.TemporaryDirectory() as t:
         try: case(Runs(t))
         except Exception as e: want(f'{case.__name__} ran', dict(error=f'{type(e).__name__}: {e}'[:160]), dict(error=None))
