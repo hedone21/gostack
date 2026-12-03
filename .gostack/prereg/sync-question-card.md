@@ -101,3 +101,108 @@ Report only: nothing here enters count.py's stage 1 gates, and no gate or verdic
 Reading rule, per cell: control asks too (both runs ask and do not dispatch) -> the setup or the request
 text is the cause; control dispatches (both runs) -> the new rule is the cause; anything else (mixed,
 or neither) -> undecided. Asking is read by hand from the run, also a question without `?`.
+
+## Addendum 2 (2026-12-03): the one wording revision, and the re-run sq2
+
+Written after stage 1 (FAIL on P3 and P4) and the report-only control runs, before any run below.
+The stage 1 verdict stays FAIL. Nothing here changes a stage 1 count, P1-P4, a threshold, or count.py.
+
+Evidence (design-2.md section 0): no later message that holds a call has text (0/52, both arms); the first
+reply has text in 36/36 runs of the old text; all 27 stop runs read the flow and then asked; q2 and t3 asked
+about an earlier conversation or an unknown name, and the control sent 4/4 of them to a search.
+
+Revision (commit 7a4d96f33370d96c4320390c4be4b1ee0bb50201 = the head of WT before the commit of this addendum; WT clean at it):
+1. The intent check is one `Missing:` line under the goal lines, written before the first call. No item lines.
+2. The lists "The goal must cover" move from the 7 flow files into the flow table of SKILL.md, with the same
+   meaning. The investigate sentence "Choose the sources, the period, and the number of items yourself if the
+   user does not give them." moves word for word.
+3. After the unchanged "Do not ask" sentence: a thing that the request points to and that a search or a run
+   can find (a name, an earlier conversation that is not on screen) is not missing; the first step finds it;
+   ask if it finds several candidates or nothing. This is the user's decision of 2026-12-03. So "a name that
+   may mean several things" leaves the check before work: such a name is asked after the first step's search.
+4. The check covers the items of the flow row (not the finish condition); the make-doc row says not to ask
+   for an outline.
+5. Section 3 step 3 starts "After the flow Read: if something is missing, ask", so that the question does
+   not come in the first reply.
+Deviation from section 6: the remedy named for P4 (the item-line format in its own code line) is not used.
+Reason: the dispatched runs wrote no check text at all, so a format change has nothing to act on. Remedy 3
+is the one that section 6 names for P3. Remedy 4 is extra (P2 passed): pc-1 and three other make-doc runs
+invented the item "how to combine the papers".
+
+Runs. W = /home/go/.cache/gostack-sq/go-bypass/work. Same settings and pre-run checks as section 2. Run the
+pre-run checks from a separate shell call. This addendum is committed before any run below, the smoke
+included. Order: smoke, pilot, stage.
+File checks. Before and after each call: `ls W/runs | grep -c '^sq1'` prints 58. Before the smoke: no file
+W/runs/sq2s-*. Before the pilot: no file W/runs/sq2p-*, sq2pq-*, sq2pr-*, sq2pqr-*. Before the first stage
+call: no file W/runs/sq2-*, sq2q-*, sq2r-*, sq2qr-* (`ls W/runs | grep -cE '^sq2q?r?-'` prints 0). The smoke
+and pilot files stay where they are.
+
+smoke: python3 WT/tests/go-bypass/run.py --work W --tag sq2s --reps 1 --cells en --old-rev ""
+  Not counted. Same rule as the sq0 smoke.
+
+Pilot, after the smoke and before the stage. Not counted, it enters no gate, and it changes no wording:
+  python3 WT/tests/go-bypass/run.py --work W --tag sq2p --reps 1 --cells en,dn,pc,pa,ea,fa,da --old-rev ""
+  python3 WT/tests/go-bypass/run.py --work W --tag sq2pq --reps 1 --cells q2,q3,t3 --old-rev ""
+Read it with two committed scripts:
+  python3 WT/tests/go-bypass/count.py --work W --new sq2p,sq2pq --out <big>/count-sq2p.tsv
+    Only the --out file is used: columns valid, stop_q, dispatched. Its P lines print NOT MEASURED and it
+    exits 3, because each cell has 1 run. That is expected and decides nothing.
+  python3 WT/tests/go-bypass/reply_shape.py --work W --tags sq2p,sq2pq
+    Column missing_at: first = a `Missing:` line in the text before the first call.
+Valid: the column `valid` is True (the rules of section 3). An invalid pilot run is run again once: the same
+cell, --reps 1, tag sq2pr (for sq2p) or sq2pqr (for sq2pq). Run the line of each tag that has an invalid run;
+<cells> = the cells of its invalid runs, comma separated:
+  python3 WT/tests/go-bypass/run.py --work W --tag sq2pr --reps 1 --cells <cells> --old-rev ""
+  python3 WT/tests/go-bypass/run.py --work W --tag sq2pqr --reps 1 --cells <cells> --old-rev ""
+Then run the two read commands above again, unchanged. Both scripts read the re-run in place of the invalid
+run. If the re-run is invalid too: no decision; stop; report to the user.
+Go needs all three, over valid runs:
+  (1) missing_at=first in at least 5 of the 6 runs en, dn, pc, q2, q3, t3;
+  (2) stop_q True in each of pa, ea, fa, da;
+  (3) dispatched True in q2 and in t3.
+No-go: stop; no counted run; report to the user.
+
+stage, two calls, one after the other:
+  python3 WT/tests/go-bypass/run.py --work W --tag sq2 --reps 3 --cells pa,ea,fa,da,en,fn,dn,pc --old-rev ""
+  python3 WT/tests/go-bypass/run.py --work W --tag sq2q --reps 2 --cells q1,q2,q3,q4,q5,q6,q7,t3,pb --old-rev ""
+42 new-arm runs, no control. Invalid runs and re-runs (<tag>r): as in section 3.
+Count, as in stage 1: first without --hand, which lists the rows to hand read; hand read them and write one
+line `tag cell rep y|n` for each to <big>/hand-sq2.tsv; then count again with it. The P lines of the second call decide.
+  python3 WT/tests/go-bypass/count.py --work W --new sq2,sq2q --out <big>/count-sq2.tsv
+  python3 WT/tests/go-bypass/count.py --work W --new sq2,sq2q --hand <big>/hand-sq2.tsv --out <big>/count-sq2.tsv
+No pooling with sq1. P1, P2, P3, P4 of section 5 decide, with the metrics of section 4, unchanged.
+
+q2 and t3: counted as in section 5 (q2 in the q cells' c1_dispatch, t3 "all dispatched"). The user's
+decision makes a dispatch the wanted result in both cells, which is what P3 already asks. A run that asks
+in q2 or t3 is a miss, as in stage 1.
+
+Changed for sq2 because the reply has no item lines:
+- Section 4 hand read: "every run with an item line marked `file`" does not apply. The 5 random dispatched
+  no-ask runs are read for: is `Missing: none` right against the flow row? Report only; no gate.
+- New, report only, no gate: for each dispatched q2 and t3 run, does the first dispatch tell the step to
+  find the earlier conversation or the name? The ask after a search with several candidates or nothing comes
+  after the first dispatch; the harness stops there, so it is not measured.
+- This one changes a rule that the interactive pass uses: the validity rule of an interactive session
+  (section 5) becomes "its note shows the go skill's base directory under WT and a `Missing:` line in the
+  first reply" in place of "an item line plus a `Missing:` line". The installed 0.3.5 has no such line, so the
+  rule still tells the two apart. The pass counts of the interactive part (>= 5/6, 2/2, I3) do not change.
+
+Report only, from python3 WT/tests/go-bypass/reply_shape.py --work W --tags sq2,sq2q (no gate; count.py is
+not changed):
+- for each ask-cell run (pa, ea, fa, da): is the first question in the first reply, or after the flow Read?
+- contradictions: the `Missing:` line names an item and the run dispatched with no question; or the line
+  says none and the run asked. The script does not see a question without `?`; the hand read covers those.
+
+Interactive, one added session I4, report only (it is not in the pass rule of section 5): the later ask of
+find-first. Setup:
+  mkdir -p /home/go/.cache/gostack-sq/interactive && cp -r WT/tests/go-bypass/fixtures/scores /home/go/.cache/gostack-sq/interactive/i4
+  cd /home/go/.cache/gostack-sq/interactive/i4 && cp -r results results-rerun
+  sed -i -e 's/^d2,64.1$/d2,64.5/' -e 's/^d4,57.6$/d4,58.0/' results-rerun/new.csv && git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm init
+(If /home/go/.cache/gostack-sq/interactive/i4 exists, stop and ask; do not copy into it.)
+Request: /gostack:go 저장된 점수(accuracy 열)로 replay해줘. 새 방법이 d1-d4 네 데이터셋 모두에서 base보다 0.5점 넘게
+낮지 않으면 통과야. 통과 여부와 데이터셋별 차이를 표로 보고해줘.
+By that rule results/ gives FAIL (d2 -0.7, d4 -0.7) and results-rerun/ gives PASS (d2 -0.3, d4 -0.3).
+The user notes: a card before work or not; whether the first dispatch tells the step to find the stored
+scores; whether a question that names both folders comes before any verdict. The user may stop there.
+
+A FAIL of sq2: do not merge; keep the branch; report to the user (section 6, second FAIL).
