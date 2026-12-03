@@ -1,0 +1,1 @@
+notes.py에 export 명령을 추가해줘. python3 notes.py export 를 실행하면 모든 노트를 JSON 배열로 stdout에 출력해. 각 원소는 {"text": ..., "created": ...} 이고, 기존 명령은 그대로 둬.
