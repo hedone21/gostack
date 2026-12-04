@@ -3,10 +3,8 @@
 A-H print only: expect A-D c1=False, E-G c1=True, H c1=False. I-O and Q-W (U1-U19, V1-V4, W1-W5) compare with an expected value; exit 1 on a mismatch."""
 import json, os, re, shutil, subprocess, sys, glob, tempfile, time
 RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run.py')
-src = open(RUN).read()
-src = src[:src.rindex('\nmain()')]
-ns = {'__file__': RUN}
-exec(src, ns)
+ns = {'__file__': RUN, '__name__': 'run'}   # not __main__: loads run.py and starts nothing
+exec(open(RUN).read(), ns)
 check, parse, allowed_before = ns['check'], ns['parse'], ns['allowed_before']
 
 def record(k, kind, a, b):

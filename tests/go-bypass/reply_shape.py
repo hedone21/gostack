@@ -15,8 +15,8 @@ A question without `?` is not seen. Validity is not checked here: count.py --out
 import argparse, os, re
 
 RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run.py')
-R = {'__file__': RUN}
-_src = open(RUN).read(); exec(_src[:_src.rindex('\nmain()')], R)   # run.py without main()
+R = {'__file__': RUN, '__name__': 'run'}   # not __main__: loads run.py and starts nothing
+exec(open(RUN).read(), R)
 NONE = re.compile(r'^[\s>*\-]*\**missing\**\s*[:：]\W*(none|nothing|없음|없습니다)', re.I)
 FLOW = re.compile(r'flows/[\w-]+\.md$')
 

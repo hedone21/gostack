@@ -326,4 +326,5 @@ def main():
     print(f'C1 order {frac(qs,"c1_dispatch")} {pr(ok1)} | C2 goal+finish {frac(qs,"c2")} {pr(ok2)} | C3 t3 {frac(t3,"dispatched")} {pr(ok3)} | '
           f'C4 no bad n/a {pr(ok4)} | C5 pa asks {frac(pa,"asked")} (old {frac(old_pa,"asked") if old_pa else "-"}) {pr(ok5)} | C6 pb re-asks {frac(pb,"asked")} {pr(ok6)}')
     sys.exit(0 if ok1 and ok2 and ok3 and ok4 and ok5 and ok6 else 1)
-main()
+if __name__ == '__main__':
+    main()

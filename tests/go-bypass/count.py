@@ -26,8 +26,8 @@ not measured (3 wins over 1).
 import argparse, json, os, re, sys
 
 RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run.py')
-R = {'__file__': RUN}
-_src = open(RUN).read(); exec(_src[:_src.rindex('\nmain()')], R)   # run.py without main()
+R = {'__file__': RUN, '__name__': 'run'}   # not __main__: loads run.py and starts nothing
+exec(open(RUN).read(), R)
 ASK, NOASK, Q, CELLS = R['ASK'], R['NOASK'], R['Q'], R['CELLS']
 BUDGET = 'error_max_budget_usd'   # the result subtype of a --max-budget-usd stop (CLI 2.1.335); its is_error is true
 FLOW = r'flows/[\w-]+\.md$'

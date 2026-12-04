@@ -24,8 +24,8 @@ def section(md, number):
 
 def load_run_py():
     src = (ROOT / "tests" / "go-bypass" / "run.py").read_text()
-    ns = {"__file__": str(ROOT / "tests" / "go-bypass" / "run.py")}
-    exec(src[:src.rindex("\nmain()")], ns)
+    ns = {"__file__": str(ROOT / "tests" / "go-bypass" / "run.py"), "__name__": "run"}
+    exec(src, ns)
     return ns
 
 
