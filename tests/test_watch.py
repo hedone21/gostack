@@ -224,6 +224,11 @@ class TestStartFollow(WatchCase):
         r = self.run_([sys.executable, "-c", shim, str(SCRIPT), "_run", "run.log", "--", "true"])
         self.assertEqual((r.returncode, self.read("run.log.exit")), (0, "0\n"), r.stderr)
 
+    def test_a_start_job_that_fails_before_a_short_deadline_is_final(self):
+        # The exit file is final, so the default 30 s grace must not cut into a 1 s --max.
+        _, _, follow = self.start("echo a; sleep 0.5; exit 3", max="1s")
+        self.assertIn("ok: exit=3", self.result(self.sh(follow), 1, "FAIL", rearm=False))
+
     def test_u11_start_does_not_block(self):
         began = time.time()
         pid, _, _ = self.start("sleep 30")
@@ -290,6 +295,28 @@ class TestFollow(WatchCase):
         r = self.watch("follow", "--alive", "false", "--ok", "test -e done", "--max", "0.5s", "--every", "0.1")
         self.result(r, 1, "FAIL", rearm=True)
         (self.dir / "done").touch()
+        self.result(self.sh(self.rearm(r)), 0, "OK")
+
+    def test_rearm_after_a_cut_grace_ends_final(self):
+        # --max below the default 30 s grace: the re-arm of a cut FAIL must not cut again.
+        cases = {
+            "ended before the watch": ("false", "echo exit=3; false"),
+            "slow ok probe": ("false", "sleep 0.05; echo exit=3; false"),
+            "ended during the watch": ("test ! -e ended", "echo exit=3; false"),
+        }
+        for name, (alive, ok) in cases.items():
+            with self.subTest(name):
+                if alive != "false":
+                    self.detach("sh", "-c", "sleep 0.3; touch ended")
+                r = self.watch("follow", "--alive", alive, "--ok", ok, "--max", "0.5s", "--every", "0.1")
+                self.result(r, 1, "FAIL", rearm=True)
+                r = self.sh(self.rearm(r))
+                self.assertIn("ok: exit=3", self.result(r, 1, "FAIL", rearm=False))
+
+    def test_rearm_after_a_cut_grace_waits_for_a_late_end_record(self):
+        r = self.watch("follow", "--alive", "false", "--ok", "test -e done", "--max", "0.5s", "--every", "0.1")
+        self.result(r, 1, "FAIL", rearm=True)
+        self.detach("sh", "-c", "sleep 0.3; touch done")
         self.result(self.sh(self.rearm(r)), 0, "OK")
 
     def test_deadline_fails_an_ended_job_whose_last_ok_answer_was_failed(self):
