@@ -35,7 +35,7 @@ Order of your first actions:
 2. Read the flow file with the `Read` tool (the path is in the table below, under this skill folder). Do not list the folder.
 3. After the flow Read: if something is missing, ask (section 1). If not, your next call is the `Skill` or `Agent` call for the first step that is not `n/a`. Before either, you may only make the checks that the flow or section 4 names (for example, the style source check in `.gostack/style/`). Do not read the user's files, search, or run anything else.
 
-Copy the flow steps into the todo list verbatim. If the session has no todo tool, write the steps as a numbered list in your first reply and update it at each step.
+Right before the call for the first step, write the flow as a numbered list, one line per flow step: `<n>. <step> (<who>)`, for example `1. Plan (general-purpose, opus, high)`. `<step>` is the flow's name for the step. `<who>` names the step's skills (`gostack:review`) and agents; an agent comes with the model and effort that the call uses. If the call passes none, the agent file sets them: designer and reviewer opus, high; analyst sonnet, high; the other roles sonnet, medium. Leave out `(<who>)` for a step that you do yourself. Write a skipped step as its `n/a:` line. Update it at each step: when a later step starts, name it in one line. Do not put the list in a todo or task tool, even if the session has one.
 
 - For each step that names a `gostack:` skill, invoke that skill with the Skill tool and follow it. Do not do the step's work yourself, even when the answer looks obvious. The agents do the work, and you read their summaries and run the checks.
 - Do not drop a step. A step is `n/a` only when its input does not exist (for example, there is no reference program), or when the flow itself says it is `n/a` for this case. It is never `n/a` because the work is small, the answer is known, or you already read the files.
@@ -52,7 +52,7 @@ Copy the flow steps into the todo list verbatim. If the session has no todo tool
 | Write a document from evidence (paper, report, reply to reviewers) | `${CLAUDE_SKILL_DIR}/flows/write.md` | The kind of document, the reader and what they know, and where the evidence is (data, runs, notes, reviewer comments). |
 | Make a document to look at (slides, HTML page) | `${CLAUDE_SKILL_DIR}/flows/make-doc.md` | The format, the reader and what they know, the occasion and the length, the language, and where the content comes from. Do not ask for a style or an outline. |
 
-If no flow fits, build a plan from the same agents and skills. Show the plan in 3 lines and continue.
+If no flow fits, build a plan from the same agents and skills. Show it as the numbered list above and continue.
 
 ## 4. Dispatch
 
