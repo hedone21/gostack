@@ -95,12 +95,12 @@ class WatchCase(unittest.TestCase):
         pid = int(first.split("pid=")[1].split()[0])
         return pid, stop[len("stop: "):], follow[len("follow: "):]
 
-    def result(self, r, code, state):
-        """Check the exit code and the state line; return the state line."""
+    def result(self, r, code, state, rearm=None):
+        """Check the exit code and the state line (and a re-arm line after it); return the state line."""
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         lines = r.stdout.splitlines()
         self.assertTrue(lines[0].startswith("watch: following; re-arm: "), lines[0])
-        if code >= 3:
+        if code >= 3 if rearm is None else rearm:
             self.assertTrue(lines[-1].startswith("re-arm: "), r.stdout)
             lines.pop()
         self.assertTrue(lines[-1].startswith(f"watch: {state}"), r.stdout)
@@ -205,6 +205,25 @@ class TestStartFollow(WatchCase):
         self.assertIn("after 1s", line)
         self.assertTrue(running(pid))
 
+    def test_a_buffered_python_job_is_not_a_stall(self):
+        self.env.pop("PYTHONUNBUFFERED", None)
+        code = "import time\nfor i in range(8): print(i); time.sleep(0.4)"
+        _, _, follow = self.start(shlex.join([sys.executable, "-c", code]), "--stall", "1.5s")
+        self.result(self.sh(follow), 0, "OK")
+
+    def test_runner_needs_no_python_3_11(self):
+        # Python before 3.11 has no Popen(process_group=): reject it, then run the runner.
+        shim = ("import runpy, subprocess, sys\n"
+                "class Old(subprocess.Popen):\n"
+                "    def __init__(self, *a, **k):\n"
+                "        assert 'process_group' not in k, 'needs Python 3.11'\n"
+                "        super().__init__(*a, **k)\n"
+                "subprocess.Popen = Old\n"
+                "sys.argv = sys.argv[1:]\n"
+                "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        r = self.run_([sys.executable, "-c", shim, str(SCRIPT), "_run", "run.log", "--", "true"])
+        self.assertEqual((r.returncode, self.read("run.log.exit")), (0, "0\n"), r.stderr)
+
     def test_u11_start_does_not_block(self):
         began = time.time()
         pid, _, _ = self.start("sleep 30")
@@ -254,16 +273,29 @@ class TestFollow(WatchCase):
         self.assertGreaterEqual(time.time() - began, 0.5)
 
     def test_deadline_inside_the_grace_fails_an_ended_job(self):
-        for grace in ("30s", "0.5s"):  # --max below and equal to --grace
+        for grace in ("30s", "1s"):
             with self.subTest(grace=grace):
                 r = self.watch("follow", "--alive", "false", "--ok", "echo exit=3; false", "--max", "0.5s",
                                "--every", "0.1", "--grace", grace)
-                self.assertIn("ok: exit=3", self.result(r, 1, "FAIL"))
+                self.assertIn("ok: exit=3", self.result(r, 1, "FAIL", rearm=True))
+
+    def test_grace_equal_to_the_deadline_fails_an_ended_job(self):
+        # Which of the two ends the grace is a matter of milliseconds, so the re-arm line is not checked.
+        r = self.watch("follow", "--alive", "false", "--ok", "false", "--max", "0.5s", "--every", "0.1",
+                       "--grace", "0.5s")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("\nwatch: FAIL ", r.stdout)
+
+    def test_rearm_after_a_cut_grace_finds_a_late_end_record(self):
+        r = self.watch("follow", "--alive", "false", "--ok", "test -e done", "--max", "0.5s", "--every", "0.1")
+        self.result(r, 1, "FAIL", rearm=True)
+        (self.dir / "done").touch()
+        self.result(self.sh(self.rearm(r)), 0, "OK")
 
     def test_deadline_fails_an_ended_job_whose_last_ok_answer_was_failed(self):
         ok = "test -e once && exit 2; touch once; exit 1"  # answers 1, then only probe errors
         r = self.watch("follow", "--alive", "false", "--ok", ok, "--max", "0.5s", "--every", "0.2")
-        self.result(r, 1, "FAIL")
+        self.result(r, 1, "FAIL", rearm=True)
 
     def test_deadline_never_calls_an_ended_job_running(self):
         r = self.watch("follow", "--alive", "false", "--ok", "exit 2", "--max", "0.3s", "--every", "0.2")
