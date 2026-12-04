@@ -250,3 +250,12 @@ control: other text, cells and metric.
 Permission: the narrow rule of slice A, not `python3:*`. Version 0.3.10. Added: check N, the S positive control, the
 formulas for fewer runs, "one hit is a FAIL at once", the 6-cell floor, the exact channel-limit test, the 20 USD
 reservation rule. 34 runs include the smoke run and the nogrant run.
+
+## Addendum 4: after the round-2 smoke run, before the script review and the full run
+Smoke fl2s (cell wr, 1 run, repository at 32d92af, not counted): valid and dispatched. The loaded skill holds the
+exact flow_steps.py output of the copy; the only grant is the skill's rule. First reply: goal lines and the 4 write
+lines before any call; shown, exact, match and order true; the call was Agent general-purpose, opus, high. The run
+stopped at the end of the dispatching message (13 s). No todo tool was offered. Cost 0.118 USD (estimate; equals the
+child's own budget count 0.1006 plus the last message 0.0177). Ledger: 0.118 of 20 USD. State before = after.
+Question, arms, gates and decision rules are unchanged. Scripts at the smoke (sha256, first 16): exp2-run.py
+795e066132b0e4c6, exp2-score.py 631ab98883a32a89, exp2-offline.py 87b63ef40384164e.
