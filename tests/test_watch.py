@@ -126,6 +126,8 @@ class WatchCase(unittest.TestCase):
 
     def launch(self, name, tail):
         """A launcher-style job: records its pid, works for 0.5 s, then runs `tail`. Return the pid."""
+        with open(self.dir / "jobs.jsonl", "a") as f:  # the start record
+            f.write(f'{{"id": "{name}", "event": "start"}}\n')
         (self.dir / f"{name}.sh").write_text(
             f"echo $$ > {name}.tmp; mv {name}.tmp {name}.pid; echo working > {name}.log; sleep 0.5\n{tail}\n")
         self.detach("sh", f"{name}.sh")
