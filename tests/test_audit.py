@@ -118,6 +118,12 @@ class DataTests(unittest.TestCase):
         for bad in ("n/a: <step> - <reason>", "see n/a: inline", "n/a: from user - no", "n/a: brief - no", "n/a: <step> - <reason>"):
             self.assertNotIn(bad, got)
 
+    def test_skipped_step_in_the_flow_list_and_a_todo_item(self):
+        recs = [msg(1, "a", "1. Plan (general-purpose, opus, high)\n2. n/a: Draft - no draft needed\n3. Report"),
+                {"type": "assistant", "message": {"id": "b", "content": [{"type": "tool_use", "name": "TaskCreate",
+                 "input": {"subject": "2. n/a: Draft - no draft needed"}}]}}]
+        self.assertEqual(self.a.skipped_steps(recs), ["n/a: Draft - no draft needed"])
+
     def test_intent_check_lines_are_not_skipped_steps(self):
         reply = "Missing: none\n- metric: accuracy (file results/base.csv)\n- reference: n/a (guess)"
         self.assertEqual(self.a.skipped_steps([msg(1, "m", reply)]), [])
