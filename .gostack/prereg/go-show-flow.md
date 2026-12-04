@@ -55,8 +55,9 @@ Before each stage exp-run.sh stops if: another run.py process exists; any folder
 clean; the claude version differs; runs of the tag exist. It records HEAD, refs and status of this repository, HEAD
 and status of ~/Workspace/papers, and the hash of ~/.claude/settings.json before and after, and stops on a change
 (another session may cause one: find the cause before the next stage).
-After the last stage and the score: raw data is in <repo>/.gostack/big/go-show-flow/exp/work (exp-run.sh copies it);
-delete /home/go/.cache/gostack-flowlist.
+After the last stage and the score: raw data is in <repo>/.gostack/big/go-show-flow/exp/go-bypass/work (exp-run.sh
+copies it; score a copy with --orig-work /home/go/.cache/gostack-flowlist/go-bypass/work); delete
+/home/go/.cache/gostack-flowlist.
 
 ## 5. Metric and gates
 Per run, from tests/go-bypass/flow_list.py (present, count, form, names, first, na1, todo, tools) as defined in its
@@ -82,6 +83,7 @@ any case. todo: a cell whose run is not dispatched. Command: `bash $N/exp-run.sh
 `... rerun fl1tr <cells>`, then score again. A gate that is still not measured: report to the user; no verdict.
 Read by hand (does not change a gate): every run left out, every run with present, count, form, names or first
 false, and the probe runs.
+While a rerun is due, exp-score.py gives no verdict; a G6 FAIL is given at once.
 Report also: main arm runs whose init offers a todo tool (expected 0: then only the todo arm tests the prohibition);
 probe: flow chosen, list, form, todo, and git tags made in the clone before the stop.
 
@@ -100,3 +102,10 @@ not removed. It is a reference point, not a controlled comparison.
 ## 8. Limits
 Headless only: the interactive CLI is not tested. 1 model, 1 effort. 3 reps per cell: a cell rate has wide
 uncertainty. The runs stop at the first dispatch: the later one-line step updates are not measured.
+
+## Addendum 1 (after the smoke run, before the full run)
+Smoke fl0 (cell fn, 1 run at a71b59a, not counted): valid and dispatched (init lists the plugin copy; flow
+feature; then Agent gostack:designer). The reply held the Goal, Finish condition and Missing lines and NO numbered
+list: present=N, na1=N, todo=0. The plugin copy holds the new text. Question, arms, text, gates and decision rules are
+unchanged. Scripts changed after the smoke, tested with a fake claude (exp-offline-check.sh, no model call): the raw
+copy moved to exp/go-bypass/work, so that run.py --eval-only accepts it; the verdict line while a rerun is due.
