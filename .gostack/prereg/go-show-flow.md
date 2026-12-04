@@ -109,3 +109,18 @@ feature; then Agent gostack:designer). The reply held the Goal, Finish condition
 list: present=N, na1=N, todo=0. The plugin copy holds the new text. Question, arms, text, gates and decision rules are
 unchanged. Scripts changed after the smoke, tested with a fake claude (exp-offline-check.sh, no model call): the raw
 copy moved to exp/go-bypass/work, so that run.py --eval-only accepts it; the verdict line while a rerun is due.
+
+## Addendum 2 (after the script review, before any further live run)
+The review of the scripts failed (F1-F3). Changes; where they differ from sections 5 and 8, this addendum holds.
+- F1: G1 and T count a run only if present AND names are true (the flow's list, not any numbered list of 2 or more
+  lines). This also fails a list whose labeled steps do not match the flow file line by line. G2 and G3 keep "present
+  runs" as their denominator.
+- F2: G5 also fails on any `n/a:` line that audit's NA_LINE reads (numbered lines included) with a forbidden reason of
+  run.py's C4 word list, in the main-session text before the first dispatch, in any run of the main and todo arms
+  (reruns and replaced runs included). run.py's C4 stays a condition too: it does not see `1. n/a: ...`. The word list
+  matches substrings, as in run.py; a false hit is a script cause (section 6), shown by the hand read.
+- F3: exp-offline-check.sh writes its fake claude in its own folder (exp-stub/) and stops before any run unless
+  `command -v claude` is that file and it answers as the fake. The offline results quoted in addendum 1 came from a
+  fake that was then deleted; they are replaced by the run of the fixed check.
+- Limit: G6 and T see todo calls only up to the first dispatch, because run.py stops the run there. A todo call after
+  the first dispatch is not measured.
