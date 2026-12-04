@@ -253,6 +253,22 @@ class TestFollow(WatchCase):
         self.result(self.launcher_follow("zz_none", pid, "0.5s"), 1, "FAIL")
         self.assertGreaterEqual(time.time() - began, 0.5)
 
+    def test_deadline_inside_the_grace_fails_an_ended_job(self):
+        for grace in ("30s", "0.5s"):  # --max below and equal to --grace
+            with self.subTest(grace=grace):
+                r = self.watch("follow", "--alive", "false", "--ok", "echo exit=3; false", "--max", "0.5s",
+                               "--every", "0.1", "--grace", grace)
+                self.assertIn("ok: exit=3", self.result(r, 1, "FAIL"))
+
+    def test_deadline_fails_an_ended_job_whose_last_ok_answer_was_failed(self):
+        ok = "test -e once && exit 2; touch once; exit 1"  # answers 1, then only probe errors
+        r = self.watch("follow", "--alive", "false", "--ok", ok, "--max", "0.5s", "--every", "0.2")
+        self.result(r, 1, "FAIL")
+
+    def test_deadline_never_calls_an_ended_job_running(self):
+        r = self.watch("follow", "--alive", "false", "--ok", "exit 2", "--max", "0.3s", "--every", "0.2")
+        self.assertIn("job ended", self.result(r, 4, "LOST"))
+
     def test_deadline_beats_a_long_period(self):
         r = self.watch("follow", "--alive", "true", "--ok", "true", "--max", "0.5s", "--every", "30")
         self.result(r, 5, "RUNNING")
