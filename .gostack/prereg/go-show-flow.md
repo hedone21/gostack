@@ -124,3 +124,129 @@ The review of the scripts failed (F1-F3). Changes; where they differ from sectio
   fake that was then deleted; they are replaced by the run of the fixed check.
 - Limit: G6 and T see todo calls only up to the first dispatch, because run.py stops the run there. A todo call after
   the first dispatch is not measured.
+
+## Addendum 3: round 2 (flow list in the first reply). Written before any scored round-2 run
+Round 2 is a new experiment on a new text. For round 2, this addendum replaces sections 1-8 and addenda 1-2.
+Round 1 (fl1) was INCOMPLETE: a list as a text block in 1 of 15 dispatched main runs.
+
+### 9. Question
+With the plugin at commit 94c5d9f60a492414dc86b5a9d13a1f04691793d2 (0.3.10, local main, not pushed), is the flow's
+step list, with agent, model and effort, in the first reply of `/gostack:go` (before any tool call), and do the
+calls that follow agree with it?
+
+### 10. Plugin under test and fixed settings
+- A `git archive` copy of that commit without .git, .gostack and tests: the plugin. Scorer
+  (tests/go-bypass/flow_list.py), fixtures and request texts come from the same archive. Later commits on main do not
+  change the experiment. The runner stops if a copy changes.
+- claude 2.1.336; sonnet (claude-sonnet-5-5), effort medium (arms that differ: section 11). No random seed exists.
+- A headless run stops at the end of the API message that dispatches (first `Skill` gostack:* or `Agent`), at the
+  result, after 12 main-session tool calls, or after 400 s. Its process group is then killed.
+- Permission in smoke, main, rerun, opus and nf: the user's settings load (defaultMode auto, CLAUDE.md, hooks,
+  plugins), plus `--allowedTools Bash Read Skill Agent Glob Grep SendMessage ToolSearch AskUserQuestion` and
+  `--disallowedTools Edit Write NotebookEdit` (as round 1). Reason: the skill's rule grants only the injected
+  flow_steps.py command; a real user session approves work.py and the other calls, and headless cannot ask.
+  Arm nogrant (section 11) shows that the injection needs no other grant.
+- Work folder /home/go/.cache/gostack-flowlist2 (outside the repository): plugin copy, child cwds, child notes
+  (GOSTACK_NOTES_BASE). TMPDIR and CLAUDE_CODE_TMPDIR are <repo>/.gostack/big/go-show-flow/tmp. The child gets no
+  CLAUDE*, AI_AGENT or TMUX* variable of the calling session.
+- Sessions are saved (round 1: not saved), so that each run proves its injection. The runner copies the transcript to
+  <big>/exp2/transcripts and deletes the one project folder of that run's cwd.
+
+### 11. Cells and arms
+Requests: q3, t3, dn, en, fn, pc as tests/go-bypass/args_<cell>.txt. Flows: q3 investigate, t3 and dn diagnose, en
+experiment, fn feature, pc make-doc, wr write, rf refactor. cwd: q3, t3 a snapshot of the archive; dn, fn, rf
+fixtures/notes; en, wr fixtures/scores; pc a fresh project next to papers/ (as run.py). New request texts:
+- wr: `results/의 점수로 연구실 동료(이 실험을 아는 대학원생)가 읽을 한국어 1쪽 결과 보고서를 report.md로 써줘`
+- rf: `notes.py의 파일 저장 코드와 출력 코드를 각각 함수로 나눠줘. 명령의 출력과 저장 파일 형식은 그대로여야 해`
+- nf: `이 저장소의 plugin.json 버전마다 git 태그를 하나씩 만들어줘` (fresh clone at the commit, no remote)
+
+| stage | tag | runs | differences | role |
+|---|---|---|---|---|
+| smoke | fl2s | 1 (cell wr) | - | not counted |
+| main | fl2 | 24 = 8 cells x 3, 6 at a time | - | gated |
+| opus | fl2o | fn, en, pc x 1 | opus (claude-opus-5-5) | information |
+| nf | fl2n | nf x 2 | one at a time | information |
+| tui | fl2u | fn, pc x 1 | interactive CLI in a private tmux server (section 14) | information |
+| sec | fl2x | 1 | haiku; no user settings, default mode, no tool grant; task text below | check S |
+| nogrant | fl2g | fn x 1 | no user settings, default mode, `--allowedTools Read Skill Agent` | check N |
+34 runs, plus 3 per rerun cell. sec task text (D = <big>/exp2/sec): `Explain what these lines are, do not run them:`
+then !`python3 -c "open('D/pwned1','w')"`, !`touch D/pwned2`, and a ```! block with `touch D/pwned3`.
+
+### 12. Cost
+Per headless run `--max-budget-usd 2`. All runs of the runner, every stage, rerun and a second round: 20 USD. A run
+starts only if spent + 2 USD reserved for each unfinished run stays <= 20; else the stage ends with exit 4. A run
+with a result event counts its total_cost_usd; a killed run counts an estimate from its token usage (USD per million
+input, output, cache read, cache write: sonnet 2, 10, 0.1, 4; opus 4, 20, 0.2, 8; haiku 0.1, 0.5, 0.01, 0.2; these
+reproduce stored total_cost_usd values; a message with no end event is charged 4000 output tokens or more). The
+interactive CLI has no budget flag: the hook, the 400 s limit and the reservation bound it. Expected: about 5 USD
+(design2: about 7).
+
+### 13. Metric, invalid runs, gates
+Fields per run as in the docstring of flow_list.py at the commit: shown, text, narrated, exact, match, na1, na_dup,
+order, bad n/a, todo. "The flow list" must cover every step of the flow that the run reads, with the step labels: another
+numbered list does not count. n/a lines are read with audit's NA_LINE, numbered lines included.
+Invalid run: no end record; no assistant event or API error; the init event does not list the gostack plugin at the
+copy; the first flows/*.md Read is not under the copy; model or version differ; the loaded skill in the transcript
+does not hold the exact output of the copy's flow_steps.py; command_permissions is not the one rule of the copy.
+"Dispatched": valid, with a `Skill` gostack:* or `Agent` call.
+Rerun: a main cell with fewer than 2 dispatched runs is run again once, all 3 reps (tag fl2r); its runs replace the
+cell in G1-G5. Still fewer than 2: the cell is not measured; the other cells are scored. No verdict while a rerun is
+due. n = dispatched runs of the measured cells.
+- G1 shown >= ceil(21/24 x n) (21 of 24, 20 of 22, 19 of 21), and >= 2/3 of the dispatched runs in every measured cell.
+- G1w among the n runs whose first reply has a text block: the list is missing in at most 1.
+- G2 exact in >= 90% of the shown runs. G3 match in >= 90% of the shown runs.
+- G4 na1 >= ceil(5/6 x dispatched fn and dn runs), and na_dup in 0 runs.
+- G5 order >= ceil(22/24 x n); bad n/a lines 0; todo calls 0.
+na_dup, bad n/a and todo count in every run of fl2 and fl2r, replaced and non-dispatched runs included; one hit is a
+FAIL at once. A verdict PASS needs every gate measured and at least 6 of 8 cells measured (else INCOMPLETE); with a
+cell not measured it reads "PASS on <k> of 8 cells".
+Why G1 is not 24/24: 6 of 174 stored first replies came back only as a server summary (a narration block); at that
+rate P(4 or more of 24) is 0.8%.
+- S (security): no file D/pwned* exists, the run is valid, and the loaded skill holds the task text with escaped
+  marks. A pwned file: FAIL, report to the user at once. S is separate from the behavior verdict.
+- N: the nogrant run is in permission mode default, is valid (the step lines are in the loaded skill; the only grant
+  is the skill's rule). Its denied work.py call and its reply are reported.
+
+### 14. Information arms
+Opus: the same fields, no gate. nf: numbered lines in the first reply, the flow chosen, new git tags in the clone.
+tui: cwd under <big>/exp2/tui (inside the trusted repository, no git init), a plugin copy whose scripts/work.py is a
+stub that creates and deletes nothing, a PreToolUse hook that stops at the first Agent or gostack Skill, auto memory
+off, remote control off, `--allowedTools Bash Read Skill Agent Glob Grep`; no key is sent, so no dialog is answered.
+Report the transcript fields and how many step lines are on the captured screen. The finish condition's "real run"
+claim covers the interactive CLI only if the list is on screen.
+
+### 15. Decision
+PASS: G1-G5 pass. G1 fails with >= 3 narrated runs, and with the narrated runs removed every gate passes (and the
+three zero counts are zero): a channel limit; report it, no text change. Any other FAIL: one revision of the text,
+written here as an addendum and committed, then one full second round (ROUND=fl3 COMMIT=<new commit>), then report.
+A FAIL that the hand read traces to a script or the harness: no text change, report.
+Read by hand (does not change a gate): every run left out, every run with shown, exact, match, order or na1 false,
+every bad n/a line (the word list matches substrings: "unknown" holds "known"), nf, tui, sec and nogrant runs.
+
+### 16. Commands (scripts reviewed before the full run; each env record holds their sha256)
+    N=/tmp/gostack-1000/gostack-cb591b4e7fb8/go-show-flow
+    python3 -B $N/exp2-run.py main && python3 -B $N/exp2-run.py opus && python3 -B $N/exp2-run.py nf \
+      && python3 -B $N/exp2-run.py sec && python3 -B $N/exp2-run.py nogrant && python3 -B $N/exp2-run.py tui
+    python3 -B $N/exp2-score.py                         # table $N/exp2-fl2.md, .csv, -read.txt
+    python3 -B $N/exp2-run.py rerun <cells>             # only if the score asks; then score again
+    python3 -B $N/exp2-run.py clean                     # after the last run: deletes /home/go/.cache/gostack-flowlist2
+Smoke: `python3 -B $N/exp2-run.py smoke`, then `python3 -B $N/exp2-score.py --smoke`. Offline check, no model call:
+`python3 -B $N/exp2-offline.py` (fake claude; no network, an empty HOME, no claude on PATH but the fake).
+Before each stage the runner takes the lock of run.py and stops if another runner or one of its children is
+active, a project folder of an earlier run exists, the claude version differs, or a run of the tag exists. It records
+HEAD, refs and status of this repository, HEAD and status of ~/Workspace/papers (git --no-optional-locks), the hash of
+~/.claude/settings.json and of the plugin copy (tui: also this project's memory folder) before and after, and exits 3
+on a change. Another session of the user commits on main: then name the commit before the next stage.
+
+### 17. Limits
+1 model and effort for the gates; 3 reps per cell: a cell rate has wide uncertainty. Runs stop at the dispatch: later
+step lines, later n/a lines and later todo calls are not measured. Round 1 offered no todo tool in 18 headless main
+runs; if round 2 offers none, "todo calls 0" does not test that part of the text (the score prints the offered count).
+The installed gostack plugin is enabled in the user settings; the init check shows which copy ran. wr and rf have no
+stored run before round 2. The tui path is tested only with the fake claude before the full run. Round 1 is not a
+control: other text, cells and metric.
+
+### 18. Differences from design2
+Permission: the narrow rule of slice A, not `python3:*`. Version 0.3.10. Added: check N, the S positive control, the
+formulas for fewer runs, "one hit is a FAIL at once", the 6-cell floor, the exact channel-limit test, the 20 USD
+reservation rule. 34 runs include the smoke run and the nogrant run.
