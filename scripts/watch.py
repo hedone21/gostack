@@ -76,9 +76,9 @@ def probe(cmd, limit):
 
 
 def follow(a, again):
-    def report(state, detail):
+    def report(state, detail, cut=False):
         print(f"watch: {state} {detail}", flush=True)
-        if EXIT[state] >= 3:
+        if cut or EXIT[state] >= 3:
             print(f"re-arm: {again}", flush=True)
         return EXIT[state]
 
@@ -127,8 +127,8 @@ def follow(a, again):
         errors = errors + 1 if error else 0
         now = time.monotonic()
         over = now - began >= limit
-        if over and failed is not None:  # the deadline cuts the grace short
-            return report("FAIL", f"after {span(now - began)}; ok: {failed}")
+        if over and failed is not None:  # the deadline cuts the grace short: the end record may still come
+            return report("FAIL", f"after {span(now - began)}; ok: {failed}", cut=True)
         if errors == LOST_TICKS:
             return report("LOST", f"probe failed {LOST_TICKS} times: {error}")
         if over:
@@ -178,7 +178,9 @@ def run(log, command):
         signal.signal(sig, forward)
     with open(log, "ab") as out:
         try:
-            child = subprocess.Popen(command, stdout=out, stderr=out, process_group=0)
+            # preexec_fn, not process_group=: that needs Python 3.11. A buffered Python job would look stalled.
+            child = subprocess.Popen(command, stdout=out, stderr=out, preexec_fn=os.setpgrp,
+                                     env={**os.environ, "PYTHONUNBUFFERED": "1"})
         except OSError as e:
             out.write(f"watch: cannot run: {e}\n".encode())
             code = 127
