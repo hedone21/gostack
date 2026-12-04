@@ -64,5 +64,13 @@ else
   err "skills/verify-notes/SKILL.md is missing"
 fi
 
+# 9. Long runs: the watch skill exists, is model-invocable, names its script, and the rule points to it.
+[ -f skills/watch/SKILL.md ] || err "skills/watch/SKILL.md is missing"
+! grep -qx 'disable-model-invocation: true' skills/watch/SKILL.md 2>/dev/null || err "skills/watch/SKILL.md: must be model-invocable"
+grep -qF '${CLAUDE_PLUGIN_ROOT}/scripts/watch.py' skills/watch/SKILL.md 2>/dev/null || err "skills/watch/SKILL.md: no script path"
+for f in principle.md agents/experimenter.md skills/experiment/SKILL.md; do
+  grep -qF 'gostack:watch' "$f" || err "$f: no pointer to gostack:watch"
+done
+
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail
