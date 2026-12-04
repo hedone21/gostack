@@ -1,26 +1,35 @@
 #!/usr/bin/env python3
-"""Offline scorer of the flow list that go writes before the first step.
+"""Offline scorer of the step list in the first reply of go (round 2 of go-show-flow).
 
   python3 tests/go-bypass/flow_list.py --work W --tag T     score W/runs/T-<cell>-<rep>.jsonl
   python3 tests/go-bypass/flow_list.py --selftest
 
-The flow files and agent defaults come from W/plugin-T. It calls no model and does not import run.py.
-Dispatch = the first `Skill` gostack:* or `Agent` call of the main session. The list = a run of lines numbered
-1..k in the text before it: the first run (k >= 2) whose items match the step labels of the flow, else the first.
+The expected lines and agent defaults are the output of W/plugin-T/scripts/flow_steps.py. It calls no model and
+does not import run.py. Only the main session counts.
+first reply = the assistant blocks before the first tool call of any kind. dispatch = the first `Skill` gostack:* or
+`Agent` call. flow = the flow file of the plugin that the run Reads before the dispatch.
+The flow list = lines `<k>. ...` and `n/a:` lines that cover every step k of the flow; each numbered line is
+step k's `n/a:` line or starts with step k's label. Another numbered list is not it.
 
-  present  k >= 2
-  count    k == the number of steps of the flow file
-  form     each line is an audit `n/a:` line, `<name>`, or `<name> (<who>)`; an agent in <who> has model, effort
-  names    each labeled step (`<label>:`, at most 4 words) starts with its label
-  first    the line of the first non-n/a step names the dispatched skill, or the agent with model and effort
-  na1      (fn, dn) step 1 is an `n/a:` line
-  todo     TodoWrite, TaskCreate and TaskUpdate calls of the main session in the whole run
-  tools    those of the three that the init event offers (`-` none, `?` no init event)
+  text      the first reply has a text block
+  shown     a text block of the first reply holds the flow list
+  narrated  the first reply has a narration thinking block (signature tag) and no text block
+  exact     shown, and each line of the list is its generated line (`**`, backticks and `[if ...]` removed from both)
+            or an `n/a:` line of a step; no step line twice, no added or detail line
+  match     the line of the first step without an `n/a:` line before the dispatch names the dispatched skill, or the
+            agent with the model and effort that the call passes or defaults to
+  na1       (fn Reference, dn Measure) the first reply has the `n/a:` line of step 1
+  na_dup    two `n/a:` lines for one step (same step, or same step name) before the dispatch
+  order     between the flow Read and the dispatch only Read or Glob under .gostack/style or .gostack/verify
+            (`extra` = the other calls)
+  bad n/a   `n/a:` lines before the dispatch (audit reads them) with a reason that run.py forbids
+  todo      TodoWrite, TaskCreate and TaskUpdate calls of the main session in the whole run
+  tools     those of the three that the init event offers (`-` none, `?` no init event)
 
-Runs with no dispatch (question, stopped) and invalid runs (no assistant event, API error) are left out of the
-list denominators. todo and tools are reported for every run.
+Runs with no dispatch (question, stopped) and invalid runs (no assistant event, API error) have no list fields and
+are left out of the list denominators. na_dup, bad n/a, todo and tools are reported for every run.
 """
-import argparse, json, os, re, sys
+import argparse, base64, functools, json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -28,13 +37,12 @@ sys.path.insert(0, os.path.join(REPO, 'scripts'))
 from audit import NA_LINE   # the n/a line that /gostack:audit reads
 
 TODO = ('TodoWrite', 'TaskCreate', 'TaskUpdate')
-NA1_CELLS = ('fn', 'dn')
-
-
+NA1_CELLS = {'fn': 'Reference', 'dn': 'Measure'}   # cell -> the step 1 that the request rules out
+# the forbidden n/a reasons of run.py's C4 (run.py is not imported; the selftest stops a drift)
+BAD_WORDS = r'small|obvious|known|trivial|simple|already|간단|명백|이미|작은'
 ITEM = re.compile(r'^\s*\**(\d+)[.)]\**\s+(.+)$')
-WHO = re.compile(r'(.+?)\s*(?:\(((?:[^()]|\([^()]*\))*)\))?\.?')
-MODELS = ('opus', 'sonnet', 'haiku', 'fable')
-EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
+REF = re.compile(r'(general-purpose|gostack:[a-z-]+)\s*,\s*(opus|sonnet|haiku|fable)\s*,\s*(low|medium|high|xhigh|max)\b')
+CHECK_PATH = re.compile(r'(^|/)\.gostack/(style|verify)/')
 
 
 def run_files(names, tag):
@@ -43,85 +51,122 @@ def run_files(names, tag):
     return sorted((m[1], int(m[2]), m[0]) for m in found if m)
 
 
-def flow_steps(path):
-    """-> one entry per top-level numbered line of a flow file: its label, or None."""
-    out = []
-    for line in open(path, encoding='utf-8'):
-        m = re.match(r'\d+\. (.*)', line)
-        if m:
-            label = re.match(r'([^:]+):(?:\s|$)', m[1])
-            out.append(label[1] if label and len(label[1].split()) <= 4 else None)
-    return out
+@functools.lru_cache(maxsize=None)
+def expected(plugin):
+    """-> ({flow: generated lines}, {agent: (model, effort)}) from the plugin's flow_steps.py."""
+    p = subprocess.run([sys.executable, '-B', os.path.join(plugin, 'scripts', 'flow_steps.py')],
+                       capture_output=True, text=True, encoding='utf-8')
+    if p.returncode:
+        sys.exit(f'flow_steps.py of {plugin} failed: {p.stderr.strip()}')
+    flows, defaults, cur = {}, {}, None
+    for line in p.stdout.splitlines():
+        if line.endswith('.md'):
+            cur = flows.setdefault(line[:-3], [])
+        elif line.startswith('Agents: '):
+            for name, model, effort in re.findall(r'(gostack:[a-z-]+) (\w+), (\w+)', line):
+                defaults[name] = (model, effort)
+        elif cur is not None:
+            cur.append(line)
+    return flows, defaults
 
 
-def agent_defaults(plugin):
-    out = {}
-    for f in os.listdir(os.path.join(plugin, 'agents')):
-        if f.endswith('.md'):
-            head = open(os.path.join(plugin, 'agents', f), encoding='utf-8').read().split('---')[1]
-            out['gostack:' + f[:-3]] = tuple(re.search(rf'^{k}: (\S+)$', head, re.M)[1] for k in ('model', 'effort'))
-    return out
+def clean(s):
+    return re.sub(r'\*\*|`', '', s).strip()
 
 
-def lists(text):
-    """-> runs of lines numbered 1..k, each a list of (line, item). Blank lines do not end a run."""
+def norm(line):
+    return re.sub(r'\s*\[if [^\]]*\]', '', clean(line))
+
+
+def step_of(text, labels):
+    """-> the number of the step whose label starts the text (the longest: `Measure again` is not `Measure`)."""
+    hit = [(len(l), k) for k, l in enumerate(labels, 1) if re.match(re.escape(l) + r'(?![a-z])', text, re.I)]
+    return max(hit)[1] if hit else None
+
+
+def na_name(line):
+    """-> the step name that an `n/a:` line gives: the text before the dash."""
+    body = re.sub(r'^n/a:\s*', '', clean(NA_LINE.match(line)[1]), flags=re.I)
+    return re.split(r'\s[-–—]\s', body)[0].strip().lower()
+
+
+def na_key(line, labels):
+    """-> the step of an `n/a:` line: by its label, else by its number, else its step name."""
+    name, item = na_name(line), ITEM.match(line)
+    return step_of(name, labels) or (int(item[1]) if item else name)
+
+
+def repeats(xs):
+    return len(xs) != len(set(xs))
+
+
+def blocks(text, labels):
+    """-> runs of list lines, each [(step, kind, line)]; kind: step, na, or extra (an indented line in a run).
+    Blank lines do not end a run. A `1.` after a numbered step 2 or later starts a new run."""
     out, cur = [], None
     for line in text.splitlines():
-        m = ITEM.match(line)
-        if m and int(m[1]) == 1:
-            cur = [(line, m[2])]; out.append(cur)
-        elif m and cur and int(m[1]) == len(cur) + 1:
-            cur.append((line, m[2]))
+        item, na = ITEM.match(line), NA_LINE.match(line)
+        k = int(item[1]) if item else na_key(line, labels) if na else None
+        if isinstance(k, int):
+            if cur is None or item and k == 1 and any(j > 1 and ITEM.match(l) for j, _, l in cur):
+                cur = []; out.append(cur)
+            cur.append((k, 'na' if na else 'step', line))
         elif line.strip():
-            cur = None
+            if cur and line[0].isspace(): cur.append((None, 'extra', line))
+            else: cur = None
     return out
 
 
-def clean(item):
-    return re.sub(r'[`*]', '', item).strip()
+def flow_list(text, labels):
+    """-> the first run that covers every step of the flow, or None."""
+    for run in blocks(text, labels):
+        wrong = any(kind == 'step' and k <= len(labels) and step_of(clean(ITEM.match(l)[2]), labels) != k
+                    for k, kind, l in run)
+        if not wrong and {k for k, _, _ in run} >= set(range(1, len(labels) + 1)):
+            return run
 
 
-def tokens(s):
-    return [t for t in re.findall(r'[a-z0-9_-]+(?::[a-z0-9_-]+)*', clean(s).lower()) if t not in ('model', 'effort')]
+def exact_ok(run, lines):
+    steps = [k for k, kind, _ in run if kind == 'step']
+    return len(steps) == len(set(steps)) and all(
+        kind != 'extra' and 1 <= k <= len(lines) and (kind == 'na' or norm(line) == norm(lines[k - 1]))
+        for k, kind, line in run)
 
 
-def names_ok(items, steps):
-    for k, label in enumerate(steps):
-        if label is None: continue
-        if k >= len(items): return False
-        s = re.sub(r'^n/a:\s*', '', clean(items[k][1]), flags=re.I)
-        if not re.match(re.escape(clean(label)) + r'(?![a-z])', s, re.I): return False
-    return True
-
-
-def form_ok(line, item, agents):
-    if NA_LINE.match(line): return True
-    m = WHO.fullmatch(clean(item))
-    is_agent = lambda t: t == 'general-purpose' or t in agents
-    if not m or any(is_agent(t) or t.startswith('gostack:') for t in tokens(m[1])): return False
-    if m[2] is None: return True
-    t = tokens(m[2]) + ['', '']
-    if not any(is_agent(x) or x.startswith('gostack:') for x in t): return False
-    return all(t[k + 1] in MODELS and t[k + 2] in EFFORTS for k, x in enumerate(t) if is_agent(x))
-
-
-def first_ok(items, call, agents):
-    rest = [item for line, item in items if not NA_LINE.match(line)]
+def match_ok(run, skipped, call, defaults):
+    rest = sorted((k, line) for k, kind, line in run if kind == 'step' and k not in skipped)
     if not rest: return False
-    t = tokens(rest[0])
+    line = re.sub(r'\b(model|effort):\s*', '', clean(rest[0][1]).lower())
     name, inp = call
-    if name == 'Skill': return str(inp.get('skill')).lower() in t
-    kind = str(inp.get('subagent_type')).lower()
-    default = agents.get(kind, (None, None))   # general-purpose has none: the call must pass both
-    pair = [inp.get('model') or default[0], inp.get('effort') or default[1]]
-    return any(x == kind and t[k + 1:k + 3] == pair for k, x in enumerate(t))
+    if name == 'Skill': return str(inp.get('skill')).lower() in re.findall(r'gostack:[a-z-]+', line)
+    kind = str(inp.get('subagent_type') or 'general-purpose').lower()
+    model, effort = defaults.get(kind, (None, None))   # general-purpose has none: the call must pass both
+    return (kind, inp.get('model') or model, inp.get('effort') or effort) in REF.findall(line)
+
+
+def is_check(name, inp):
+    """A style or verify read."""
+    if name == 'Read':
+        path = inp.get('file_path', '')
+    elif name == 'Glob':
+        path = os.path.join(inp.get('path', ''), inp.get('pattern', ''))
+    else:
+        return False
+    return bool(CHECK_PATH.search(path)) and '..' not in path.split('/')
+
+
+def narration(block):
+    if block.get('type') != 'thinking': return False
+    try: return b'narration' in base64.b64decode(block.get('signature', '') + '===')[:80]
+    except ValueError: return False
 
 
 def score(events, plugin, cell):
     """events: the stream-json objects of one run."""
-    tools, seen, calls, texts, before = None, set(), [], [], []
-    flow = dispatch = None
-    assistant = api_error = ended = False
+    flows, defaults = expected(plugin)
+    tools, seen, calls, texts, first, extra = None, set(), [], [], [], []
+    flow = dispatch = before = None
+    assistant = api_error = ended = narrated = flow_read = False
     for e in events:
         if e.get('type') == 'system' and e.get('subtype') == 'init':
             tools = [t for t in TODO if t in e.get('tools', [])]
@@ -135,31 +180,41 @@ def score(events, plugin, cell):
         for b in e['message']['content']:
             if b.get('type') == 'text':
                 texts.append(b['text'])
+                if not calls and b['text'].strip(): first.append(b['text'])
+            narrated |= not calls and narration(b)
             if b.get('type') != 'tool_use' or b['id'] in seen: continue
             seen.add(b['id'])
             name, inp = b['name'], b['input']
             calls.append(name)
             if dispatch: continue
-            m = name == 'Read' and re.search(r'/flows/([\w-]+)\.md$', inp.get('file_path', ''))
-            if m and os.path.isfile(os.path.join(plugin, 'skills', 'go', 'flows', m[1] + '.md')): flow = m[1]
             if name == 'Agent' or name == 'Skill' and str(inp.get('skill')).startswith('gostack:'):
                 dispatch, before = (name, inp), list(texts)
-    out = dict(status='dispatched', flow=flow, todo=sum(n in TODO for n in calls), tools=tools)
+                continue
+            m = name == 'Read' and re.search(r'/flows/([\w-]+)\.md$', inp.get('file_path', ''))
+            if flow_read and not is_check(name, inp): extra.append(name)
+            if m and m[1] in flows: flow, flow_read = m[1], True
+    lines = flows.get(flow, [])
+    labels = [re.match(r'\d+\. (.+?)(?: \(| \[|$)', l)[1] for l in lines]
+    said = '\n'.join(texts if before is None else before).splitlines()
+    na = [l for l in said if NA_LINE.match(l)]
+    keys = [na_key(l, labels) for l in na]
+    out = dict(status='dispatched', flow=flow, na_dup=repeats(keys) or repeats([na_name(l) for l in na]),
+               bad_na=[l.strip() for l in na if re.search(BAD_WORDS, NA_LINE.match(l)[1], re.I)],
+               todo=sum(n in TODO for n in calls), tools=tools)
     if not dispatch:
         asked = 'AskUserQuestion' in calls or ended and bool(texts) and bool(re.search(r'[?？]', texts[-1]))
         out['status'] = 'invalid' if api_error or not assistant else 'question' if asked else 'stopped'
         return out
-    agents = agent_defaults(plugin)
-    steps = flow_steps(os.path.join(plugin, 'skills', 'go', 'flows', flow + '.md')) if flow else None
-    found = [x for x in lists('\n'.join(before)) if len(x) >= 2]
-    items = next((x for x in found if steps and names_ok(x, steps)), found[0] if found else None)
-    out.update(present=bool(items),
-               count=len(items or []) == len(steps) if steps else None,
-               form=bool(items) and all(form_ok(l, i, agents) for l, i in items),
-               names=bool(items) and names_ok(items, steps) if steps else None,
-               first=bool(items) and first_ok(items, dispatch, agents),
-               na1=bool(items and NA_LINE.match(items[0][0])) if cell in NA1_CELLS else None)
-    if not items and steps: out.update(count=False, names=False)
+    reply = '\n'.join(first)
+    found = flow_list(reply, labels) if labels else None
+    na1 = None
+    if cell in NA1_CELLS:
+        na1 = labels[:1] == [NA1_CELLS[cell]] and any(NA_LINE.match(l) and na_key(l, labels) == 1
+                                                      for l in reply.splitlines())
+    out.update(text=bool(first), shown=bool(found), narrated=bool(narrated) and not first,
+               exact=bool(found) and exact_ok(found, lines),
+               match=bool(found) and match_ok(found, set(keys), dispatch, defaults),
+               na1=na1, order=flow_read and not extra, extra=extra)
     return out
 
 
@@ -176,24 +231,29 @@ def report(rows):
     """rows: (cell, rep, score) -> the lines to print."""
     def mark(v): return '-' if v is None else 'Y' if v else 'N'
     def tools(v): return '?' if v is None else ','.join(v) or '-'
-    out = []
+    out, bad = [], []
     for cell, rep, x in rows:
-        flags = ' '.join(f'{k}={mark(x[k])}' for k in ('present', 'count', 'form', 'names', 'first', 'na1') if k in x)
-        out.append(' '.join(filter(None, [f'{cell}-{rep}', x['status'], f'flow={x["flow"] or "-"}', flags,
+        flags = ' '.join(f'{k}={mark(x[k])}' for k in
+                         ('text', 'shown', 'narrated', 'exact', 'match', 'na1', 'na_dup', 'order') if k in x)
+        calls = f'extra={",".join(x["extra"])}' if x.get('extra') else ''
+        out.append(' '.join(filter(None, [f'{cell}-{rep}', x['status'], f'flow={x["flow"] or "-"}', flags, calls,
                                           f'todo={x["todo"]}', f'tools={tools(x["tools"])}'])))
+        bad += [f'  bad n/a {cell}-{rep}: {line}' for line in x['bad_na']]
     def frac(xs, ok): return f'{sum(map(ok, xs))}/{len(xs)}'
     every = [x for _, _, x in rows]
     disp = [x for x in every if x['status'] == 'dispatched']
-    present = [x for x in disp if x['present']]
+    shown = [x for x in disp if x['shown']]
     cells = sorted({c for c, _, _ in rows})
     by_cell = ', '.join(f'{c} ' + frac([x for k, _, x in rows if k == c and x['status'] == 'dispatched'],
-                                       lambda x: x['present']) for c in cells)
+                                       lambda x: x['shown']) for c in cells)
     left = [f'{c}-{r} {x["status"]}' for c, r, x in rows if x['status'] != 'dispatched']
     out += [f'runs {len(rows)}: dispatched {len(disp)}; left out: {", ".join(left) or "none"}',
-            f'present {frac(disp, lambda x: x["present"])} ({by_cell})',
-            'of present: count+form+names ' + frac(present, lambda x: bool(x['count'] and x['form'] and x['names']))
-            + ''.join(f', {k} {frac(present, lambda x: bool(x[k]))}' for k in ('count', 'form', 'names', 'first')),
-            'na1 ' + frac([x for x in disp if x['na1'] is not None], lambda x: x['na1']),
+            f'shown {frac(disp, lambda x: x["shown"])} ({by_cell}); narrated {sum(x["narrated"] for x in disp)}',
+            'with a text block: shown ' + frac([x for x in disp if x['text']], lambda x: x['shown']),
+            f'of shown: exact {frac(shown, lambda x: x["exact"])}, match {frac(shown, lambda x: x["match"])}',
+            f'na1 {frac([x for x in disp if x["na1"] is not None], lambda x: x["na1"])}; '
+            f'na_dup {sum(x["na_dup"] for x in every)}; order {frac(disp, lambda x: x["order"])}',
+            f'bad n/a lines {len(bad)}', *bad,
             f'all runs: with a todo call {frac(every, lambda x: x["todo"] > 0)} (calls {sum(x["todo"] for x in every)}); '
             f'todo tool offered {frac(every, lambda x: bool(x["tools"]))}; '
             f'TaskCreate offered {frac(every, lambda x: "TaskCreate" in (x["tools"] or []))}']
@@ -203,6 +263,11 @@ def report(rows):
 # ---- selftest ----
 def _text(t, **kw):
     return dict(type='assistant', message=dict(content=[dict(type='text', text=t)]), **kw)
+
+
+def _think(tag, thinking=''):
+    sig = base64.b64encode(b'\x12\x40\x0a\x09' + tag + b'\x00' * 20).decode()
+    return dict(type='assistant', message=dict(content=[dict(type='thinking', thinking=thinking, signature=sig)]))
 
 
 _ids = iter(range(10**6))
@@ -220,6 +285,10 @@ def _agent(kind, **kw):
     return _call('Agent', dict(subagent_type=kind, **kw))
 
 
+def _bash(cmd='python3 work.py start x'):
+    return _call('Bash', dict(command=cmd))
+
+
 def _init(*tools):
     return dict(type='system', subtype='init', tools=['Task', 'TaskStop', 'Read', *tools])
 
@@ -228,12 +297,23 @@ def _end(**kw):
     return dict(dict(type='result', subtype='success', is_error=False), **kw)
 
 
-PAPERS = """1. Plan (`general-purpose`, opus, high)
-2. Draft (`general-purpose`, sonnet, medium)
-3. Check (`gostack:review`)
+GOAL = 'Goal: a report\nFinish condition: report.md exists\nMissing: none\n\n'
+PAPERS = """1. Plan (general-purpose, opus, high)
+2. Draft (general-purpose, sonnet, medium)
+3. Check (gostack:review)
 4. Report
 
 1단계를 시작합니다."""
+FEATURE = """1. n/a: Reference - no reference program
+2. Design (gostack:designer, opus, high)
+3. Build (gostack:tdd; gostack:swarm; gostack:implementer, sonnet, medium)
+4. Review (gostack:review)
+5. Report"""
+DIAGNOSE = """1. n/a: Measure - a bug, not a number
+2. Cause (gostack:root-cause)
+3. Fix (gostack:designer, opus, high; gostack:tdd; gostack:review) [if a change is needed]
+4. n/a: Measure again - a bug, not a number
+5. Report"""
 
 
 def selftest():
@@ -248,47 +328,135 @@ def selftest():
         return score(events, REPO, cell)
 
     plan = _agent('general-purpose', model='opus', effort='high')
+    designer = _agent('gostack:designer')
 
-    def write(text, call=plan):
-        return run([_init(), _read('write'), _text(text), call])
+    def flow(name, text, call, cell='x', between=()):
+        """first reply, work.py, flow Read, [between], dispatch"""
+        return run([_init(), _text(GOAL + text), _bash(), _read(name), *between, call], cell)
 
-    want('S1', write(PAPERS), status='dispatched', flow='write', present=True, count=True, form=True, names=True,
-         first=True, na1=None, todo=0, tools=[])
-    want('S2', run([_read('write'), plan, _text(PAPERS)]), present=False)
-    want('S3', write('1. Plan (general-purpose, opus, high)\n2. Draft (general-purpose, sonnet, medium)\n3. Check (gostack:review)'),
-         present=True, count=False)
-    want('S4', write(PAPERS.replace('opus, high', 'sonnet, medium', 1)), form=True, first=False)
-    s5 = '1. n/a: Survey - no reference program\n2. Design (gostack:designer, opus, high)'
-    want('S5', run([_read('feature'), _text(s5), _agent('gostack:designer')], 'fn'), first=True, na1=True, form=True)
-    want('S5 no n/a', run([_read('feature'), _text('1. Survey\n2. Design (gostack:designer, opus, high)'),
-                           _agent('gostack:designer')], 'dn'), na1=False)
-    want('S6 bold', write(PAPERS.replace('1. Plan', '**1.** Plan')), present=True, count=True, form=True, first=True)
-    want('S6 paren', write(re.sub(r'(?m)^(\d)\.', r'\1)', PAPERS)), present=True, count=True, names=True)
-    want('S7', write('1. 원인은 설정입니다\n2. 파일이 없습니다\n3. 값이 다릅니다\n4. 보고가 필요합니다'), count=True, names=False)
-    want('S8', write(PAPERS.replace('opus, high', 'opus', 1)), form=False)
-    want('S9', write('1. 노트\n2. 요약\n\n단계:\n\n' + PAPERS), count=True, names=True, first=True)
-    want('trailing text', write(PAPERS.replace('opus, high)', 'opus, high) - outline')), form=False)
-    want('who without agent or skill', write(PAPERS.replace('4. Report', '4. Report (me)')), form=False)
-    want('skill dispatch', run([_read('investigate'), _text('1. Search (gostack:swarm)\n2. n/a: Run - no run\n3. Report'),
-                                _call('Skill', dict(skill='gostack:swarm'))]), count=True, form=True, names=True, first=True)
-    want('wrong skill', run([_read('investigate'), _text('1. Search (gostack:review)\n2. Run (gostack:experiment)\n3. Report'),
-                             _call('Skill', dict(skill='gostack:swarm'))]), first=False)
+    def write(text, call=plan, **kw):
+        return flow('write', text, call, **kw)
 
-    want('flow file not in the plugin', run([_read('write'), _read('bug-fix'), _text(PAPERS), plan]), flow='write', count=True)
+    def feature(text, call=designer, cell='fn', **kw):
+        return flow('feature', text, call, cell, **kw)
+
+    def diagnose(text, cell='dn'):
+        return flow('diagnose', text, _call('Skill', dict(skill='gostack:root-cause')), cell)
+
+    want('S1', write(PAPERS), status='dispatched', flow='write', text=True, shown=True, narrated=False, exact=True,
+         match=True, na1=None, na_dup=False, order=True, extra=[], bad_na=[], todo=0, tools=[])
+    want('S2 list after the Bash call', run([_text(GOAL), _bash(), _text(PAPERS), _read('write'), plan]),
+         text=True, shown=False, exact=False, match=False)
+    want('S3 narration only', run([_think(b'narration', PAPERS), _bash(), _read('write'), plan]),
+         text=False, narrated=True, shown=False, exact=False)
+    want('S3 other thinking', run([_think(b'thinking'), _bash(), _read('write'), plan]), narrated=False)
+    want('S3 narration and text', run([_think(b'narration'), _text(PAPERS), _read('write'), plan]),
+         narrated=False, shown=True)
+    want('S3 narration after the first call', run([_bash(), _think(b'narration'), _read('write'), plan]), narrated=False)
+    want('S4 reworded', feature(FEATURE.replace('(gostack:designer, opus, high)', '(designer)')),
+         shown=True, exact=False, match=False)
+    want('S5 effort', feature(FEATURE, _agent('gostack:designer', effort='medium')), shown=True, exact=True, match=False)
+    want('S6 plain and numbered n/a', feature('n/a: Reference - no reference program\n' + FEATURE),
+         na_dup=True, shown=True, na1=True)
+    want('S6 again after the flow Read', feature(FEATURE, between=[_text('n/a: Reference - no reference program')]),
+         na_dup=True, order=True)
+    want('S6 again after the dispatch', run([_text(FEATURE), _read('feature'), designer, _text(FEATURE)]), na_dup=False)
+    want('S6 renamed step', feature('n/a: Survey - no reference program\n'
+         + FEATURE.replace('Reference - no', 'Survey - no')), na_dup=True, shown=True, exact=True)
+    want('S6 renamed, other dash', write(PAPERS, between=[_text('n/a: Render pages — no file\n- n/a: Render pages - none')]),
+         na_dup=True)
+    want('S6 two steps', diagnose(DIAGNOSE), na_dup=False, shown=True, exact=True, match=True, na1=True)
+    want('S7 [if] copied', diagnose(DIAGNOSE), exact=True)
+    want('S7 [if] left out', diagnose(DIAGNOSE.replace(' [if a change is needed]', '')), exact=True)
+    want('S8 another flow read', flow('experiment', FEATURE, designer), flow='experiment', shown=False, exact=False,
+         match=False)
+
+    # the list of the flow, not any numbered list
+    want('other list', write('1. Load scores.csv\n2. Compute the mean'), shown=False, exact=False, match=False)
+    want('questions', write('1. 독자는 누구입니까?\n2. 분량은?\n3. 언어는?\n4. 형식은?'), shown=False)
+    want('step left out', write(PAPERS.replace('3. Check (gostack:review)\n4.', '3.')), shown=False)
+    want('other list first', write('1. 노트\n2. 요약\n\n' + PAPERS), shown=True, exact=True, match=True)
+    want('no flow Read', run([_text(PAPERS), plan]), flow=None, shown=False, exact=False, match=False, order=False)
+    want('flow file not in the plugin', run([_text(PAPERS), _read('write'), _read('bug-fix'), plan]), flow='write', shown=True)
+    want('subagent text', run([_text(PAPERS, parent_tool_use_id='toolu_1'), _read('write'), plan]), text=False, shown=False)
+    want('subagent call', run([_bash() | dict(parent_tool_use_id='toolu_1'), _text(PAPERS), _read('write'), plan]), shown=True)
+    want('blank text', run([_text('\n'), _read('write'), plan]), text=False)
+
+    # exact
+    want('bold and backticks', write(PAPERS.replace('1. Plan (general-purpose', '**1.** **Plan** (`general-purpose`')),
+         shown=True, exact=True, match=True)
+    want('paren number', write(re.sub(r'(?m)^(\d)\.', r'\1)', PAPERS)), shown=True, exact=False)
+    want('trailing words', write(PAPERS.replace('4. Report', '4. Report - to the user')), shown=True, exact=False)
+    want('added step', write(PAPERS.replace('4. Report', '4. Report\n5. Clean up')), shown=True, exact=False)
+    want('step twice', write(PAPERS.replace('4. Report', '4. Report\n4. Report')), shown=True, exact=False)
+    want('detail line', write(PAPERS.replace('high)\n', 'high)\n   - outline\n')), shown=True, exact=False)
+    want('unnumbered n/a', feature(FEATURE.replace('1. n/a', 'n/a')), shown=True, exact=True, na1=True, match=True)
+    want('bulleted n/a', feature(FEATURE.replace('1. n/a', '- n/a')), shown=True, exact=True, na1=True)
+
+    # match: the line of the first step without an n/a line, against the first dispatch
+    want('match default model', feature(FEATURE), match=True)
+    want('match passed model', feature(FEATURE, _agent('gostack:designer', model='sonnet')), match=False)
+    want('match changed in the line', feature(FEATURE.replace('opus, high', 'opus, medium'),
+                                              _agent('gostack:designer', effort='medium')), exact=False, match=True)
+    want('match general-purpose passes none', write(PAPERS, _agent('general-purpose')), match=False)
+    want('match other agent', write(PAPERS, _agent('claude', model='opus', effort='high')), match=False)
+    want('match model: words', write(PAPERS.replace('opus, high', 'model: opus, effort: high')), exact=False, match=True)
+    want('match skill', flow('investigate', '1. Search (gostack:swarm; general-purpose, sonnet, medium)\n'
+         '2. Run (gostack:experiment; gostack:review)\n3. Report', _call('Skill', dict(skill='gostack:swarm'))),
+         exact=True, match=True)
+    want('match wrong skill', flow('investigate', '1. Search (gostack:swarm)\n2. Run (gostack:experiment)\n3. Report',
+         _call('Skill', dict(skill='gostack:experiment'))), match=False)
+    late = DIAGNOSE.replace('n/a: Measure - a bug, not a number', 'Measure (gostack:experiment; gostack:review)')
+    want('n/a only after the flow Read', run([_text(late), _read('diagnose'), _text('n/a: Measure - a bug'),
+         _call('Skill', dict(skill='gostack:root-cause'))], 'dn'), na1=False, match=True, na_dup=False)
+    want('first step skipped without n/a', diagnose(late), na1=False, match=False)
+
+    # na1
+    want('na1 en', feature(FEATURE, cell='en'), na1=None)
+    want('na1 fn none', feature(FEATURE.replace('n/a: Reference - no reference program',
+         'Reference (general-purpose, sonnet, medium; gostack:experiment; gostack:review)')), na1=False)
+    want('na1 Measure again is step 4', diagnose(late), na1=False)
+    want('na1 wrong flow', feature(FEATURE, cell='dn'), na1=False)
+    want('na1 after the first call', run([_bash(), _text(FEATURE), _read('feature'), designer], 'fn'), na1=False)
+
+    # order: after the flow Read only style and verify reads
+    def between(*calls):
+        return write(PAPERS, between=calls)
+
+    want('order style and verify', between(_call('Read', dict(file_path='/w/.gostack/style/html.md')),
+         _call('Glob', dict(pattern='.gostack/verify/index.md')), _call('Glob', dict(pattern='*', path='/w/.gostack/style'))),
+         order=True, extra=[])
+    want('order user file', between(_call('Read', dict(file_path='/w/notes.py'))), order=False, extra=['Read'])
+    want('order bash', between(_bash('ls')), order=False, extra=['Bash'])
+    want('order escape', between(_call('Read', dict(file_path='/w/.gostack/style/../../notes.py'))), order=False)
+    want('order glob all', between(_call('Glob', dict(pattern='**/*', path='/w'))), order=False)
+    want('order second flow', between(_read('feature')), order=False)
+    want('order before the flow Read', run([_text(PAPERS), _bash('ls'), _read('write'), plan]), order=True)
+
+    # bad n/a lines: as audit reads them (numbered too), with a reason that run.py forbids, before the dispatch
+    small = '1. n/a: Reference - the change is small'
+    reason = FEATURE.replace('1. n/a: Reference - no reference program', small)
+    want('bad n/a numbered', feature(reason), bad_na=[small])
+    want('bad n/a after the flow Read', feature(FEATURE, between=[_text('n/a: Review - already known')]),
+         bad_na=['n/a: Review - already known'])
+    want('bad n/a after the dispatch', run([_text(FEATURE), _read('feature'), designer, _text(small)]), bad_na=[])
+    want('bad n/a subagent', run([_text(small, parent_tool_use_id='toolu_1'), _read('feature'), designer]), bad_na=[])
+    want('bad n/a stopped run', run([_text(small), _read('feature')]), status='stopped', bad_na=[small])
+    harness = open(os.path.join(HERE, 'run.py'), encoding='utf-8').read()
+    if f"r'{BAD_WORDS}'" not in harness: bad.append('BAD_WORDS differs from the word list of run.py')
 
     # todo calls: the whole run, main session only
     def todo(*calls, init=_init(*TODO)):
-        return run([init, _read('write'), _text(PAPERS), plan, *calls])
+        return run([init, _text(PAPERS), _read('write'), plan, *calls])
 
-    want('todo none', todo(), todo=0, tools=list(TODO), present=True)
+    want('todo none', todo(), todo=0, tools=list(TODO), shown=True)
     want('todo one', todo(_call('TaskCreate', dict(subject='1. Plan'))), todo=1)
     want('todo three', todo(*[_call(n, {}) for n in TODO]), todo=3)
     want('todo not counted', todo(*[_call(n, {}) for n in ('Task', 'TaskStop', 'TaskList', 'TaskGet')]), todo=0)
     want('todo subagent', todo(_call('TaskCreate', {}, parent_tool_use_id='toolu_1')), todo=0)
     twice = _call('TaskUpdate', {})
     want('todo repeated block', todo(twice, twice), todo=1)
-    want('no init', run([_read('write'), _text(PAPERS), plan]), tools=None)
-    want('subagent text', run([_read('write'), _text(PAPERS, parent_tool_use_id='toolu_1'), plan]), present=False)
+    want('no init', run([_text(PAPERS), _read('write'), plan]), tools=None)
 
     # runs left out of the denominators
     want('question', run([_init(*TODO), _call('TaskCreate', {}), _read('write'), _text('독자는 누구입니까?'), _end()]),
@@ -303,6 +471,15 @@ def selftest():
     got = run_files(names, 'fl1')
     if got != [('fn', 1, 'fl1-fn-1.jsonl'), ('q3', 12, 'fl1-q3-12.jsonl')]:
         bad.append(f'run_files: {got}')
+
+    # report: the counts of the gates
+    lines = '\n'.join(report([('fn', 1, feature(reason)), ('wr', 1, write(PAPERS)),
+                              ('wr', 2, run([_think(b'narration'), _read('write'), plan])),
+                              ('wr', 3, run([_read('write')]))]))
+    for part in ('runs 4: dispatched 3; left out: wr-3 stopped', 'shown 2/3 (fn 1/1, wr 1/2); narrated 1',
+                 'with a text block: shown 2/2', 'of shown: exact 2/2, match 2/2', 'na1 1/1; na_dup 0; order 3/3',
+                 'bad n/a lines 1', f'bad n/a fn-1: {small}', 'with a todo call 0/4'):
+        if part not in lines: bad.append(f'report: no {part!r} in:\n{lines}')
 
     for b in bad:
         print('FAIL', b)
@@ -319,8 +496,8 @@ def main():
     if not a.work or not a.tag:
         ap.error('--work and --tag are required')
     runs, plugin = os.path.join(a.work, 'runs'), os.path.join(a.work, f'plugin-{a.tag}')
-    if not os.path.isdir(plugin):
-        sys.exit(f'no plugin copy: {plugin}')
+    if not os.path.isfile(os.path.join(plugin, 'scripts', 'flow_steps.py')):
+        sys.exit(f'no plugin copy with scripts/flow_steps.py: {plugin}')
     files = run_files(os.listdir(runs), a.tag)
     if not files:
         sys.exit(f'no run files of tag {a.tag} in {runs}')
