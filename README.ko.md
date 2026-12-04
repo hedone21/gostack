@@ -54,6 +54,8 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 
 `tdd`, `review`, `root-cause`, `experiment`, `swarm` skill은 흐름이 부르는 단계입니다. 직접 불러도 됩니다.
 
+`watch` skill은 오래 도는 작업(background, 프로젝트 launcher, 원격)을 지켜보고, 성공 · 실패 · 멈춤을 대화에 알립니다.
+
 `verify-notes` skill은 검증 방법(기기 id, doctor 명령, 실행 명령)에 대해 실행으로 확인한 짧은 메모를 `.gostack/verify/`에 남깁니다. 그래서 재시도할 때 다시 찾지 않고 메모를 읽습니다. 메모는 검증을 실행하는 단계(flow, `experiment` · `review` skill, implementer · experimenter agent)가 읽습니다. 일반 대화에서 메인 세션이 직접 점검하면 읽지 않습니다(인수 시험, 2026-12-02). lint는 크기와 형식만 검사하고 비밀값은 검사하지 않으므로, 비밀값을 적지 마세요.
 
 ## 토큰을 줄이는 방법

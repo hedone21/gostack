@@ -50,5 +50,5 @@ Make AI output trustworthy and easy for a human to understand. Spend tokens only
 ## 5. Reporting
 
 - Report only what the human must know and the decisions that need them.
-- Separate what you confirmed (with evidence), your opinion, and your guesses.
-- Say what you skipped and what failed.
+- Separate what you confirmed (with evidence), your opinion, and your guesses. Say what you skipped and what failed.
+- A job that keeps running after the command that started it returns (a project launcher, nohup, background, ssh): watch it with the `gostack:watch` skill in the same turn.

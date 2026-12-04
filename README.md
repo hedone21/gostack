@@ -56,6 +56,8 @@ Each agent file fixes its default model and effort. The main session changes the
 
 The skills `tdd`, `review`, `root-cause`, `experiment`, and `swarm` are the steps that flows call. You can also call them directly.
 
+The skill `watch` follows a long run (background, project launcher, remote) and reports its success, failure, or hang in the conversation.
+
 The skill `verify-notes` keeps short, proven notes on how to verify (device id, doctor command, commands) in `.gostack/verify/`, so a retry reads them instead of finding them again. The notes are read by the steps that run checks (flows, the `experiment` and `review` skills, the implementer and experimenter agents). A plain chat session that runs a check by itself does not read them (acceptance test, 2026-12-02). The lint caps their size and checks their format; it does not scan for secrets, so never write one.
 
 ## How it saves tokens
