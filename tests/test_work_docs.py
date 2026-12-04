@@ -1,5 +1,8 @@
 """Text wiring of the work-file scheme (scripts/work.py). Run: python3 -m unittest discover -s tests -p 'test_*.py'"""
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -24,6 +27,18 @@ def load_run_py():
     ns = {"__file__": str(ROOT / "tests" / "go-bypass" / "run.py")}
     exec(src[:src.rindex("\nmain()")], ns)
     return ns
+
+
+class TestRunPyImport(unittest.TestCase):
+    def test_import_starts_no_run(self):
+        # With --dry-lock an unguarded main() only prints `lock ok` and exits: no live run, even if this test fails.
+        code = "import sys; sys.argv = ['x', '--dry-lock']; sys.path.insert(0, %r); import run; print('imported')"
+        code %= str(ROOT / "tests" / "go-bypass")
+        with tempfile.TemporaryDirectory() as home:
+            Path(home, ".cache").mkdir()
+            p = subprocess.run([sys.executable, "-B", "-c", code], env={"HOME": home, "PATH": home},
+                               capture_output=True, text=True, timeout=30)
+        self.assertEqual((p.returncode, p.stdout), (0, "imported\n"), p.stderr)
 
 
 class TestDocs(unittest.TestCase):
