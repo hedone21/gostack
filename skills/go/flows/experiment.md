@@ -11,5 +11,5 @@ A replay applies a new rule to stored results. It starts no new run.
 3. Review the script: the `gostack:review` skill.
 4. Run: the `gostack:experiment` skill, run phase. With many settings, use the `gostack:swarm` skill with one `gostack:experimenter` per setting instead. A replay runs on the stored data.
 5. Review the results: the `gostack:review` skill.
-6. If the result is far from the reference and the cause is unclear: the `gostack:root-cause` skill, then go back to the step the cause points to.
+6. Root cause: if the result is far from the reference and the cause is unclear: the `gostack:root-cause` skill, then go back to the step the cause points to.
 7. Report: separate what is confirmed, your opinion, and your guesses. A replay is exploratory, not a verdict, because its data was seen before the rule was chosen. Say so. A verdict needs a new run that was planned first.

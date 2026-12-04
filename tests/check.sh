@@ -34,6 +34,7 @@ for a in agents/*.md; do
   grep -qE '^model: (opus|sonnet|fable)$' "$a" || err "$a: model missing or invalid"
   grep -qE '^effort: (low|medium|high|xhigh)$' "$a" || err "$a: effort missing or invalid"
 done
+python3 -B scripts/flow_steps.py >/dev/null || err "scripts/flow_steps.py: a flow step has no label"
 
 # 6. principle.md keeps its sections and the 7-item verification loop.
 for h in "## 1. Direction before autonomy" "## 2. Verification loop" "## 3. Building" "## 4. Token discipline" "## 5. Reporting"; do
