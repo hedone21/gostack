@@ -76,11 +76,9 @@ def probe(cmd, limit):
 
 
 def follow(a, again):
-    def report(state, detail, rest=None):
+    def report(state, detail):
         print(f"watch: {state} {detail}", flush=True)
-        if rest:  # the re-arm waits for the rest of the grace, within its --max, so it ends final
-            print(f"re-arm: {again} --grace {rest}", flush=True)
-        elif EXIT[state] >= 3:
+        if EXIT[state] >= 3:
             print(f"re-arm: {again}", flush=True)
         return EXIT[state]
 
@@ -102,7 +100,6 @@ def follow(a, again):
     errors = 0
     while True:
         error = ""
-        tick = time.monotonic()
         if not ended:
             alive, _ = ask(a.alive)
             ended = alive == 1  # sticky: a reused pid cannot undo it
@@ -112,7 +109,7 @@ def follow(a, again):
             if code == 0:
                 return report("OK", f"after {span(now - began)}; ok: {tail(out)}")
             if code == 1:
-                failing = failing or tick  # from the tick start: a grace up to --max ends before the deadline
+                failing = failing or now
                 failed = tail(out)
                 if now - failing >= grace:  # the end record may come after the pid is gone
                     return report("FAIL", f"after {span(now - began)}; ok: {failed}")
@@ -130,10 +127,8 @@ def follow(a, again):
         errors = errors + 1 if error else 0
         now = time.monotonic()
         over = now - began >= limit
-        if over and failed is not None:  # the deadline cuts the grace short: the end record may still come
-            left = grace - (now - failing) if failing else grace
-            rest = left > 0 and (a.max if left >= limit else f"{int(left * 1000) / 1000}s")
-            return report("FAIL", f"after {span(now - began)}; ok: {failed}", rest)
+        if over and failed is not None:  # the deadline ends the grace
+            return report("FAIL", f"after {span(now - began)}; ok: {failed}")
         if errors == LOST_TICKS:
             return report("LOST", f"probe failed {LOST_TICKS} times: {error}")
         if over:

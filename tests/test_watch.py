@@ -277,52 +277,17 @@ class TestFollow(WatchCase):
         self.result(self.launcher_follow("zz_none", pid, "0.5s"), 1, "FAIL")
         self.assertGreaterEqual(time.time() - began, 0.5)
 
-    def test_deadline_inside_the_grace_fails_an_ended_job(self):
-        for grace in ("30s", "1s"):
+    def test_deadline_inside_the_grace_gives_a_final_fail(self):
+        for grace in ("30s", "1s", "0.5s"):
             with self.subTest(grace=grace):
                 r = self.watch("follow", "--alive", "false", "--ok", "echo exit=3; false", "--max", "0.5s",
                                "--every", "0.1", "--grace", grace)
-                self.assertIn("ok: exit=3", self.result(r, 1, "FAIL", rearm=True))
-
-    def test_grace_equal_to_the_deadline_fails_an_ended_job(self):
-        # Which of the two ends the grace is a matter of milliseconds, so the re-arm line is not checked.
-        r = self.watch("follow", "--alive", "false", "--ok", "false", "--max", "0.5s", "--every", "0.1",
-                       "--grace", "0.5s")
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("\nwatch: FAIL ", r.stdout)
-
-    def test_rearm_after_a_cut_grace_finds_a_late_end_record(self):
-        r = self.watch("follow", "--alive", "false", "--ok", "test -e done", "--max", "0.5s", "--every", "0.1")
-        self.result(r, 1, "FAIL", rearm=True)
-        (self.dir / "done").touch()
-        self.result(self.sh(self.rearm(r)), 0, "OK")
-
-    def test_rearm_after_a_cut_grace_ends_final(self):
-        # --max below the default 30 s grace: the re-arm of a cut FAIL must not cut again.
-        cases = {
-            "ended before the watch": ("false", "echo exit=3; false"),
-            "slow ok probe": ("false", "sleep 0.05; echo exit=3; false"),
-            "ended during the watch": ("test ! -e ended", "echo exit=3; false"),
-        }
-        for name, (alive, ok) in cases.items():
-            with self.subTest(name):
-                if alive != "false":
-                    self.detach("sh", "-c", "sleep 0.3; touch ended")
-                r = self.watch("follow", "--alive", alive, "--ok", ok, "--max", "0.5s", "--every", "0.1")
-                self.result(r, 1, "FAIL", rearm=True)
-                r = self.sh(self.rearm(r))
                 self.assertIn("ok: exit=3", self.result(r, 1, "FAIL", rearm=False))
-
-    def test_rearm_after_a_cut_grace_waits_for_a_late_end_record(self):
-        r = self.watch("follow", "--alive", "false", "--ok", "test -e done", "--max", "0.5s", "--every", "0.1")
-        self.result(r, 1, "FAIL", rearm=True)
-        self.detach("sh", "-c", "sleep 0.3; touch done")
-        self.result(self.sh(self.rearm(r)), 0, "OK")
 
     def test_deadline_fails_an_ended_job_whose_last_ok_answer_was_failed(self):
         ok = "test -e once && exit 2; touch once; exit 1"  # answers 1, then only probe errors
         r = self.watch("follow", "--alive", "false", "--ok", ok, "--max", "0.5s", "--every", "0.2")
-        self.result(r, 1, "FAIL", rearm=True)
+        self.result(r, 1, "FAIL")
 
     def test_deadline_never_calls_an_ended_job_running(self):
         r = self.watch("follow", "--alive", "false", "--ok", "exit 2", "--max", "0.3s", "--every", "0.2")

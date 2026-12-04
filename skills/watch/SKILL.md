@@ -13,4 +13,4 @@ description: Watch a job that keeps running after the command that started it re
    - A launcher that returns while the job runs on: run it, then `follow`, never `start`. Example: `W follow --alive 'kill -0 <pid>' --ok 'grep -q "\"id\": \"<id>\", \"event\": \"end\".*\"status\": \"done\"" <jobs.jsonl>' --progress 'wc -c < <job log>' --max <D>`.
    - `--max`: the expected run time plus half. `--stall`: three times the longest normal quiet gap of the output. Leave `--stall` out if the job can be silent for long.
 2. In the same turn, run the follow line with Bash, `run_in_background: true`, `timeout: 7200000`. A subagent does not run it: it returns the follow line to its caller.
-3. When the watch ends, tell the user the result in one line. On `STALL`, `LOST`, `RUNNING`, a killed watch, or a `FAIL` followed by `re-arm:`: say what runs and its progress, then run the last `re-arm:` line of its output.
+3. When the watch ends, tell the user the result in one line. On `STALL`, `LOST`, `RUNNING`, or a killed watch: say what runs and its progress, then run the `re-arm:` line from its output.
