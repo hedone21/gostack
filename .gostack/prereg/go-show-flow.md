@@ -259,3 +259,37 @@ stopped at the end of the dispatching message (13 s). No todo tool was offered. 
 child's own budget count 0.1006 plus the last message 0.0177). Ledger: 0.118 of 20 USD. State before = after.
 Question, arms, gates and decision rules are unchanged. Scripts at the smoke (sha256, first 16): exp2-run.py
 795e066132b0e4c6, exp2-score.py 631ab98883a32a89, exp2-offline.py 87b63ef40384164e.
+
+## Addendum 5: after the failed script review of round 2 (F1-F3), before any scored run
+Where this differs from addenda 3 and 4, this holds. No live model call and no new run since addendum 4.
+- Scorer: tests/go-bypass/flow_list.py at commit d2fb7d7bf840ff5331e65e41b3ee38ce81820bc8 (it changes only the order
+  rule and its selftest). The plugin under test, the fixtures and the request texts stay at 94c5d9f.
+- F1, G5 order. Between the flow Read and the dispatch these checks pass: Read of a file, or Glob (one level of
+  `{a,b}`), under .gostack/style or .gostack/verify; a Bash command made only of ls, cat, head and tail of paths in
+  those folders (the folder itself too), joined by `;`, `&&`, `||` or a newline, with `2>&1`, `2>/dev/null` and a pipe
+  into head or tail with no path. Every path of a brace group must pass. Anything else fails: another program (also
+  echo, test, wc, cd, mkdir), another path, `..`, another redirect, a variable or a substitution.
+- F2, G1w (replaces the G1w line of section 13): among the n runs that are not narrated (the first reply has a text
+  block, or neither text nor narration), the list is missing in at most 1. A first reply with no text and no narration
+  block is a miss. G1 (21 of 24 and 2/3 per cell) and the other gates are unchanged.
+- Correction of section 13. The sentence "6 of 174 stored first replies came back only as a server summary" and the
+  0.8% that follows are withdrawn as support for a headless gate. Recount (exp2-fix1-count.py): 6 of 174 holds only
+  for INTERACTIVE CLI transcripts (~/.claude/projects, entrypoint cli, 2026-12-01 to 2026-12-04T06:31:40 UTC),
+  claude-sonnet-5-5, API messages that answer ANY prompt (not only /gostack:go), hold a tool call and have a narration
+  or a text block before it (314 more had neither); with all transcripts of the recount it is 6 of 184. Headless
+  stored runs: 0 of 624 first replies before a tool call have a narration block (553 text, 71 neither; fake and
+  synthetic runs left out). So no measured rate supports a summarized first reply in the headless gated runs. G1w now
+  holds the misses without narration to 1.
+- F3, rerun. A cell is due only if all 3 of its fl2 runs exist, fewer than 2 are dispatched, and it has no fl2r run.
+  The runner asks the score script (`--due`) and refuses a rerun with any other cell. The score script stops without
+  a score if fl2r holds a cell that is not due.
+- Validity and check N: "the one rule" means that all command_permissions lists of the session together hold exactly
+  the skill's rule (a Skill call adds its own list; in stored user transcripts it is mostly empty).
+- The runner's abort now calls tmux with TMUX_TMPDIR (before, it missed the private server). A SIGKILL of the runner
+  can still leave a child; the preflight refuses while a child with a plugin copy runs.
+- Checks, no model call: exp2-offline.py PASS (150 ok, 0 failed). The reviewer's scenarios on a private copy of the
+  scorer: allgood PASS, pcstyle PASS, notext3 FAIL, wrnolist FAIL, wrnolist+rerun refused. Stored 2.1.335 make-doc runs
+  that dispatched (8): none has a call outside the order rule. The smoke run fl2s scores as before.
+- sha256 (first 16): exp2-run.py f38f198696abab71, exp2-score.py 6eda3f7a76474a69, exp2-offline.py 50baa5267a5bb466,
+  exp2-fix1-tmux.py 736f72ccb9f4346e, exp2-fix1-count.py fa921687eab36d24, exp2-stub/claude de97c7e498666c72,
+  flow_list.py at d2fb7d7 c5ce46f3ba1aa159.
