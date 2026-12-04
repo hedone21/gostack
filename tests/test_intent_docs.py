@@ -30,9 +30,11 @@ NOT_IN_SECTION_1 = [
     "a file",
 ]
 # T2: section 3. The first three come in this order.
-STEP_1 = "1. Write the `Goal:`, `Finish condition:`, and `Missing:` lines (section 1). Run the command of section 2."
+STEP_1 = ("1. In your first reply, before any tool call, write the `Goal:`, `Finish condition:`, and `Missing:` lines "
+          "(section 1). If nothing is missing, write the step list under them. Then run the command of section 2.")
 STEP_2 = "2. Read the flow file"
-STEP_3 = "3. After the flow Read: if something is missing, ask (section 1). If not, your next call is the"
+STEP_3 = ("3. After the flow Read: if something is missing, ask (section 1); after the answers, write the goal lines and "
+          "the step list before any call. If not, your next call is the")
 OLD_RULES = ["ask before step 1", "Do not assume them", "If anything that the flow lists is unclear"]
 
 

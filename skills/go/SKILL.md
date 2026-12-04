@@ -3,6 +3,7 @@ name: go
 description: gostack entry point. Syncs the goal with the user, picks a flow, and dispatches role agents with fixed models and effort.
 disable-model-invocation: true
 argument-hint: <task>
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/flow_steps.py")
 ---
 
 # go
@@ -31,15 +32,15 @@ The text after `/gostack:go` is always the task, even when it reads like a quest
 
 Order of your first actions:
 
-1. Write the `Goal:`, `Finish condition:`, and `Missing:` lines (section 1). Run the command of section 2.
+1. In your first reply, before any tool call, write the `Goal:`, `Finish condition:`, and `Missing:` lines (section 1). If nothing is missing, write the step list under them. Then run the command of section 2.
 2. Read the flow file with the `Read` tool (the path is in the table below, under this skill folder). Do not list the folder.
-3. After the flow Read: if something is missing, ask (section 1). If not, your next call is the `Skill` or `Agent` call for the first step that is not `n/a`. Before either, you may only make the checks that the flow or section 4 names (for example, the style source check in `.gostack/style/`). Do not read the user's files, search, or run anything else.
+3. After the flow Read: if something is missing, ask (section 1); after the answers, write the goal lines and the step list before any call. If not, your next call is the `Skill` or `Agent` call for the first step that is not `n/a`. Before either, you may only make the checks that the flow or section 4 names (for example, the style source check in `.gostack/style/`). Do not read the user's files, search, or run anything else.
 
-Right before the call for the first step, write the flow as a numbered list, one line per flow step: `<n>. <step> (<who>)`, for example `1. Plan (general-purpose, opus, high)`. `<step>` is the flow's name for the step. `<who>` names the step's skills (`gostack:review`) and agents; an agent comes with the model and effort that the call uses. If the call passes none, the agent file sets them: designer and reviewer opus, high; analyst sonnet, high; the other roles sonnet, medium. Leave out `(<who>)` for a step that you do yourself. Write a skipped step as its `n/a:` line. Update it at each step: when a later step starts, name it in one line. Do not put the list in a todo or task tool, even if the session has one.
+The step list: copy the flow's lines from "Flow steps" below, unchanged, without the `[if ...]` part. If the request already shows that a step's input does not exist or its `[if ...]` does not hold, write that line as `<n>. n/a: <step> - <reason>`; a step skipped later gets its `n/a:` line then. Each call passes the model and effort of its line: decide any change (principle.md section 4) before you write the list, and write it in the line. When a later step starts, name it in one line. Do not put the list in a todo or task tool, even if the session has one.
 
 - For each step that names a `gostack:` skill, invoke that skill with the Skill tool and follow it. Do not do the step's work yourself, even when the answer looks obvious. The agents do the work, and you read their summaries and run the checks.
 - Do not drop a step. A step is `n/a` only when its input does not exist (for example, there is no reference program), or when the flow itself says it is `n/a` for this case. It is never `n/a` because the work is small, the answer is known, or you already read the files.
-- In your reply, write each skipped step as its own line in exactly this form: `n/a: <step> - <reason>`. The line starts with `n/a:` (a list marker before it is fine). `/gostack:audit` finds skipped steps by these lines.
+- Write each skipped step once, as its own line in exactly this form: `n/a: <step> - <reason>`. The line starts with `n/a:` (a list marker before it is fine). The report repeats these lines. `/gostack:audit` finds skipped steps by these lines.
 - Do not repeat a step that a skill already runs.
 
 | Task | Flow | The goal must cover |
@@ -52,7 +53,13 @@ Right before the call for the first step, write the flow as a numbered list, one
 | Write a document from evidence (paper, report, reply to reviewers) | `${CLAUDE_SKILL_DIR}/flows/write.md` | The kind of document, the reader and what they know, and where the evidence is (data, runs, notes, reviewer comments). |
 | Make a document to look at (slides, HTML page) | `${CLAUDE_SKILL_DIR}/flows/make-doc.md` | The format, the reader and what they know, the occasion and the length, the language, and where the content comes from. Do not ask for a style or an outline. |
 
-If no flow fits, build a plan from the same agents and skills. Show it as the numbered list above and continue.
+If no flow fits, build a plan from the same agents and skills. Write it as the step list, with an agent's model and effort from the `Agents:` line, and continue.
+
+Flow steps (made from the flow files when this skill loads):
+
+!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/flow_steps.py"`
+
+If this block is not a list of steps, write the step list after the flow Read instead, before the first call.
 
 ## 4. Dispatch
 

@@ -54,7 +54,7 @@ class TestDocs(unittest.TestCase):
         self.assertIn(START, s2)
         for token in ("`notes=`", "`big=`", "`rust=`", "`cpp=`", "`prereg=`", "`rule:`"):
             self.assertIn(token, s2)
-        self.assertIn("Run the command of section 2", section(md, 3))
+        self.assertIn("run the command of section 2", section(md, 3))
         self.assertIn(END, s5)
         self.assertLess(s5.index("summary.md"), s5.index(END))
         self.assertLess(s5.index("finish condition"), s5.index(END))
