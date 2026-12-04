@@ -1,6 +1,6 @@
 {
   "name": "gostack",
-  "version": "0.3.10",
+  "version": "0.4.0",
   "description": "A token-lean verification stack for Claude Code. Sync the goal, split work across role agents with fixed models and effort, and verify every result.",
   "author": { "name": "hedone21" },
   "repository": "https://github.com/hedone21/gostack",
