@@ -95,6 +95,7 @@ def follow(a, again):
     began = changed = time.monotonic()
     ended = False
     failing = None  # since when --ok has answered 1 without a break
+    failed = None  # output of the last --ok that answered 1
     seen = None  # last answer of --progress
     errors = 0
     while True:
@@ -109,8 +110,9 @@ def follow(a, again):
                 return report("OK", f"after {span(now - began)}; ok: {tail(out)}")
             if code == 1:
                 failing = failing or now
+                failed = tail(out)
                 if now - failing >= grace:  # the end record may come after the pid is gone
-                    return report("FAIL", f"after {span(now - began)}; ok: {tail(out)}")
+                    return report("FAIL", f"after {span(now - began)}; ok: {failed}")
             else:
                 failing = None
         elif alive == 0 and a.progress:
@@ -123,10 +125,15 @@ def follow(a, again):
                 if a.stall and now - changed >= seconds(a.stall):
                     return report("STALL", f"no progress for {a.stall}; job runs; progress: {tail(seen[1])}")
         errors = errors + 1 if error else 0
+        now = time.monotonic()
+        over = now - began >= limit
+        if over and failed is not None:  # the deadline cuts the grace short
+            return report("FAIL", f"after {span(now - began)}; ok: {failed}")
         if errors == LOST_TICKS:
             return report("LOST", f"probe failed {LOST_TICKS} times: {error}")
-        now = time.monotonic()
-        if now - began >= limit:
+        if over:
+            if ended:  # never RUNNING
+                return report("LOST", f"job ended, no answer from --ok by {a.max}: {error}")
             last = f"; last progress {span(now - changed)} ago" if a.progress else ""
             return report("RUNNING", f"after {a.max}{last}")
         time.sleep(min(every, limit - (now - began)))
