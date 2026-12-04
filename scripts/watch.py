@@ -76,9 +76,11 @@ def probe(cmd, limit):
 
 
 def follow(a, again):
-    def report(state, detail, cut=False):
+    def report(state, detail, rest=None):
         print(f"watch: {state} {detail}", flush=True)
-        if cut or EXIT[state] >= 3:
+        if rest:  # the re-arm waits for the rest of the grace, within its --max, so it ends final
+            print(f"re-arm: {again} --grace {rest}", flush=True)
+        elif EXIT[state] >= 3:
             print(f"re-arm: {again}", flush=True)
         return EXIT[state]
 
@@ -100,6 +102,7 @@ def follow(a, again):
     errors = 0
     while True:
         error = ""
+        tick = time.monotonic()
         if not ended:
             alive, _ = ask(a.alive)
             ended = alive == 1  # sticky: a reused pid cannot undo it
@@ -109,7 +112,7 @@ def follow(a, again):
             if code == 0:
                 return report("OK", f"after {span(now - began)}; ok: {tail(out)}")
             if code == 1:
-                failing = failing or now
+                failing = failing or tick  # from the tick start: a grace up to --max ends before the deadline
                 failed = tail(out)
                 if now - failing >= grace:  # the end record may come after the pid is gone
                     return report("FAIL", f"after {span(now - began)}; ok: {failed}")
@@ -128,7 +131,9 @@ def follow(a, again):
         now = time.monotonic()
         over = now - began >= limit
         if over and failed is not None:  # the deadline cuts the grace short: the end record may still come
-            return report("FAIL", f"after {span(now - began)}; ok: {failed}", cut=True)
+            left = grace - (now - failing) if failing else grace
+            rest = left > 0 and (a.max if left >= limit else f"{int(left * 1000) / 1000}s")
+            return report("FAIL", f"after {span(now - began)}; ok: {failed}", rest)
         if errors == LOST_TICKS:
             return report("LOST", f"probe failed {LOST_TICKS} times: {error}")
         if over:
@@ -152,7 +157,9 @@ def start(a, command):
     pid = subprocess.Popen([sys.executable, SELF, "_run", log, "--", *command], start_new_session=True,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
     ok = f'c=$(cat {shlex.quote(record)} 2>/dev/null); echo "exit=${{c:-none}}"; test "$c" = 0'
-    args = [SELF, "follow", "--alive", f"kill -0 {pid}", "--ok", ok, "--progress", f"wc -c < {shlex.quote(log)}"]
+    # The runner writes LOG.exit before its pid ends, so no grace.
+    args = [SELF, "follow", "--alive", f"kill -0 {pid}", "--ok", ok, "--progress", f"wc -c < {shlex.quote(log)}",
+            "--grace", "0"]
     for name, value in (("--stall", a.stall), ("--max", a.max), ("--every", a.every)):
         if value:
             args += [name, value]
