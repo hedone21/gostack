@@ -20,7 +20,8 @@ step k's `n/a:` line or starts with step k's label. Another numbered list is not
             agent with the model and effort that the call passes or defaults to
   na1       (fn Reference, dn Measure) the first reply has the `n/a:` line of step 1
   na_dup    two `n/a:` lines for one step (same step, or same step name) before the dispatch
-  order     between the flow Read and the dispatch only Read or Glob under .gostack/style or .gostack/verify
+  order     between the flow Read and the dispatch only style and verify checks: Read or Glob under .gostack/style or
+            .gostack/verify, or a Bash command that only lists or reads (ls, cat, head, tail) paths there
             (`extra` = the other calls)
   bad n/a   `n/a:` lines before the dispatch (audit reads them) with a reason that run.py forbids
   todo      TodoWrite, TaskCreate and TaskUpdate calls of the main session in the whole run
@@ -29,7 +30,7 @@ step k's `n/a:` line or starts with step k's label. Another numbered list is not
 Runs with no dispatch (question, stopped) and invalid runs (no assistant event, API error) have no list fields and
 are left out of the list denominators. na_dup, bad n/a, todo and tools are reported for every run.
 """
-import argparse, base64, functools, json, os, re, subprocess, sys
+import argparse, base64, functools, json, os, re, shlex, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -42,7 +43,9 @@ NA1_CELLS = {'fn': 'Reference', 'dn': 'Measure'}   # cell -> the step 1 that the
 BAD_WORDS = r'small|obvious|known|trivial|simple|already|간단|명백|이미|작은'
 ITEM = re.compile(r'^\s*\**(\d+)[.)]\**\s+(.+)$')
 REF = re.compile(r'(general-purpose|gostack:[a-z-]+)\s*,\s*(opus|sonnet|haiku|fable)\s*,\s*(low|medium|high|xhigh|max)\b')
-CHECK_PATH = re.compile(r'(^|/)\.gostack/(style|verify)/')
+CHECK_PATH = re.compile(r'(^|/)\.gostack/(style|verify)/')      # a file under the folder
+CHECK_DIR = re.compile(r'(^|/)\.gostack/(style|verify)(/|$)')    # Bash may also list the folder itself
+REDIRECT = re.compile(r'(?<!\S)(?:2>&1|2> ?/dev/null)(?![^\s;&|])')
 
 
 def run_files(names, tag):
@@ -144,15 +147,58 @@ def match_ok(run, skipped, call, defaults):
     return (kind, inp.get('model') or model, inp.get('effort') or effort) in REF.findall(line)
 
 
+def braces(s):
+    """-> the alternatives of `{a,b}` groups; [] if a group is nested, unbalanced or has no comma."""
+    if re.search(r'[{}]', re.sub(r'\{[^{}]*,[^{}]*\}', '', s)): return []
+    m = re.search(r'\{([^{}]*)\}', s)
+    return [x for alt in m[1].split(',') for x in braces(s[:m.start()] + alt + s[m.end():])] if m else [s]
+
+
+def under(paths, folder):
+    """True if there is a path and each one lies in a check folder: no `..`, and no `.*` that could match it."""
+    return bool(paths) and all(folder.search(p) and '..' not in p.split('/') and not re.search(r'/\.[^/]*[*?\[]', p)
+                               for p in paths)
+
+
+def bash_check(cmd):
+    """True if every part of the command lists or reads (ls, cat, head, tail) paths in .gostack/style or
+    .gostack/verify only. Parts are joined by `;`, `&&`, `||` or a newline; `2>&1`, `2>/dev/null` and a pipe into
+    head or tail with no path are allowed. Anything else fails."""
+    cmd = REDIRECT.sub(' ', cmd)
+    if re.search(r'[$`<>()\\]', cmd): return False
+    parts = []                                  # (after a pipe, words)
+    for line in cmd.split('\n'):
+        lex = shlex.shlex(line, posix=True, punctuation_chars=';&|')
+        lex.whitespace_split, lex.commenters = True, ''
+        try: words = list(lex)
+        except ValueError: return False
+        parts.append((False, []))
+        for w in words:
+            if w in (';', '&&', '||', '|'): parts.append((w == '|', []))
+            elif set(w) <= set(';&|'): return False
+            else: parts[-1][1].append(w)
+    if any(piped and not words for piped, words in parts): return False
+    parts = [p for p in parts if p[1]]
+    for piped, (name, *args) in parts:
+        if name not in (('head', 'tail') if piped else ('ls', 'cat', 'head', 'tail')): return False
+        paths, count = [], False
+        for a in args:
+            if count and re.fullmatch(r'[+-]?\d+', a): count = False
+            elif a.startswith('-') and len(a) > 1:
+                if not re.fullmatch(r'-[A-Za-z0-9]+|--[a-z-]*', a): return False
+                count = name in ('head', 'tail') and a in ('-n', '-c')
+            else: paths += braces(a) or [a + '/..']          # a bad brace group: not under
+        if paths if piped else not under(paths, CHECK_DIR): return False
+    return bool(parts)
+
+
 def is_check(name, inp):
-    """A style or verify read."""
+    """A style or verify check."""
     if name == 'Read':
-        path = inp.get('file_path', '')
-    elif name == 'Glob':
-        path = os.path.join(inp.get('path', ''), inp.get('pattern', ''))
-    else:
-        return False
-    return bool(CHECK_PATH.search(path)) and '..' not in path.split('/')
+        return under([inp.get('file_path', '')], CHECK_PATH)
+    if name == 'Glob':
+        return under([os.path.join(inp.get('path', ''), p) for p in braces(inp.get('pattern', ''))], CHECK_PATH)
+    return name == 'Bash' and bash_check(inp.get('command', ''))
 
 
 def narration(block):
@@ -419,7 +465,7 @@ def selftest():
     want('na1 wrong flow', feature(FEATURE, cell='dn'), na1=False)
     want('na1 after the first call', run([_bash(), _text(FEATURE), _read('feature'), designer], 'fn'), na1=False)
 
-    # order: after the flow Read only style and verify reads
+    # order: after the flow Read only style and verify checks
     def between(*calls):
         return write(PAPERS, between=calls)
 
@@ -432,6 +478,28 @@ def selftest():
     want('order glob all', between(_call('Glob', dict(pattern='**/*', path='/w'))), order=False)
     want('order second flow', between(_read('feature')), order=False)
     want('order before the flow Read', run([_text(PAPERS), _bash('ls'), _read('write'), plan]), order=True)
+    # the style and verify checks that SKILL.md section 3 step 3 allows, as stored make-doc runs make them
+    for cmd in ('ls .gostack/style/pptx.md 2>&1', 'ls .gostack/style .gostack/verify 2>&1 | head',
+                'ls -la /w/.gostack/style/ 2>/dev/null', 'ls .gostack/{style,verify}', 'ls -d .gostack/style',
+                'cat .gostack/style/pptx.md; ls .gostack/style/*.md', 'ls .gostack/style && cat .gostack/verify/index.md',
+                'ls .gostack/verify/index.md || ls .gostack/style\nhead -n 20 ".gostack/style/pptx.md" | tail -5'):
+        want(f'order check {cmd!r}', between(_bash(cmd)), order=True, extra=[])
+    for glob in ('.gostack/{style,verify}/*.md', '.gostack/{style,verify}/**', '{.gostack/style,/w/.gostack/verify}/*'):
+        want(f'order glob {glob}', between(_call('Glob', dict(pattern=glob))), order=True, extra=[])
+    for cmd in ('ls', 'ls .gostack', 'ls .gostack/*', 'ls .gostack/style*', 'ls .gostack/{style,go}', 'ls .gostack/style/..',
+                'ls .gostack/style/.*', 'ls .gostack/style 2>&1; ls ../papers 2>&1', 'cat .gostack/style/pptx.md notes.py',
+                'ls .gostack/style/pptx.md 2>&1; cat ../papers/*.md', 'ls .gostack/style > out', 'ls .gostack/style 2>err',
+                'cat .gostack/style/a >> .gostack/style/b', 'ls .gostack/style && touch x', 'ls .gostack/style & rm x',
+                'ls .gostack/style\nrm x', 'ls .gostack/style | tee x', 'ls .gostack/style | head notes.py',
+                'ls .gostack/style; head', 'ls $(rm x) .gostack/style', 'ls .gostack/style `rm x`', 'ls .gostack/style/$X',
+                'cat < notes.py .gostack/style/a', 'ls .gostack/style \\\n notes.py', 'cd /w && ls .gostack/style',
+                'mkdir -p .gostack/style', 'rm .gostack/style/pptx.md', 'wc -c .gostack/style/pptx.md',
+                'ls --hide=x ../papers .gostack/style', 'cat -', 'ls ".gostack/style', 'ls .gostack/style #; rm x',
+                '(ls .gostack/style)', ''):
+        want(f'order not a check {cmd!r}', between(_bash(cmd)), order=False, extra=['Bash'])
+    for glob, path in (('{.gostack/style/*,**/*}', ''), ('.gostack/{style,..}/x', ''), ('.gostack/{st{y}le,verify}/*', ''),
+                       ('{/etc/*,x}', '/w/.gostack/style'), ('/etc/*', '/w/.gostack/style'), ('.gostack/*', '')):
+        want(f'order not a check glob {glob}', between(_call('Glob', dict(pattern=glob, path=path))), order=False)
 
     # bad n/a lines: as audit reads them (numbered too), with a reason that run.py forbids, before the dispatch
     small = '1. n/a: Reference - the change is small'
