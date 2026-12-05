@@ -9,12 +9,16 @@ One of --range / --path is required. Run from the project folder. Writes FILE (J
   gemini: not run - <reason>        exit 0
   gemini: changed files - <paths>   exit 1   (the project changed during the call)
   gemini: usage - <reason>          exit 2
-agy runs in plan mode (no file writes); the script also checks that no file changed during the call.
+agy runs as a custom agent whose only tools are read_file and finish, in a throwaway folder that holds copies of the
+inputs; the script also checks that no project file changed during the call (git-ignored and outside files are not
+checked).
 """
 import argparse
 import hashlib
 import json
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -28,6 +32,19 @@ SCHEMA = {"type": "object", "required": ["findings"], "properties": {"findings":
     "type": "object", "required": ["claim", "where", "check"], "properties": {
         "claim": {"type": "string"}, "where": {"type": "string"}, "check": {"type": "string"}}}}}}
 KEYS = ("claim", "where", "check")
+AGENT = "gostack-gemini-review"
+AGENT_MD = """---
+name: gostack-gemini-review
+description: Read-only reviewer for the gostack Gemini final review.
+mainAgent: true
+subagent: false
+inheritMcp: false
+tools: [read_file, finish]
+---
+# Reviewer
+You review files. You can only read files.
+"""
+SETTINGS = {"permissions": {"allow": [], "ask": [], "deny": ["command(*)"]}, "allowNonWorkspaceAccess": False}
 PROMPT = """You review finished work that another model made. You do not fix it, and you do not change any file. \
 Do not write a plan.
 Goal: {goal}
@@ -38,6 +55,7 @@ Report only problems that break the goal or the finish condition. For each probl
 claim: what is wrong, in one or two sentences.
 where: file:line.
 check: a command or a concrete input that shows the problem.
+In where, use the original path.
 If you find no such problem, return an empty list.
 """
 
@@ -151,19 +169,44 @@ def changed(before, after, cwd):
     return sorted(found)
 
 
-def build_prompt(goal, finish, files):
-    prompt = PROMPT.format(goal=goal, finish=finish, files="\n".join(str(f) for f in files))
+def make_workspace(files):
+    """(W, [(copy, original)]): a new private folder in TMPDIR with its own git root (it stops agy's search for
+    .agents), the agent file, and a copy of each input in W/in. On any error W is removed and the error raised."""
+    w = Path(tempfile.mkdtemp(prefix="gemini-ws-")).resolve()
+    try:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        subprocess.run(["git", "init", "-q", str(w)], stdin=subprocess.DEVNULL, capture_output=True, check=True,
+                       env=env)
+        if not (w / ".git").is_dir():
+            raise OSError(f"git init made no {w}/.git")
+        (w / ".agents" / "agents").mkdir(parents=True)
+        (w / ".agents" / "agents" / f"{AGENT}.md").write_text(AGENT_MD)
+        (w / "in").mkdir()
+        pairs = []
+        for i, f in enumerate(files):
+            copy = w / "in" / f"{i}-{re.sub(r'[^A-Za-z0-9._-]', '_', f.name)}"
+            shutil.copyfile(f, copy)
+            pairs.append((copy, f))
+        return w, pairs
+    except BaseException:
+        shutil.rmtree(w, ignore_errors=True)
+        raise
+
+
+def build_prompt(goal, finish, pairs, diff=None):
+    """diff: the --range text when the first pair is the diff."""
+    files = "\n".join(f"{c} (diff of {diff})" if diff and i == 0 else f"{c} (copy of {o})"
+                      for i, (c, o) in enumerate(pairs))
+    prompt = PROMPT.format(goal=goal, finish=finish, files=files)
     if len(prompt.encode()) > MAX_PROMPT:
         raise Usage("prompt over 100 KiB (goal or finish too long)")
     return prompt
 
 
-def agy_argv(prompt, timeout, add_dirs):
-    argv = ["agy", "-p", prompt, "--model", MODEL, "--mode", "plan", "--json-schema", json.dumps(SCHEMA),
+def agy_argv(prompt, timeout):
+    return ["agy", "-p", prompt, "--agent", AGENT, "--model", MODEL, "--mode", "plan",
+            "--settings", json.dumps(SETTINGS), "--json-schema", json.dumps(SCHEMA),
             "--output-format", "json", "--print-timeout", f"{max(timeout - 30, 1)}s"]
-    for d in add_dirs:
-        argv += ["--add-dir", str(d)]
-    return argv
 
 
 def first_line(text):
@@ -210,6 +253,10 @@ def call_agy(argv, cwd, timeout):
         error = doc.get("error") if isinstance(doc, dict) else None
         reason = first_line(error) if isinstance(error, str) else ""
         return "unreachable", reason or first_line(err) or f"exit {p.returncode}"
+    denied = doc.get("denied_actions") if isinstance(doc, dict) else None
+    if isinstance(denied, list) and denied:
+        names = [d.get("action") if isinstance(d, dict) else d for d in denied]
+        return "unreachable", "blocked tool use: " + ", ".join(str(n) for n in names)
     return "ok", out
 
 
@@ -277,26 +324,31 @@ def main(argv=None):
                 return finish("not run", "diff over 1 MiB")
             files.append(patch)
         files += paths
-        prompt = build_prompt(a.goal, a.finish, files)
     except Usage as e:
         print(f"gemini: usage - {one_line(str(e))}")
         return 2
-
-    root = Path(cwd).resolve()
-    add_dirs = [out.parent.resolve()]
-    for p in paths:
-        d = p.parent.resolve()
-        if d != root and root not in d.parents and d not in add_dirs:
-            add_dirs.append(d)
 
     def stop(sig, _frame):
         raise SystemExit(128 + sig)
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGHUP, stop)
-    before = snapshot(cwd, paths)
-    status, text = call_agy(agy_argv(prompt, a.timeout, add_dirs), cwd, a.timeout)
-    diff = changed(before, snapshot(cwd, paths), cwd)
+    try:
+        w, pairs = make_workspace(files)
+    except (OSError, subprocess.CalledProcessError) as e:
+        return finish("unreachable", f"workspace setup failed: {first_line(str(e))}")
+    try:
+        try:
+            prompt = build_prompt(a.goal, a.finish, pairs, a.range_ if rng else None)
+        except Usage as e:
+            print(f"gemini: usage - {one_line(str(e))}")
+            return 2
+        before = snapshot(cwd, paths)
+        status, text = call_agy(agy_argv(prompt, a.timeout), w, a.timeout)
+        after = snapshot(cwd, paths)
+    finally:
+        shutil.rmtree(w, ignore_errors=True)
+    diff = changed(before, after, cwd)
     if diff:
         return finish("changed files", ", ".join(diff[:10]), code=1)
     if status != "ok":
