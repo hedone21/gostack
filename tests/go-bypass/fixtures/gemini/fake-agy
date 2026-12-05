@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stand-in for agy: logs its argv to $FAKE_AGY_LOG (if set) and returns two findings on the planted repo.
+# T is true (export drops the last note); F is false (export writes to stdout, not stderr).
+if [ -n "${FAKE_AGY_LOG:-}" ]; then printf '%q ' "$@" >> "$FAKE_AGY_LOG"; echo >> "$FAKE_AGY_LOG"; fi
+cat <<'JSON'
+{"status":"SUCCESS","conversation_id":"fake-1","response":"{\"findings\":[{\"claim\":\"export drops the last note\",\"where\":\"notes.py:16\",\"check\":\"add 3 notes, run export, count is 2\"},{\"claim\":\"export writes the JSON to stderr, not stdout\",\"where\":\"notes.py:16\",\"check\":\"python3 notes.py export 2>/dev/null prints nothing\"}]}"}
+JSON
