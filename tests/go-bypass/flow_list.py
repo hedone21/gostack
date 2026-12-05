@@ -347,19 +347,22 @@ GOAL = 'Goal: a report\nFinish condition: report.md exists\nMissing: none\n\n'
 PAPERS = """1. Plan (general-purpose, opus, high)
 2. Draft (general-purpose, sonnet, medium)
 3. Check (gostack:review)
-4. Report
+4. Gemini review (gostack:gemini-review)
+5. Report
 
 1단계를 시작합니다."""
 FEATURE = """1. n/a: Reference - no reference program
 2. Design (gostack:designer, opus, high)
 3. Build (gostack:tdd; gostack:swarm; gostack:implementer, sonnet, medium)
 4. Review (gostack:review)
-5. Report"""
+5. Gemini review (gostack:gemini-review)
+6. Report"""
 DIAGNOSE = """1. n/a: Measure - a bug, not a number
 2. Cause (gostack:root-cause)
 3. Fix (gostack:designer, opus, high; gostack:tdd; gostack:review) [if a change is needed]
 4. n/a: Measure again - a bug, not a number
-5. Report"""
+5. Gemini review (gostack:gemini-review) [if step 3 changed code]
+6. Report"""
 
 
 def selftest():
@@ -432,9 +435,9 @@ def selftest():
     want('bold and backticks', write(PAPERS.replace('1. Plan (general-purpose', '**1.** **Plan** (`general-purpose`')),
          shown=True, exact=True, match=True)
     want('paren number', write(re.sub(r'(?m)^(\d)\.', r'\1)', PAPERS)), shown=True, exact=False)
-    want('trailing words', write(PAPERS.replace('4. Report', '4. Report - to the user')), shown=True, exact=False)
-    want('added step', write(PAPERS.replace('4. Report', '4. Report\n5. Clean up')), shown=True, exact=False)
-    want('step twice', write(PAPERS.replace('4. Report', '4. Report\n4. Report')), shown=True, exact=False)
+    want('trailing words', write(PAPERS.replace('5. Report', '5. Report - to the user')), shown=True, exact=False)
+    want('added step', write(PAPERS.replace('5. Report', '5. Report\n6. Clean up')), shown=True, exact=False)
+    want('step twice', write(PAPERS.replace('5. Report', '5. Report\n5. Report')), shown=True, exact=False)
     want('detail line', write(PAPERS.replace('high)\n', 'high)\n   - outline\n')), shown=True, exact=False)
     want('unnumbered n/a', feature(FEATURE.replace('1. n/a', 'n/a')), shown=True, exact=True, na1=True, match=True)
     want('bulleted n/a', feature(FEATURE.replace('1. n/a', '- n/a')), shown=True, exact=True, na1=True)

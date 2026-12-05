@@ -16,7 +16,8 @@ diagnose.md
 2. Cause (gostack:root-cause)
 3. Fix (gostack:designer, opus, high; gostack:tdd; gostack:review) [if a change is needed]
 4. Measure again (gostack:review) [if the problem is a measured number]
-5. Report
+5. Gemini review (gostack:gemini-review) [if step 3 changed code]
+6. Report
 experiment.md
 1. Design (gostack:designer, opus, high)
 2. Prepare (gostack:experiment)
@@ -24,13 +25,15 @@ experiment.md
 4. Run (gostack:experiment; gostack:swarm; gostack:experimenter, sonnet, medium)
 5. Review the results (gostack:review)
 6. Root cause (gostack:root-cause) [if the result is far from the reference and the cause is unclear]
-7. Report
+7. Gemini review (gostack:gemini-review)
+8. Report
 feature.md
 1. Reference (general-purpose, sonnet, medium; gostack:experiment; gostack:review) [if a reference program exists]
 2. Design (gostack:designer, opus, high)
 3. Build (gostack:tdd; gostack:swarm; gostack:implementer, sonnet, medium)
 4. Review (gostack:review)
-5. Report
+5. Gemini review (gostack:gemini-review)
+6. Report
 investigate.md
 1. Search (gostack:swarm; general-purpose, sonnet, medium)
 2. Run (gostack:experiment; gostack:review) [if a run can settle an open question]
@@ -47,12 +50,14 @@ refactor.md
 3. Change (gostack:implementer, sonnet, medium)
 4. Prove equivalence (gostack:experiment; gostack:review)
 5. Review (gostack:review)
-6. Report
+6. Gemini review (gostack:gemini-review)
+7. Report
 write.md
 1. Plan (general-purpose, opus, high)
 2. Draft (general-purpose, sonnet, medium)
 3. Check (gostack:review)
-4. Report
+4. Gemini review (gostack:gemini-review)
+5. Report
 Agents: gostack:aggregator sonnet, medium; gostack:analyst sonnet, high; gostack:designer opus, high; \
 gostack:experimenter sonnet, medium; gostack:implementer sonnet, medium; gostack:reviewer opus, high
 """

@@ -54,6 +54,8 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 
 `tdd`, `review`, `root-cause`, `experiment`, `swarm` skill은 흐름이 부르는 단계입니다. 직접 불러도 됩니다.
 
+experiment · feature · refactor · diagnose · write 흐름은 마지막에 `agy`로 Gemini 4 Neon 검토를 한 번 합니다(`gemini-review` skill). Claude 검토자가 각 지적을 실행으로 증명합니다. `agy`에 닿지 못하면 보고에 그렇게 적습니다.
+
 `watch` skill은 오래 도는 작업(background, 프로젝트 launcher, 원격)을 지켜보고, 성공 · 실패 · 멈춤을 대화에 알립니다.
 
 `verify-notes` skill은 검증 방법(기기 id, doctor 명령, 실행 명령)에 대해 실행으로 확인한 짧은 메모를 `.gostack/verify/`에 남깁니다. 그래서 재시도할 때 다시 찾지 않고 메모를 읽습니다. 메모는 검증을 실행하는 단계(flow, `experiment` · `review` skill, implementer · experimenter agent)가 읽습니다. 일반 대화에서 메인 세션이 직접 점검하면 읽지 않습니다(인수 시험, 2026-12-02). lint는 크기와 형식만 검사하고 비밀값은 검사하지 않으므로, 비밀값을 적지 마세요.
@@ -61,7 +63,7 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 ## 토큰을 줄이는 방법
 
 - 대부분의 일은 Sonnet이 합니다. Opus와 Fable은 판단하는 지점에서만 씁니다.
-- 단위마다 검토는 한 번입니다. 다중 모델 panel과 같은 일의 병렬 후보는 없습니다.
+- 같은 일의 병렬 후보는 없습니다.
 - 기계적 검사(테스트, lint, 범위)는 모델이 아니라 스크립트로 합니다.
 - 하위 에이전트는 파일 경로를 받고 짧은 요약을 돌려줍니다. 자세한 내용은 `/tmp`의 notes 폴더에 쓰고, 작업이 끝나면 `summary*` 파일만 남깁니다.
 - 첫 재시도는 같은 에이전트를 이어서 씁니다. 그래서 모든 것을 다시 읽지 않습니다. 모델은 두 번째 실패 뒤에만 올립니다.

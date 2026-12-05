@@ -35,7 +35,6 @@ Make AI output trustworthy and easy for a human to understand. Spend tokens only
 - Outside `/gostack:go`, trivial work (a one-line change, or a question that 1-2 files answer) needs no agents and no review: do it yourself and run the check. Inside `/gostack:go`, no work is trivial.
 - Give subagents file paths, not file contents. Subagents write details to files and return a short summary with the path.
 - Run work in parallel only when the slices are independent.
-- Review each unit once. No multi-model panels.
 - Use scripts, not models, for mechanical checks: tests, lint, files changed outside the plan.
 - Each agent file sets its default model and effort. Raise effort one step for a risk area. Lower it one step for mechanical work. Never go above xhigh.
 - Risk areas: concurrency, numerical accuracy, security, data deletion, public API.

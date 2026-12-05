@@ -6,4 +6,5 @@ Use this for a paper, a report, a design note, or a reply to reviewers. For a re
 2. Draft: a `general-purpose` agent with `model: sonnet, effort: medium`. Numbers, tables, and figures come from scripts that read the stored data, not from memory. Keep a copy of the data with its source next to the figure. Do not change text that the user did not ask to change. Report a mismatch between the data and the text instead of fixing it.
 3. Check: the `gostack:review` skill. The reviewer compares each claim with its source.
    If the review fails, send the findings to the drafter (SendMessage). Do not use the `gostack:tdd` skill. Then re-review as the review skill says.
-4. Report: the path of the document, the mismatches found, and the claims that have no source.
+4. Gemini review: the `gostack:gemini-review` skill.
+5. Report: the path of the document, the mismatches found, and the claims that have no source.

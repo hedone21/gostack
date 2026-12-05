@@ -56,6 +56,8 @@ Each agent file fixes its default model and effort. The main session changes the
 
 The skills `tdd`, `review`, `root-cause`, `experiment`, and `swarm` are the steps that flows call. You can also call them directly.
 
+The experiment, feature, refactor, diagnose, and write flows end with one Gemini 4 Neon review through `agy` (skill `gemini-review`). A Claude reviewer proves each finding by a run. If `agy` is not reachable, the report says so.
+
 The skill `watch` follows a long run (background, project launcher, remote) and reports its success, failure, or hang in the conversation.
 
 The skill `verify-notes` keeps short, proven notes on how to verify (device id, doctor command, commands) in `.gostack/verify/`, so a retry reads them instead of finding them again. The notes are read by the steps that run checks (flows, the `experiment` and `review` skills, the implementer and experimenter agents). A plain chat session that runs a check by itself does not read them (acceptance test, 2026-12-02). The lint caps their size and checks their format; it does not scan for secrets, so never write one.
@@ -63,7 +65,7 @@ The skill `verify-notes` keeps short, proven notes on how to verify (device id, 
 ## How it saves tokens
 
 - Sonnet does most of the work. Opus and Fable run only at judgment points.
-- One review per unit. No multi-model panels, no parallel candidates for the same task.
+- No parallel candidates for the same task.
 - Mechanical checks (tests, lint, scope) run as scripts, not as model calls.
 - Subagents get file paths and return short summaries. Details go to a notes folder in `/tmp`, and at the end of the task only the `summary*` files stay there.
 - The first retry continues the same agent, so it does not read everything again. The model is raised only after a second failure.

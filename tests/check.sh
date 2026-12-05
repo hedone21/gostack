@@ -73,5 +73,10 @@ for f in principle.md agents/experimenter.md skills/experiment/SKILL.md; do
   grep -qF 'gostack:watch' "$f" || err "$f: no pointer to gostack:watch"
 done
 
+# 10. Gemini review: the skill exists, is model-invocable, and names its script.
+[ -f skills/gemini-review/SKILL.md ] || err "skills/gemini-review/SKILL.md is missing"
+! grep -qx 'disable-model-invocation: true' skills/gemini-review/SKILL.md 2>/dev/null || err "skills/gemini-review/SKILL.md: must be model-invocable"
+grep -qF '${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py' skills/gemini-review/SKILL.md 2>/dev/null || err "skills/gemini-review/SKILL.md: no script path"
+
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail

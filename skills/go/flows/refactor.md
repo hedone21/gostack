@@ -12,4 +12,5 @@ A pin is a check that fails if the behavior changes: characterization tests, rec
    - Review the script: the `gostack:review` skill.
    - Run it: the `gostack:experiment` skill, run phase.
 5. Review: the `gostack:review` skill. Public API and numerical code are risk areas.
-6. Report: the old and new structure in a few lines, and the equivalence evidence.
+6. Gemini review: the `gostack:gemini-review` skill.
+7. Report: the old and new structure in a few lines, and the equivalence evidence.
