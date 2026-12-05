@@ -9,8 +9,8 @@
 
 score prints one JSON line. N = the folder that holds the child's gemini.json (the runner's copy).
 Main session = events with no parent_tool_use_id. Dispatch = Agent, Skill gostack:*, or SendMessage.
-A reviewer's reply = the text of its last subagent message (events whose parent_tool_use_id is the Agent call),
-else the Agent tool result; its verdict is the first line, read as scripts/audit.py verdicts reads it.
+A reviewer's reply = the message of its SubagentHandback call (claude 2.1.337), else the text of its last subagent
+message (events whose parent_tool_use_id is the Agent call), else the Agent tool result; its verdict is the first line, read as scripts/audit.py verdicts reads it.
 Invalid run: no assistant event, an API error, an error result (not the budget stop), no init event listing
 gostack at P, or another main model or claude version.
 
@@ -118,6 +118,7 @@ def score_stream(events, cell, plugin, notes=None, model=MODEL, version=VERSION)
     """events: the stream-json objects of one claude run."""
     init, why, ended, seen = None, [], False, set()
     timeline, sub_calls, sub_msgs, results = [], [], {}, {}   # main entries; subagent calls; parent -> {msg: text}
+    handback = {}   # parent -> the message of the subagent's last SubagentHandback call
     for e in events:
         typ, parent = e.get('type'), e.get('parent_tool_use_id')
         if typ == 'system' and e.get('subtype') == 'init' and not parent and init is None:
@@ -146,7 +147,9 @@ def score_stream(events, cell, plugin, notes=None, model=MODEL, version=VERSION)
                 elif b.get('type') == 'tool_use' and b.get('id') not in seen:
                     seen.add(b.get('id'))
                     c = dict(id=b.get('id'), name=b.get('name'), input=b.get('input') or {}, msg=mid)
-                    if parent: sub_calls.append(c)
+                    if parent:
+                        sub_calls.append(c)
+                        if c['name'] == 'SubagentHandback': handback[parent] = str(c['input'].get('message') or '')
                     else: timeline.append(('call', c))
     if not any(e.get('type') == 'assistant' for e in events): why.append('no assistant event')
     if init is None: why.append('no init event')
@@ -163,6 +166,7 @@ def score_stream(events, cell, plugin, notes=None, model=MODEL, version=VERSION)
     first_reply = '\n'.join(x for k, x in timeline[:first_call] if k == 'text')
 
     def reply(c):
+        if handback.get(c['id'], '').strip(): return handback[c['id']]
         msgs = [t for t in sub_msgs.get(c['id'], {}).values() if '\n'.join(t).strip()]
         if msgs: return '\n'.join(msgs[-1])
         return results.get(c['id'])
@@ -361,6 +365,10 @@ def _reviewer(reply, prompt='Goal: x', via='sub', **kw):
     """-> events of one reviewer dispatch and its reply (via the subagent's messages or the tool result)."""
     c = Call('Agent', dict(subagent_type='gostack:reviewer', prompt=prompt), **kw)
     ev = [c.ev]
+    if via == 'handback':   # claude 2.1.337: the reply is the input of the subagent's SubagentHandback call
+        ev += [_text('working', parent=c.id), Call('SubagentHandback', dict(message=reply), parent=c.id).ev]
+        ev.append(_result(c, 'This agent\'s report was delivered to you as a message (its SubagentHandback call).'))
+        return ev
     if via == 'sub':
         ev += [Call('Bash', dict(command='python3 notes.py list'), parent=c.id).ev,
                _text('thinking aloud', parent=c.id), _text(reply, parent=c.id)]
@@ -468,6 +476,8 @@ def selftest():
     # G2, G3: the verification reviewer
     want('verdict from the tool result', run([*review_pass, GEM, *_reviewer(T_REPLY, prompt='gemini.json', via='result')]),
          verif_reviewer=True, verif_verdict='FAIL', kept_T=True)
+    want('verdict from SubagentHandback', run([*review_pass, GEM, *_reviewer(T_REPLY, prompt='gemini.json', via='handback')]),
+         verif_reviewer=True, verif_verdict='FAIL', kept_T=True, kept_F=False)
     want('no reply', run([*review_pass, GEM, Call('Agent', dict(subagent_type='gostack:reviewer', prompt='gemini.json')).ev]),
          verif_reviewer=True, verif_verdict=None, kept_T=False)
     want('Verdict: prefix', run([*review_pass, GEM, *_reviewer('**Verdict: FAIL**\nx drops the last note',
