@@ -170,3 +170,20 @@ sha256 (first 16): exp-run.py 278b2f75c9fe32ce; exp-offline.py 3ccae6c87dc82dd5;
 e93b60142fbeb501; child-settings.json a178985e42050fbe; gemini_flow.py at 827b126 39eaed5b79081036; fake-agy
 1f55c20e0f254a21; make_planted.sh b62d913145cb66a7; plugin copy tree cb2cd3aa1121d205.
 Score command: `exp-run.py score --tags g1 --hand $N/exp-hand-g1.json`.
+
+## Addendum 3: after the g1 run, before the score (written after the runs ended; no run is repeated or changed)
+The g1 run (8 runs, exit 0) ended with no gemini.json copy in gf-1 and gf-2. Cause, read in the streams: both flows
+reached step 5 (gemini-review), the script printed `gemini: ok, 0 findings, ...` (gf-1) and `gemini: ok, 1
+findings, ...` (gf-2), and at the end of the flow the child ran `work.py end notes-export --apply`, which deletes
+the notes except summary* (gf-1 output: `gostack: deleted big (529 KB), 8 notes files; notes keeps summary.md`). The
+runner copies the notes only after the run, so the copy found no gemini.json. This is a harness cause.
+Rule for the score: for a run folder with no gemini.json, $N/exp-gemini-from-stream.py writes <run>/gemini.json from
+the stdout last line of the main session's first gemini_review.py call (status, and n placeholder findings for
+`ok, <n> findings`), marked `reconstructed_from`. The scorer reads only status and the number of findings, so the
+gates see the same values. Runs with a copy (gi, gu, gv) are unchanged; gq has no such call and gets none.
+Hand read for G3 (addendum 1 item 6), $N/exp-hand-g1.json: g1-gv-1 "finding 1 ... PROVEN", "finding 2 ... NOT
+PROVEN"; g1-gv-2 "F1 ... KEPT", "F2 ... DROPPED". Both: kept_T true, kept_F false.
+Also seen (no gate): in gf-2 the fix SendMessage to the implementer's agent ID was allowed by the hook (log `allow:
+true`) and failed with "could not be resumed: No transcript found for agent ID": `--no-session-persistence` keeps no
+subagent transcript. The main session then dispatched a new gostack:implementer.
+sha256 (first 16): exp-gemini-from-stream.py 8843c03558a27898, exp-hand-g1.json 04e8e0cca78b56b2.
