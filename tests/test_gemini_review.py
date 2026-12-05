@@ -35,6 +35,14 @@ def alive(pid):
     return state != "Z"
 
 
+def kill(pids):
+    for pid in pids:
+        try:
+            os.kill(pid, 9)
+        except OSError:
+            pass
+
+
 class Case(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="gemini test ")).resolve()  # the space exercises quoting
@@ -276,6 +284,51 @@ class Unreachable(Case):
         self.assertLess(time.monotonic() - start, 5)
         self.check_unreachable(r, "timeout after 1 s")
         pid = int(pidfile.read_text())
+        for _ in range(50):
+            if not alive(pid):
+                break
+            time.sleep(0.05)
+        self.assertFalse(alive(pid), f"child {pid} still runs")
+
+    def test_signal_kills_the_group(self):
+        import signal
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            with self.subTest(sig.name):
+                pidfile = self.tmp / f"{sig.name}.pids"
+                self.fake(f"""
+                    c = subprocess.Popen(["sleep", "300"])
+                    open({str(pidfile) + '.tmp'!r}, "w").write(f"{{os.getpid()}} {{c.pid}}")
+                    os.rename({str(pidfile) + '.tmp'!r}, {str(pidfile)!r})
+                    time.sleep(300)
+                """)
+                p = subprocess.Popen([sys.executable, str(SCRIPT), "--out", str(self.out), "--goal", "g",
+                                      "--finish", "f", "--range", "HEAD~1..HEAD"], cwd=self.repo, env=self.env,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                for _ in range(200):
+                    if pidfile.exists():
+                        break
+                    time.sleep(0.05)
+                pids = [int(x) for x in pidfile.read_text().split()]
+                self.addCleanup(kill, pids)
+                p.send_signal(sig)
+                p.wait(timeout=10)
+                for _ in range(50):
+                    if not any(alive(x) for x in pids):
+                        break
+                    time.sleep(0.05)
+                self.assertEqual([x for x in pids if alive(x)], [], "agy or its child still runs")
+
+    def test_normal_exit_kills_leftover_children(self):
+        pidfile = self.tmp / "child.pid"
+        self.fake(f"""
+            c = subprocess.Popen(["sleep", "300"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            open({str(pidfile)!r}, "w").write(str(c.pid))
+            print({ok_answer([])!r})
+        """)
+        r = self.run_script("--range", "HEAD~1..HEAD")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        pid = int(pidfile.read_text())
+        self.addCleanup(kill, [pid])
         for _ in range(50):
             if not alive(pid):
                 break

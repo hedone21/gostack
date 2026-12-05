@@ -173,8 +173,15 @@ def first_line(text):
     return ""
 
 
+def kill_group(pgid):
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 def call_agy(argv, cwd, timeout):
-    """("ok", stdout) or ("unreachable", reason). On timeout, kill agy's whole process group."""
+    """("ok", stdout) or ("unreachable", reason). On any exit (timeout, signal, error), kill agy's process group."""
     try:
         p = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, start_new_session=True)
@@ -183,16 +190,15 @@ def call_agy(argv, cwd, timeout):
     try:
         out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        kill_group(p.pid)
         try:
             p.communicate(timeout=5)
         except subprocess.TimeoutExpired:  # a process outside the group still holds the pipes
             pass
         p.wait()
         return "unreachable", f"timeout after {timeout} s"
+    finally:
+        kill_group(p.pid)
     out = out.decode(errors="replace")
     err = err.decode(errors="replace")
     try:
@@ -283,6 +289,11 @@ def main(argv=None):
         if d != root and root not in d.parents and d not in add_dirs:
             add_dirs.append(d)
 
+    def stop(sig, _frame):
+        raise SystemExit(128 + sig)
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGHUP, stop)
     before = snapshot(cwd, paths)
     status, text = call_agy(agy_argv(prompt, a.timeout, add_dirs), cwd, a.timeout)
     diff = changed(before, snapshot(cwd, paths), cwd)
