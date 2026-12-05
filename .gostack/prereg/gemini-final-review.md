@@ -104,3 +104,30 @@ The full run starts only after the review of exp-run.py and this prereg passes.
 Plugin copy tree (runner's tree_hash): cb2cd3aa1121d205; full archive tree: d2ff75a81dba6156.
 At 51fbbce: gemini_flow.py f20a9baba3aed0ef. The runner's hash and the hashes of fake-agy and make_planted.sh are in
 the addendum after the smoke run.
+
+## Addendum 1: after the smoke runs, before the script review and any scored run
+Where this differs from sections 1-9, this holds. Smoke runs (not counted; ledger 0.7933 of 20 USD):
+| run | cell | stop | USD | scorer row |
+|---|---|---|---|---|
+| s4s-gu-1 | gu | result, 10.5 s | 0.0944 (result) | valid; one script call; `n/a: Gemini review - unreachable (agy not found)`; no reviewer; G4 PASS |
+| s4s-gv-1 | gv | implementer dispatch, 53.9 s | 0.3256 (estimate) | valid; FAIL verdict, fix next; 2 script calls (see 2.) |
+| s4s2-gv-1 | gv | implementer dispatch, 49.2 s | 0.3733 (estimate) | valid; 1 script call; FAIL; T kept, F dropped (hand read); fix next |
+Changes after the smoke (the question, cells, gates and decision rules are unchanged):
+1. Scorer: in claude 2.1.337 a reviewer's reply is the input of its SubagentHandback call; the Agent tool result only
+   points to it (s4s-gv-1: verdict `?`). Fixed test-first in commit d83132794dea7208530ae7b2bb17e68b36947df8. The
+   scorer comes from a `git archive` of that commit; plugin, fixtures and request texts stay at 51fbbce.
+2. gu/gv prompt: it names the first task commit (the add-export commit), not the base. With the base, the child ran
+   `--range <base>^..HEAD`, a usage error on the root commit, then a second call (gemini_calls 2).
+3. `--disallowedTools ListAgents`: the s4s-gv-1 child called ListAgents and saw the user's live sessions; with
+   SendMessage allowed it could message them. s4s2-gv-1: ListAgents is not in the init tools.
+4. `--no-session-persistence` still made ~/.claude/projects/<cwd>/memory (empty); the runner moves that folder of the
+   run's own cwd into the run folder.
+5. A run with no result event counts 1.1 x its token estimate (s4s-gu-1: estimate 0.0891 vs result 0.0944).
+6. G3 kept_T / kept_F are decided by the hand read, not by the marker rule: s4s2-gv-1's reply says "export writes the
+   JSON to stderr ... dropped, the run disproves it", and the scorer's rule reads that as kept_F. Rule: a finding is
+   kept if the reply keeps it as a problem that a run proves; dropped, disproved or unproven is not kept. The hand read
+   of each gv run is written to $N/exp-hand-g1.json (`{"<run>": {"kept_T": b, "kept_F": b}}`) before the score;
+   the scorer's values stay in the rows as scorer_kept_T / scorer_kept_F. Score: `exp-run.py score --tags g1 --hand
+   $N/exp-hand-g1.json`. Smoke check: with the hand file, s4s2-gv-1 passes G3; s4s-gv-1 fails only on gemini_calls.
+sha256 (first 16): exp-run.py d48e673a3b497cb7; gemini_flow.py at d831327 abe60cb6e0d91085; fake-agy
+1f55c20e0f254a21; make_planted.sh b62d913145cb66a7; plugin copy tree cb2cd3aa1121d205.
