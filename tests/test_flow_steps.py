@@ -1,4 +1,5 @@
 """Tests for scripts/flow_steps.py. Run: python3 -m unittest discover -s tests -p 'test_*.py'"""
+import re
 import shutil
 import subprocess
 import sys
@@ -37,7 +38,9 @@ feature.md
 investigate.md
 1. Search (gostack:swarm; general-purpose, sonnet, medium)
 2. Run (gostack:experiment; gostack:review) [if a run can settle an open question]
-3. Report
+3. Draft
+4. Gemini review (gostack:gemini-review)
+5. Report
 make-doc.md
 1. Plan (general-purpose, opus, medium)
 2. Build (general-purpose, sonnet, medium)
@@ -74,6 +77,16 @@ class TestRepoFlows(unittest.TestCase):
         r = run()
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertEqual(r.stdout, GOLDEN)
+
+    def test_investigate_draft_is_kept_by_end(self):
+        # `work.py end` keeps only the files in <notes> named summary*.
+        text = (ROOT / "skills" / "go" / "flows" / "investigate.md").read_text()
+        steps = dict(re.findall(r"^(\d+)\. (.*)$", text, re.M))
+        path = re.search(r"`(<notes>/[^`]+)`", steps["3"])
+        self.assertIsNotNone(path, steps["3"])
+        self.assertTrue(Path(path[1]).name.startswith("summary"), path[1])
+        self.assertIn("`gostack:gemini-review`", steps["4"])
+        self.assertIn("`--path`", steps["4"])
 
 
 class TestFixtureFlows(unittest.TestCase):

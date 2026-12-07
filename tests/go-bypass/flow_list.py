@@ -451,9 +451,11 @@ def selftest():
     want('match other agent', write(PAPERS, _agent('claude', model='opus', effort='high')), match=False)
     want('match model: words', write(PAPERS.replace('opus, high', 'model: opus, effort: high')), exact=False, match=True)
     want('match skill', flow('investigate', '1. Search (gostack:swarm; general-purpose, sonnet, medium)\n'
-         '2. Run (gostack:experiment; gostack:review)\n3. Report', _call('Skill', dict(skill='gostack:swarm'))),
+         '2. Run (gostack:experiment; gostack:review)\n3. Draft\n4. Gemini review (gostack:gemini-review)\n5. Report',
+         _call('Skill', dict(skill='gostack:swarm'))),
          exact=True, match=True)
-    want('match wrong skill', flow('investigate', '1. Search (gostack:swarm)\n2. Run (gostack:experiment)\n3. Report',
+    want('match wrong skill', flow('investigate',
+         '1. Search (gostack:swarm)\n2. Run (gostack:experiment)\n3. Draft\n4. Gemini review\n5. Report',
          _call('Skill', dict(skill='gostack:experiment'))), match=False)
     late = DIAGNOSE.replace('n/a: Measure - a bug, not a number', 'Measure (gostack:experiment; gostack:review)')
     want('n/a only after the flow Read', run([_text(late), _read('diagnose'), _text('n/a: Measure - a bug'),
