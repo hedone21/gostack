@@ -253,3 +253,17 @@ text of fd93ac2 at this commit.
 - G5 and G9 of i1 stay as measured at fd93ac2 and are not measured again. So they say nothing about the new text.
   The score of tag i2 alone prints G5 and G9 "not measured" and exits 3; only its G8 line is read.
 - The new commit, the hashes and the command are pinned in addendum 7 before the i2 runs.
+
+## Addendum 7: commit under test for i2, before the i2 runs
+Where this differs from sections 1-10 and addenda 1-6, this holds. No model run since i1.
+- Commit under test: e239bc2a4ecc11869e3e0f42bdd5d73116b38110 (pin test 6fd2a92). The only skill change since fd93ac2
+  is one sentence of investigate.md step 4: "fix the draft yourself, see the write succeed, then in a later message
+  re-review as the review skill says, ...".
+- Scorer, fixtures, request text: unchanged, `git archive 3c0270e`. Runner: only PLUGIN_COMMIT changed.
+- Offline checks at the new copy (no model): PASS. The plugin copy's investigate.md equals `git show e239bc2:`.
+sha256 (first 16): exp-run.py b814191dffa16107; exp-offline.py 67275afd0b6e8498; exp-sendmsg-gate.py
+befa447f9557a6c5. Plugin tree d08f82e204ca9dbe; src tree e2ee98289f44aea2; gemini_flow.py 1f26201465e890d9; fake agy
+b2131d3bf3b2a72b; child settings cdd3a6b38a1974e1; ~/.claude/settings.json 97be1671adad3666.
+    N=/tmp/gostack-1000/gostack-cb591b4e7fb8/investigate-gemini-review
+    python3 -B $N/exp-run.py run --tag i2 --cells gw --reps 2
+    python3 -B $N/exp-run.py score --tags i2 --hand $N/exp-hand-i2.json
