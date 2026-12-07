@@ -212,3 +212,6 @@ Where this differs from sections 1-10 and addenda 1-4, this holds. No model run 
 sha256 (first 16), replacing earlier ones: exp-run.py 0620e94d1e62a772; exp-offline.py 67275afd0b6e8498;
 exp-sendmsg-gate.py befa447f9557a6c5. Plugin tree 967138134dc47807; src tree e2ee98289f44aea2; gemini_flow.py
 1f26201465e890d9; fake agy b2131d3bf3b2a72b; child settings cdd3a6b38a1974e1; ~/.claude/settings.json 97be1671adad3666.
+gl smoke (not counted; ledger 1.8678 of 10 USD): is2-gl-1, result after 38 s, 0.1461 USD, valid; one script call; the
+log was copied to <big>/train.log and the copy sent (not the live log, which grew to 127 lines); `gemini: ok, 0
+findings`; all G9 conditions hold. One fake agy call; the real binary is unchanged.
