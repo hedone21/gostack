@@ -54,7 +54,7 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 
 `tdd`, `review`, `root-cause`, `experiment`, `swarm` skill은 흐름이 부르는 단계입니다. 직접 불러도 됩니다.
 
-experiment · feature · refactor · diagnose · write 흐름은 마지막에 `agy`로 Gemini 4 Neon 검토를 한 번 합니다(`gemini-review` skill). Claude 검토자가 각 지적을 실행으로 증명합니다. `agy`에 닿지 못하면 보고에 그렇게 적습니다.
+experiment · feature · refactor · diagnose · write · investigate 흐름은 마지막에 `agy`로 Gemini 4 Neon 검토를 한 번 합니다(`gemini-review` skill). investigate에서는 Gemini가 답변 초안과 그 답변이 인용한 로컬 파일(프로젝트 밖 파일 포함)을 읽습니다. Claude 검토자가 각 지적을 실행으로 증명합니다. `agy`에 닿지 못하면 보고에 그렇게 적습니다.
 
 `watch` skill은 오래 도는 작업(background, 프로젝트 launcher, 원격)을 지켜보고, 성공 · 실패 · 멈춤을 대화에 알립니다.
 

@@ -56,7 +56,7 @@ Each agent file fixes its default model and effort. The main session changes the
 
 The skills `tdd`, `review`, `root-cause`, `experiment`, and `swarm` are the steps that flows call. You can also call them directly.
 
-The experiment, feature, refactor, diagnose, and write flows end with one Gemini 4 Neon review through `agy` (skill `gemini-review`). A Claude reviewer proves each finding by a run. If `agy` is not reachable, the report says so.
+The experiment, feature, refactor, diagnose, write, and investigate flows end with one Gemini 4 Neon review through `agy` (skill `gemini-review`). In investigate, Gemini reads the draft answer and the local files that it cites, also files outside the project. A Claude reviewer proves each finding by a run. If `agy` is not reachable, the report says so.
 
 The skill `watch` follows a long run (background, project launcher, remote) and reports its success, failure, or hang in the conversation.
 
