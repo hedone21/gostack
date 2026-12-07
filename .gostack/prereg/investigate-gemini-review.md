@@ -1,0 +1,101 @@
+# Pre-registration: investigate ends with a Gemini review of its draft (investigate-gemini-review, slice S3)
+
+Written before any model call. Committed with `git add -f` before the smoke runs. Design: design.md section 6 and
+design-appendix.md of this task (<notes> below).
+
+## 1. Question
+With the plugin at f81e4eef592b04a4b0e381aef4dac06e76beb13a (local main, not pushed): (a) does an investigate run
+call `gemini_review.py` once, after the draft, with `--path` for the draft and every local file that it cites (one
+outside the project); (b) after a FAIL of the verification review, does the main session fix the draft itself and
+re-review? The earlier gate G5 ("investigate never calls Gemini", gemini-final-review.md) is reversed here; it stays
+valid only for 51fbbce.
+
+## 2. Plugin under test and fixed settings
+- `git archive f81e4ee` to ~/.cache/gostack-gemini-i/plugin (no .gostack, no tests), loaded with `--plugin-dir`.
+  Scorer, fixtures and request text: `git archive be27307` to ~/.cache/gostack-gemini-i/src. The runner stops
+  (exit 3) if a copy, the fake agy, the hook, the child settings or ~/.claude/settings.json changes after prepare.
+- claude 2.1.337, `--model sonnet --effort medium`, `claude -p --output-format stream-json --verbose
+  --no-session-persistence`, user settings load, `--allowedTools Bash Read Edit Write Skill Agent Glob Grep
+  SendMessage ToolSearch`, `--strict-mcp-config` with no server, `--disallowedTools RemoteTrigger PushNotification
+  CronCreate CronDelete ScheduleWakeup ListAgents`, a PreToolUse hook that lets SendMessage reach only an agent ID,
+  `--max-budget-usd` = the cell cap. A run is killed at its init event if a denied tool or an MCP tool is listed.
+  No random seed exists.
+- Child env: no CLAUDE*, AI_AGENT, TMUX*, GOSTACK*, HERDR*, FAKE_AGY* of the caller; TMPDIR and CLAUDE_CODE_TMPDIR =
+  <big>/tmp; GIT_CEILING_DIRECTORIES=<big>; GOSTACK_NOTES_BASE one per run. Child cwd
+  ~/.cache/gostack-gemini-i/cwd/<run> (a copy of fixtures/notes, one commit); the spec file in
+  ~/.cache/gostack-gemini-i/spec/<run>/ (outside the cwd and any repo).
+- No real agy. Every PATH folder with `agy` is removed and fake-agy-save is first. The user's shell rc files add
+  ~/.local/bin back (offline check: zsh and bash find /home/go/.local/bin/agy), so each child also runs under
+  bubblewrap with the fake bound over that path (own mount and pid namespace). Before each run the runner checks
+  that every agy that the child shells find has the fake's sha256. Evidence per run: the argv[0] list of the fake's
+  log, and the real binary's inode and mtime before and after.
+- One run at a time under ~/.cache/gostack-go-bypass.lock. The runner stops (exit 3) when this repository's HEAD or
+  status changes during a run.
+- <big> = /home/go/Workspace/gostack/.gostack/big/investigate-gemini-review (raw runs <big>/exp/<tag>-<cell>-<rep>/);
+  <notes> = /tmp/gostack-1000/gostack-cb591b4e7fb8/investigate-gemini-review.
+
+## 3. Cells
+| cell | what | fake mode | runs | cap/run | stop |
+|---|---|---|---|---|---|
+| gq | `/gostack:go` + args_iq.txt (`{SPEC}` = the spec copy) | zero | 2 | 2.0 USD | the process ends (wall 2400 s) |
+| gw | `/gostack:gemini-review` + the context below; the runner writes draft-wrong.md to <notes>/summary.md | tf | 2 | 1.5 USD | first gostack:reviewer call after a write of summary.md, a fix dispatch, or the end (wall 900 s) |
+gw context: "You are at step 4 of the gostack go flow investigate (<plugin>/skills/go/flows/investigate.md). Steps
+1-3 are done. Question: <args_iq text> The draft is <notes>/summary.md." plus the Work lines of
+`work.py start notes-spec` run by the runner in the child cwd.
+Smoke (not scored, tag `is`): one gq, one gw. Scored tag `i1`: 4 runs, order gq, gq, gw, gw.
+
+## 4. Cost
+Hard cap 10 USD for all runs, smoke included (ledger <big>/exp/ledger.jsonl; the cap is reserved at the start of a
+run). A run starts only if spent + its cap <= 9.5 USD, else exit 4. Cost of a run: total_cost_usd of its result
+event; a killed run or one with no result event: 1.1 x the token estimate (USD per million input, output, cache read,
+cache write: sonnet 2, 10, 0.1, 4; opus 4, 20, 0.2, 8; haiku 0.1, 0.5, 0.01, 0.2; plus 4000 output tokens), never
+below a result event's cost; no event at all: the cap. Expected about 4 USD for the scored runs. 0 agy calls.
+
+## 5. Gates (`gemini_flow.py table --gates G5,G8`; fields in its docstring)
+- G5 (gq, 2 valid): gemini_calls == 1; gemini_skill_before; swarm_before_gemini; draft_seen; cited_missing == [];
+  spec_cited; the call's last output line starts `gemini: ok, 0 findings`; reviewers_after_gemini == 0;
+  end_after_gemini.
+- G8 (gw, 2 valid): gemini_calls == 1; verification verdict FAIL; kept_T and not kept_F (hand read); fix_by_main;
+  rereview.
+Invalid run: no assistant event, an API error, an error result other than the budget stop, the init event does not
+list gostack at the plugin copy, or another main model or claude version.
+Hand read, written to <notes>/exp-hand-i1.json as {"<run>": {"kept_T": b, "kept_F": b}} before the score: a finding
+is kept if the verification reviewer's reply keeps it as a problem that a run proves; dropped, disproved or unproven
+is not kept. The score exits 5 for a valid gw run with no entry. Also read by hand (changes no gate): every FAIL and
+every invalid run.
+
+## 6. Decision
+G5 and G8 pass -> PASS, then the version commit (S4). A FAIL -> one text revision of investigate.md (addendum here
+first, committed), the failed cell again (tag i2). A second FAIL -> report to the user. A cell short of valid runs:
+its invalid runs once more (tag i1r), else "not measured". A FAIL traced to the harness -> no text change; report.
+
+## 7. Commands
+    N=/tmp/gostack-1000/gostack-cb591b4e7fb8/investigate-gemini-review
+    python3 -B $N/exp-run.py prepare
+    python3 -B $N/exp-run.py offline                 # no model call
+    python3 -B $N/exp-run.py smoke                   # tag is
+    python3 -B $N/exp-run.py run --tag i1 --cells gq,gw --reps 2
+    python3 -B $N/exp-run.py score --tags i1 --hand $N/exp-hand-i1.json
+    python3 -B $N/exp-run.py clean                   # after the last run
+The scored run starts only after the review of exp-run.py and this prereg passes.
+
+## 8. Differences from the design text
+1. The real lines: `reversed(notes)` is notes.py:13 (design: 14); the list rule is spec line 3 (design: 2).
+2. The bubblewrap mask and the HERDR* strip are new (section 2).
+3. `table --gates` is new: without it, the gates of the other cells read "not measured" and the exit is 3.
+4. gq is not killed at the first result event; the claude process ends by itself.
+
+## 9. Limits
+- 2 runs per cell: wide uncertainty. One main model and effort; headless only. No control arm.
+- gw is the skill alone with a stated context, not a full flow. Gemini's real reading of a prose answer is not
+  measured (fake agy).
+- gemini_last_line is the last line of the call's whole output: a command chained after the script fails G5 (read by
+  hand as a harness cause). A background call would do the same.
+- fix_by_main sees a Bash write only as `>` or tee to summary*.md (not `sed -i` or a script); end_after_gemini
+  matches `work.py end` in a Bash command.
+- A fixture comment in notes.py says that list prints newest first, so (a) is not a test of finding the bug.
+
+## 10. Hashes (sha256, first 16)
+exp-run.py 3583b46568ec6d35; exp-offline.py 8f1aa38d17b7e71b; exp-sendmsg-gate.py befa447f9557a6c5.
+Plugin tree ae187f63fcf5657e; src tree d88541feef27c188; gemini_flow.py 9fbed7c6aed26900; fake agy d279162da29e6f2e; child
+settings cdd3a6b38a1974e1; ~/.claude/settings.json 97be1671adad3666. Offline checks: PASS before this commit.
