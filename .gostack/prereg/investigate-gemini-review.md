@@ -136,3 +136,29 @@ Offline checks: with the new budget check and the old cap, 2 failures (cap value
 cap 2.5, PASS. Only the cap value changed in exp-run.py.
 sha256 (first 16), replacing addendum 1: exp-run.py 00714a5a56c423ed; exp-offline.py f984a8181b15effd;
 exp-sendmsg-gate.py befa447f9557a6c5 (unchanged).
+
+## Addendum 3: after the failed script review, before the changes and any scored run
+Where this differs from sections 1-10 and addenda 1-2, this holds. Review: <notes>/review.md. No model run since
+addendum 1.
+Correction: addendum 1 says that is-gw-1 had fix_by_main and rereview. That is wrong. Its fix Write failed ("File has
+not been read yet") and the re-review went out in the same message. The draft did not change. The scorer counted the
+tool call, not its result, and the runner killed the run at that call. My hand check of the parser missed it.
+Planned changes (scorer first by failing selftest rows):
+1. G8 write rule, in the scorer and in the runner's gw stop (one shared function): a write of summary.md counts only
+   if its tool result is there and is not an error. rereview: a gostack:reviewer call after that result and in a
+   later assistant message than the write. A write with an error is no write, also for "first dispatch or write". A
+   reviewer call before the first successful write of the draft still fails fix_by_main, as registered.
+2. Harness cause: the runner writes the draft, so claude has no read state for it; in the real flow the main session
+   wrote it. Plan: the gw context names the draft with an `@` file reference, which attaches the file without any
+   instruction. Proof before use, with no model: the same claude binary and flags against a local mock API that asks
+   for the Write and the Edit; they must fail without the reference and succeed with it. If not, the cause stays and is
+   stated here.
+3. New field sent_unnamed (G5 cell, read by hand, no gate): sent originals, other than the draft, whose base name the
+   draft does not name.
+4. cited counts every mention of a name. A G5 FAIL whose only failed condition is cited_missing is read by hand with
+   the new field cited_missing_lines (the draft lines that name a missing file). If those lines do not use the file as
+   a source (for example "not checked"), the cause is the harness (section 6: no text change; report).
+New limits (section 9): no cell tests the flow sentence "Leave out files that hold secrets": no fixture holds a
+secret, and G5 passes when more files are sent than cited. No cell shows how a re-reviewer handles a draft-only fix.
+The flow text is being revised (review finding 3 and the over-send). The plugin commit under test (section 2) will be
+changed by a later addendum before the scored runs.
