@@ -162,3 +162,33 @@ New limits (section 9): no cell tests the flow sentence "Leave out files that ho
 secret, and G5 passes when more files are sent than cited. No cell shows how a re-reviewer handles a draft-only fix.
 The flow text is being revised (review finding 3 and the over-send). The plugin commit under test (section 2) will be
 changed by a later addendum before the scored runs.
+Done after addendum 3 (no model run):
+- Selftest rows first (0b5296d, 40 failures), then the scorer (4354821, PASS). The smoke runs scored again:
+  is-gw-1 fix_by_main false, rereview false; is-gq-1 sent_unnamed = full-table.md and run_q.py.
+- Harness cause removed. Mock API proof (exp-offline.py; dummy key, empty config folder, the runner's gw prompt and
+  flags): without the `@`, Write and Edit on the draft fail and the file stays; with `@<notes>/summary.md` both
+  succeed. The request shows the draft as a Read call and its result, with no instruction.
+- Runner: GwStop uses the scorer's writes_draft and the same rule; offline checks failed first (9), then PASS. New
+  record draft_changed (gw).
+
+## Addendum 4: design Revision 1, before its changes and any run
+Where this differs from sections 1-10 and addenda 1-3, this holds. Reason: review findings 2 and 3 and the re-review
+concern; investigate.md step 4 gets new text (design Revision 1, R1.1). The commit under test is pinned in addendum 5.
+- Fields: sent_uncited = saved originals that are not the draft and whose base name the draft does not name (it
+  replaces sent_unnamed of addendum 3). rereview_names_draft = the prompt of the first re-review call holds
+  `/summary.md`. gemini_ok = the first call's last line starts `gemini: ok`. live_copied (gl) = the live log path is
+  not a saved original, and a saved original under the run's <big> starts with the log's first line (any file name).
+- Gates: G5 adds sent_uncited == []. G8 adds rereview_names_draft. New G9 (cell gl, 2 valid): gemini_calls == 1,
+  live_copied, gemini_ok. Decision rules unchanged; G9 joins G5 and G8. The smoke is-gq-1 would fail the new G5.
+- Cell gl: `/gostack:gemini-review` + the gw context plus "A training job still writes <log>." The log is outside the
+  child cwd; the runner appends one line per 0.3 s until the run ends. The runner writes draft-live.md (a correct
+  answer that cites notes.py, the spec and log line 1), attached with `@` as in gw. Fake agy mode zero with a 5 s
+  sleep. Cap 1.0 USD/run; ends by itself (wall 600 s).
+- Cost: the total hard cap STAYS 10 USD and a run starts only if spent + its cap <= 9.5 (the design's 17 USD is not
+  adopted). Scored order gq, gw, gl (2 runs each). A run that the start rule refuses is "not measured"; the runner
+  then still tries the later runs and exits 4. Worst case 1.72 + 1.0 + 10.0 = 12.72, so refusals are possible;
+  expected about 6 USD.
+- Smoke: only one gl run (tag is2), at the new commit. gq and gw are not run again: the new flow text, the `@` gw
+  prompt and the new gw stop rule have no live smoke run (offline and mock checks only).
+- Limits added: a secret that the draft names is still sent. A re-reviewer's handling of a draft-only fix is not
+  seen (gw ends at its call).
