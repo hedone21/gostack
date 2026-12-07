@@ -238,3 +238,18 @@ Stale: <notes>/exp-table-is.md and <big>/exp/score-is.jsonl still show is-gw-1 w
 addendum 3 holds.
 sha256 (first 16): exp-hand-i1.json a1db4ec259acc621; exp-draftchange.py d2174973aee5faed
 (written after the review, used for no gate).
+
+## Addendum 6: after the i1 result, before the text change and any further run
+Where this differs from sections 1-10 and addenda 1-5, this holds. No model run since i1. investigate.md is still the
+text of fd93ac2 at this commit.
+- User's decision (relayed by the caller of this experiment) after the G8 FAIL: revise the investigate.md step 4
+  text once. The added rule: the re-review is called only after the session has seen the fix write succeed.
+- This departs from section 6 and from the i1 Result, which read the cause as the gate rule and said "no text
+  change". The text change is made after seeing the i1 runs.
+- G8 and all gates, the scorer, the runner's rules and the fixtures are unchanged. The i1 G8 result stays FAIL.
+- Rerun: cell gw only, 2 runs, tag i2, at the new commit. A second G8 FAIL goes to the user (section 6).
+- Cost: the total hard cap stays 10 USD (4.4382 spent); a run starts only if spent + its cap <= 9.5. gw cap 1.5:
+  at most 4.4382 + 3.0 = 7.4382.
+- G5 and G9 of i1 stay as measured at fd93ac2 and are not measured again. So they say nothing about the new text.
+  The score of tag i2 alone prints G5 and G9 "not measured" and exits 3; only its G8 line is read.
+- The new commit, the hashes and the command are pinned in addendum 7 before the i2 runs.
