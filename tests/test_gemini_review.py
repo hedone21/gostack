@@ -318,6 +318,20 @@ class Ok(Case):
         for line in prompt.splitlines():
             self.assertLessEqual(line.count(f"{w}/in/"), 1, line)
 
+    def test_same_name_from_two_folders(self):
+        docs = []
+        for d in ("a", "b"):
+            (self.repo / d).mkdir()
+            docs.append(self.repo / d / "README.md")
+            docs[-1].write_text(f"{d}\n")
+        r = self.run_script("--path", "a/README.md", "--path", "b/README.md")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        call = self.calls()[0]
+        self.assertEqual(call["in"], {"0-README.md": "a\n", "1-README.md": "b\n"})
+        prompt, w = self.flag(call["argv"], "-p"), call["cwd"]
+        for i, doc in enumerate(docs):
+            self.assertIn(f"{w}/in/{i}-README.md (copy of {doc})\n", prompt)
+
     def test_15_out_symlink_is_replaced(self):
         target = self.tmp / "F"
         target.write_text("keep\n")
@@ -634,6 +648,13 @@ class Usage(Case):
 
     def test_11_missing_path(self):
         self.check_usage(self.run_script("--path", "missing.md"))
+
+    def test_path_with_line_or_url(self):
+        for spec in ("a.txt:14", "https://x/y"):
+            with self.subTest(spec):
+                r = self.run_script("--path", spec)
+                self.check_usage(r)
+                self.assertEqual(self.last(r), f"gemini: usage - --path {self.repo / Path(spec)} is not a file")
 
     def test_path_is_a_folder(self):
         self.check_usage(self.run_script("--path", "."))
