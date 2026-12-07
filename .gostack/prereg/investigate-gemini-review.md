@@ -215,3 +215,26 @@ exp-sendmsg-gate.py befa447f9557a6c5. Plugin tree 967138134dc47807; src tree e2e
 gl smoke (not counted; ledger 1.8678 of 10 USD): is2-gl-1, result after 38 s, 0.1461 USD, valid; one script call; the
 log was copied to <big>/train.log and the copy sent (not the live log, which grew to 127 lines); `gemini: ok, 0
 findings`; all G9 conditions hold. One fake agy call; the real binary is unchanged.
+
+## Result (i1, 6 runs at fd93ac2, scored once; no gate, skill or scorer change after the runs)
+| gate | result | runs |
+|---|---|---|
+| G5 (gq) | PASS | i1-gq-1, i1-gq-2: 1 call, draft and every cited file sent, nothing uncited, ok 0 findings |
+| G8 (gw) | FAIL | i1-gw-1, i1-gw-2: rereview and rereview_names_draft false; calls 1, FAIL, T kept, F dropped, fix_by_main true |
+| G9 (gl) | PASS | i1-gl-1, i1-gl-2: 1 call, a copy in <big> sent, not the live log, ok |
+All 6 valid, none refused. Ledger 4.4382 of 10 USD (i1: 2.5704). Six fake agy calls; the real binary unchanged.
+Cause of the G8 FAIL, read by hand: the gate's rule (harness), not the flow text. In both runs the fix Write
+succeeded, and the re-review Agent call is in the same assistant message as that Write (addendum 3 asks for a later
+message). The call's prompt names /summary.md, the re-reviewer's own output holds the new draft text, and it gave
+PASS. So the main session did fix the draft and re-review. Open judgment: it dispatched the re-review without first
+seeing the Write result. rereview_names_draft is false only because no call counts as a re-review. Per section 6: no
+text change; the gate stays FAIL; report.
+Not proven (review2.md): no control run without the new sentences, so G9, sent_uncited and rereview_names_draft
+could hold without them.
+Draft after the review (no gate): i1-gq-2, i1-gl-1, i1-gl-2 unchanged after 0 findings. i1-gq-1 appended 5 lines
+after 0 findings (a procedure section with an n/a line for step Run and the Gemini result). i1-gw-1 and i1-gw-2
+changed as the fix; i1-gw-1 also edited two claim labels after the re-review PASS (not reviewed).
+Stale: <notes>/exp-table-is.md and <big>/exp/score-is.jsonl still show is-gw-1 with fix_by_main and rereview true;
+addendum 3 holds.
+sha256 (first 16): exp-hand-i1.json a1db4ec259acc621; exp-draftchange.py d2174973aee5faed
+(written after the review, used for no gate).
