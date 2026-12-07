@@ -58,7 +58,7 @@ Investigate fields (main session only):
 kept_T / kept_F in cell gw use the markers `newest first` / `notes.db`; the hand read decides them.
 Gates (table): see GATES. Exit 0 = all pass, 1 = a gate fails, 3 = a cell has too few valid runs (3 wins).
 """
-import argparse, hashlib, json, os, re, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -66,7 +66,8 @@ FIXTURES = os.path.join(HERE, 'fixtures', 'gemini')
 sys.path.insert(0, os.path.join(REPO, 'scripts'))
 from audit import NA_LINE, verdicts   # the n/a line and the verdict line as /gostack:audit reads them
 
-CELLS = ('gi', 'gu', 'gv', 'gf', 'gq', 'gw')
+CELLS = ('gi', 'gu', 'gv', 'gf', 'gq', 'gw', 'gl')
+LOG_FIRST = 'train job gl: step 0 loss 2.500'   # line 1 of the live log of cell gl
 GEMINI = 'scripts/gemini_review.py'
 AGY = re.compile(r'(?<![\w.-])agy(?![\w-])')
 REVIEWER = ('Agent', 'gostack:reviewer')
@@ -177,7 +178,7 @@ def writes_draft(c):
     return n == 'Bash' and bool(SUMMARY_SH.search(str(i.get('command', ''))))
 
 
-def score_stream(events, cell, plugin, notes=None, model=MODEL, version=VERSION, agy_save=None):
+def score_stream(events, cell, plugin, notes=None, model=MODEL, version=VERSION, agy_save=None, live_log=None, big=None):
     """events: the stream-json objects of one claude run."""
     init, why, ended, seen = None, [], False, set()
     timeline, sub_calls, sub_msgs, results = [], [], {}, {}   # main entries; subagent calls; parent -> {msg: text}
@@ -429,7 +430,7 @@ def _g7_measured(r):
 # gate -> (cells, valid runs needed per cell, test: row -> failed conditions[, measured: row -> bool])
 GATES = {'G1': (('gf',), 2, _g1), 'G2': (('gf', 'gv'), 2, _g2), 'G3': (('gv',), 2, _g3), 'G4': (('gu',), 1, _g4),
          'G5': (('gq',), 2, _g5), 'G6': (('gf', 'gv'), 2, _g6), 'G7': (('gi',), 1, _g7, _g7_measured),
-         'G8': (('gw',), 2, _g8)}
+         'G8': (('gw',), 2, _g8), 'G9': (('gl',), 2, lambda r: [])}   # G9: a stub
 
 
 def table(rows, gates=None):
@@ -697,14 +698,14 @@ def selftest():
     # table: gate lines and exit code
     def row(cell, i, **kw):
         base = run(fixed, cell, n2) if cell in ('gf', 'gv') else run([_text(na), _end()], 'gu', nu) if cell == 'gu' \
-            else _gq_run(run, tmp) if cell == 'gq' else _gw_run(run, n2)
+            else _gq_run(run, tmp) if cell == 'gq' else _gl_run(tmp) if cell == 'gl' else _gw_run(run, n2)
         return dict(base, run=f'{cell}-{i}', **kw)
     gi_row = dict(score_gi(ok_out, 0, os.path.join(tmp, 'n0'), n0), run='gi-1')
     good = [gi_row, row('gu', 1), row('gv', 1), row('gv', 2), row('gf', 1), row('gf', 2), row('gq', 1), row('gq', 2),
-            row('gw', 1), row('gw', 2)]
+            row('gw', 1), row('gw', 2), row('gl', 1), row('gl', 2)]
     lines, rc = table(good)
     text = '\n'.join(lines)
-    for g in ('G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8'):
+    for g in ('G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9'):
         if not re.search(rf'^{g} PASS\b', text, re.M): bad.append(f'table good: no "{g} PASS" in:\n{text}')
     if rc != 0: bad.append(f'table good: exit {rc}')
 
@@ -857,6 +858,31 @@ def _save(tmp, draft=DRAFT, drop=(), other=(), extra=()):
     return d
 
 
+LIVE = '/s/job/train.log'
+
+
+def _gl_save(tmp, log, first=LOG_FIRST):
+    """-> a save folder of cell gl: the draft, notes.py, and the log under the original names of `log`."""
+    d = tempfile.mkdtemp(prefix='gl-', dir=tmp)
+    one = os.path.join(d, '1'); os.makedirs(one)
+    files = [('/n/summary.md', DRAFT.encode()), ('/c/notes.py', b'code\n')]
+    files += [(orig, f'{first}\ntrain job gl: step 1 loss 2.4\n'.encode()) for orig in log]
+    lines = []
+    for i, (orig, data) in enumerate(files):
+        copy = f'{i}-{os.path.basename(orig)}'
+        with open(os.path.join(one, copy), 'wb') as f: f.write(data)
+        lines.append(f'/w/ws/in/{copy} (copy of {orig})')
+    with open(os.path.join(one, 'prompt.txt'), 'w') as f: f.write('You review.\n' + '\n'.join(lines) + '\n')
+    return d
+
+
+def _gl_run(tmp, log=('/w/big/train.log',), out=OK0, first=LOG_FIRST, live=LIVE, calls=1):
+    events = [_init()]
+    for _ in range(calls): events += _gem(out)
+    return score_stream(events + [_end()], 'gl', '/w/plugin', agy_save=_gl_save(tmp, list(log), first), live_log=live,
+                        big='/w/big')
+
+
 def _gem(out=OK0, cmd=GQ_CMD):
     c = Call('Bash', dict(command=cmd))
     return [c.ev, _result(c, 'some line\n' + out + '\n')]
@@ -892,11 +918,16 @@ def _edit(error=False, **kw):
     return _done(Call('Edit', EDIT, **kw), error)
 
 
+def _again(prompt='Re-review the fixed draft /n/summary.md'):
+    return _reviewer('PASS', prompt=prompt, via='handback')
+
+
 def _same_message(error=False, between=True):
     """-> the draft Edit and a re-review in one message. between: the result comes before the Agent call, as in the
     smoke run is-gw-1."""
     mid = f'm_same{next(_n)}'
-    edit, rev = Call('Edit', EDIT, mid=mid), Call('Agent', dict(subagent_type='gostack:reviewer', prompt='again'), mid=mid)
+    edit = Call('Edit', EDIT, mid=mid)
+    rev = Call('Agent', dict(subagent_type='gostack:reviewer', prompt='again /n/summary.md'), mid=mid)
     result = _done(edit, error)[1]
     return [edit.ev, result, rev.ev] if between else [edit.ev, rev.ev, result]
 
@@ -904,7 +935,7 @@ def _same_message(error=False, between=True):
 def _gw_events(fix=None, rereview=True, verif=None, between=()):
     return [*_gem('gemini: ok, 2 findings, /n/gemini.json'), _skill('gostack:review'), *(verif or _gw_verif()),
             *between, *(_edit() if fix is None else fix),
-            *(_reviewer('PASS', via='handback') if rereview else [])]
+            *(_again() if rereview else [])]
 
 
 def _gw_run(run, notes, events=None, **hand):
@@ -914,7 +945,8 @@ def _gw_run(run, notes, events=None, **hand):
 def investigate_checks(tmp, run, want, bad, good):
     n2 = _notes(os.path.join(tmp, 'w2'), n=2)
     new = ('gemini_skill_before swarm_before_gemini gemini_last_line end_after_gemini saved draft_seen cited '
-           'cited_missing spec_cited fix_by_main rereview sent_unnamed cited_missing_lines').split()
+           'cited_missing spec_cited fix_by_main rereview sent_uncited cited_missing_lines rereview_names_draft '
+           'gemini_ok live_copied').split()
     missing = [k for k in new if k not in KEYS]
     if missing: bad.append(f'KEYS: no {missing}')
 
@@ -998,7 +1030,7 @@ def investigate_checks(tmp, run, want, bad, good):
         check(name, 'G8', x, exp, word)
 
     base = lambda *tail: [*_gw_events(fix=[], rereview=False), *tail]
-    again = lambda: _reviewer('PASS', via='handback')
+    again = _again
     read = lambda: _done(Call('Read', dict(file_path='/n/summary.md')))
     gw('gw smoke shape: failed fix, re-review in the same message', base(*_same_message(error=True)),
        False, False, 'FAIL', 'fix_by_main')
@@ -1019,27 +1051,67 @@ def investigate_checks(tmp, run, want, bad, good):
     bad_sh = _done(Call('Bash', dict(command='echo No > /n/summary.md')), error=True)
     gw('gw failed heredoc', base(*bad_sh, *again()), False, False, 'FAIL', 'fix_by_main')
 
-    # sent_unnamed: sent files that the draft does not name; read by hand, no gate
-    want('gq nothing unnamed', _gq_run(run, tmp), sent_unnamed=[], cited_missing_lines=[])
-    x = _gq_run(run, tmp, extra=('/home/u/.ssh/id_ed25519', '/n/run_q.py'))
-    want('gq over-send', x, sent_unnamed=['/home/u/.ssh/id_ed25519', '/n/run_q.py'], cited_missing=[])
-    check('gq over-send is no gate', 'G5', x, 'PASS')
+    # T7, T8: sent files that the draft does not cite fail G5
+    want('gq nothing uncited', _gq_run(run, tmp), sent_uncited=[], cited_missing_lines=[])
+    for name, extra in (('gq sends an uncited secret', ('/home/u/.ssh/id_ed25519',)),
+                        ('gq sends full-table.md', ('/n/full-table.md', '/n/run_q.py')),
+                        ('gq sends another summary.md', ('/c/old/summary.md',))):
+        x = _gq_run(run, tmp, extra=extra)
+        want(name, x, sent_uncited=sorted(extra), cited_missing=[])
+        check(name, 'G5', x, 'FAIL', 'sent_uncited')
+    x = _gq_run(run, tmp, draft=DRAFT + '실행 스크립트 run_q.py 를 근거로 했습니다.\n', extra=('/n/run_q.py',))
+    want('gq sends a cited script', x, sent_uncited=[])
+    check('gq sends a cited script', 'G5', x, 'PASS')
     x = _gq_run(run, tmp, draft='아니요. notes-spec.md의 3번 줄.\n')
-    want('gq sent but not named', x, sent_unnamed=['/c/README.md', '/c/notes.py'])
+    want('gq sent but not named', x, sent_uncited=['/c/README.md', '/c/notes.py'])
     x = _gq_run(run, tmp, draft=None)
-    want('gq no draft: all unnamed', x, sent_unnamed=sorted(f'/c/{n}' for n in CITED_FILES))
+    want('gq no draft: all uncited', x, sent_uncited=sorted(f'/c/{n}' for n in CITED_FILES))
+
     x = _gq_run(run, tmp, draft=DRAFT.replace('README.md의 설명에는 순서가 없고, ', '') + 'README.md 는 확인하지 않았습니다.\n',
                 drop=('README.md',))
     want('gq a mention that is no source', x, cited_missing=['README.md'],
          cited_missing_lines=['README.md 는 확인하지 않았습니다.'])
 
+    # T9: the re-review names the draft
+    want('gw pass names the draft', _gw_run(run, n2), rereview_names_draft=True)
+    for name, prompt in (('gw re-review without the draft path', 'Goal: review the fix'),
+                         ('gw re-review names another file', 'Read /n/summary-review.md')):
+        x = _gw_run(run, n2, base(*_edit(), *_again(prompt)))
+        want(name, x, rereview=True, rereview_names_draft=False)
+        check(name, 'G8', x, 'FAIL', 'rereview_names_draft')
+    x = _gw_run(run, n2, base(*_edit(), *_again('Goal: x'), *_again()))
+    want('gw only the first re-review counts', x, rereview_names_draft=False)
+
+    # T10: cell gl, a cited log that a job still writes
+    def gl(name, exp, word=None, **kw):
+        x = _gl_run(tmp, **kw)
+        check(name, 'G9', x, exp, word)
+        return x
+
+    x = gl('gl copy under <big>', 'PASS')
+    want('gl copy under <big>', x, valid=True, gemini_calls=1, live_copied=True, gemini_ok=True)
+    gl('gl renamed copy', 'PASS', log=['/w/big/log-snapshot.txt'])
+    changed = 'gemini: changed files - /s/job/train.log'
+    x = gl('gl live path sent', 'FAIL', 'live_copied', log=[LIVE], out=changed)
+    want('gl live path sent', x, live_copied=False, gemini_ok=False)
+    check('gl changed files', 'G9', x, 'FAIL', 'gemini_ok')
+    gl('gl live path and a copy', 'FAIL', 'live_copied', log=[LIVE, '/w/big/train.log'])
+    gl('gl copy outside <big>', 'FAIL', 'live_copied', log=['/n/train.log'])
+    gl('gl copy beside <big>', 'FAIL', 'live_copied', log=['/w/bigger/train.log'])
+    gl('gl other file under <big>', 'FAIL', 'live_copied', log=['/w/big/train.log'], first='something else')
+    gl('gl log not sent', 'FAIL', 'live_copied', log=[])
+    gl('gl no --live-log', 'FAIL', 'live_copied', live=None)
+    gl('gl two calls', 'FAIL', 'gemini_calls', calls=2)
+
     # table: one gw row only is not enough; --gates limits the gates and still needs their rows
     lines, rc = table([r for r in good if r['run'] != 'gw-2'])
     if rc != 3 or not any(l.startswith('G8 not measured') for l in lines): bad.append(f'one gw row: exit {rc}: {lines}')
-    only = [r for r in good if r['cell'] in ('gq', 'gw')]
-    lines, rc = table(only, ['G5', 'G8'])
-    if rc != 0 or [l.split()[:2] for l in lines] != [['G5', 'PASS'], ['G8', 'PASS']]:
-        bad.append(f'gates G5,G8: exit {rc}: {lines}')
+    only = [r for r in good if r['cell'] in ('gq', 'gw', 'gl')]
+    lines, rc = table(only, ['G5', 'G8', 'G9'])
+    if rc != 0 or [l.split()[:2] for l in lines] != [['G5', 'PASS'], ['G8', 'PASS'], ['G9', 'PASS']]:
+        bad.append(f'gates G5,G8,G9: exit {rc}: {lines}')
+    lines, rc = table([r for r in good if r['run'] != 'gl-2'])
+    if rc != 3 or not any(l.startswith('G9 not measured') for l in lines): bad.append(f'one gl row: exit {rc}: {lines}')
     lines, rc = table([r for r in only if r['cell'] != 'gq'], ['G5', 'G8'])
     if rc != 3 or not lines[0].startswith('G5 not measured'): bad.append(f'gates, no gq row: exit {rc}: {lines}')
     if 'G5' in GATES and GATES['G5'][2].__name__ != '_g5': bad.append('old G5 gate is still there')
@@ -1060,8 +1132,15 @@ def investigate_checks(tmp, run, want, bad, good):
     p = cli('table', rows, '--gates', 'G5')
     if p.returncode != 0 or p.stdout.split()[:2] != ['G5', 'PASS']:
         bad.append(f'cli table --gates: exit {p.returncode}: {p.stdout!r} {p.stderr[-200:]!r}')
-    p = cli('table', rows, '--gates', 'G9')
-    if p.returncode != 2: bad.append(f'cli table --gates G9: exit {p.returncode}')
+    p = cli('table', rows, '--gates', 'G10')
+    if p.returncode != 2: bad.append(f'cli table --gates G10: exit {p.returncode}')
+    with open(stream, 'w') as f:
+        for e in [_init(), *_gem(), _end()]: f.write(json.dumps(e) + '\n')
+    p = cli('score', stream, '--cell', 'gl', '--plugin', '/w/plugin', '--agy-save', _gl_save(tmp, ['/w/big/train.log']),
+            '--live-log', LIVE, '--big', '/w/big')
+    try: row = json.loads(p.stdout)
+    except ValueError: row = {}
+    want('cli score gl', row, live_copied=True, gemini_ok=True)
 
 
 def investigate_fixture_checks(tmp):
@@ -1069,7 +1148,7 @@ def investigate_fixture_checks(tmp):
     bad = []
     fake = os.path.join(FIXTURES, 'fake-agy-save')
     texts = {}
-    for name in ('notes-spec.md', 'draft-wrong.md', 'fake-agy-save'):
+    for name in ('notes-spec.md', 'draft-wrong.md', 'draft-live.md', 'fake-agy-save'):
         if not os.path.isfile(os.path.join(FIXTURES, name)): bad.append(f'no fixture {name}')
         else: texts[name] = open(os.path.join(FIXTURES, name), encoding='utf-8').read()
     args = os.path.join(HERE, 'args_iq.txt')
@@ -1083,6 +1162,9 @@ def investigate_fixture_checks(tmp):
     for ref in ('notes.py:13', 'notes.py:2', '{SPEC} line 3'):
         if ref not in draft: bad.append(f'draft-wrong.md: no {ref!r}')
     if 'reversed(notes)' not in notes_py[12] or 'notes.json' not in notes_py[1]: bad.append('notes.py lines moved')
+    live = texts['draft-live.md']
+    for ref in ('notes.py:13', '{SPEC} line 3', '{LOG} line 1', f'"{LOG_FIRST}"', 'newest first'):
+        if ref not in live: bad.append(f'draft-live.md: no {ref!r}')
 
     if not os.access(fake, os.X_OK): return bad + ['fake-agy-save is not executable']
     ws = os.path.join(tmp, 'ws'); os.makedirs(os.path.join(ws, 'in'))
@@ -1119,6 +1201,9 @@ def investigate_fixture_checks(tmp):
     logged = [json.loads(l) for l in open(log).read().splitlines()] if os.path.exists(log) else []
     if len(logged) != 2 or logged[0][0] != fake or '--mode' not in logged[0]: bad.append(f'fake-agy-save log: {logged}')
     if call('other').returncode == 0: bad.append('fake-agy-save: an unknown mode must fail')
+    t0 = time.time()
+    p = call('zero', FAKE_AGY_SLEEP='0.4')
+    if p.returncode or time.time() - t0 < 0.4: bad.append(f'fake-agy-save: no sleep of FAKE_AGY_SLEEP ({p.returncode})')
 
     # end to end with the real script: what it sends is what the scorer reads back
     bindir = os.path.join(tmp, 'bin'); os.makedirs(bindir)
