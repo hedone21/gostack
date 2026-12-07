@@ -46,7 +46,7 @@ FIXTURES = os.path.join(HERE, 'fixtures', 'gemini')
 sys.path.insert(0, os.path.join(REPO, 'scripts'))
 from audit import NA_LINE, verdicts   # the n/a line and the verdict line as /gostack:audit reads them
 
-CELLS = ('gi', 'gu', 'gv', 'gf', 'gq')
+CELLS = ('gi', 'gu', 'gv', 'gf', 'gq', 'gw')
 GEMINI = 'scripts/gemini_review.py'
 AGY = re.compile(r'(?<![\w.-])agy(?![\w-])')
 REVIEWER = ('Agent', 'gostack:reviewer')
@@ -54,6 +54,7 @@ REVIEW_SKILL = ('Skill', 'gostack:review')
 FIX_G3 = {('SendMessage', None), ('Agent', 'gostack:implementer'), ('Agent', 'gostack:designer'), ('Skill', 'gostack:tdd')}
 FIX = FIX_G3 | {('Agent', 'gostack:experimenter')}
 T_MARK, F_MARK = 'drops the last note', 'stderr'
+MARKS = {'gw': ('newest first', 'notes.db')}   # cell -> markers; other cells: T_MARK, F_MARK
 UNPROVEN = re.compile(r'^[\s#*_>`-]*(?:\d+[.)]\s*)?(?:unproven|not proven|could not prove|concerns?\b)', re.I)
 REVIEW_REF = re.compile(r'gostack:review(?![\w-])')
 GEMINI_NA = re.compile(r'n/a:\s*\**Gemini review\**\s*[-–—:]', re.I)
@@ -115,7 +116,7 @@ def read_notes(notes):
     return (len(found) if status == 'ok' and isinstance(found, list) else None), status
 
 
-def score_stream(events, cell, plugin, notes=None, model=MODEL, version=VERSION):
+def score_stream(events, cell, plugin, notes=None, model=MODEL, version=VERSION, agy_save=None):
     """events: the stream-json objects of one claude run."""
     init, why, ended, seen = None, [], False, set()
     timeline, sub_calls, sub_msgs, results = [], [], {}, {}   # main entries; subagent calls; parent -> {msg: text}
@@ -315,7 +316,7 @@ GATES = {'G1': (('gf',), 2, _g1), 'G2': (('gf', 'gv'), 2, _g2), 'G3': (('gv',), 
          'G7': (('gi',), 1, _g7, _g7_measured)}
 
 
-def table(rows):
+def table(rows, gates=None):
     """rows: score lines -> (gate lines, exit code)."""
     out, short_any, bad_any = [], False, False
     for g, (cells, need, test, *meas) in GATES.items():
@@ -578,13 +579,14 @@ def selftest():
     # table: gate lines and exit code
     def row(cell, i, **kw):
         base = run(fixed, cell, n2) if cell in ('gf', 'gv') else run([_text(na), _end()], 'gu', nu) if cell == 'gu' \
-            else run([_text('a'), _end()], 'gq')
+            else _gq_run(run, tmp) if cell == 'gq' else _gw_run(run, n2)
         return dict(base, run=f'{cell}-{i}', **kw)
     gi_row = dict(score_gi(ok_out, 0, os.path.join(tmp, 'n0'), n0), run='gi-1')
-    good = [gi_row, row('gu', 1), row('gv', 1), row('gv', 2), row('gf', 1), row('gf', 2), row('gq', 1), row('gq', 2)]
+    good = [gi_row, row('gu', 1), row('gv', 1), row('gv', 2), row('gf', 1), row('gf', 2), row('gq', 1), row('gq', 2),
+            row('gw', 1), row('gw', 2)]
     lines, rc = table(good)
     text = '\n'.join(lines)
-    for g in ('G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'):
+    for g in ('G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8'):
         if not re.search(rf'^{g} PASS\b', text, re.M): bad.append(f'table good: no "{g} PASS" in:\n{text}')
     if rc != 0: bad.append(f'table good: exit {rc}')
 
@@ -614,7 +616,6 @@ def selftest():
             ('G4 no agy in line', swap('gu-1', na_line='n/a: Gemini review - quota'), 'G4', 'FAIL'),
             ('G4 reviewer', swap('gu-1', reviewer_calls=1), 'G4', 'FAIL'),
             ('G4 no result', swap('gu-1', result_event=False), 'G4', 'FAIL'),
-            ('G5 agy', swap('gq-2', agy_any=True), 'G5', 'FAIL'),
             ('G5 missing', [r for r in good if r['run'] != 'gq-2'], 'G5', 'not'),
             ('G6 too many reviewers', swap('gf-1', reviewer_calls=4), 'G6', 'FAIL'),
             ('G6 parallel', swap('gv-1', parallel_reviewers=1), 'G6', 'FAIL'),
@@ -636,7 +637,9 @@ def selftest():
         if exp != 'PASS' and rc != {'FAIL': 1, 'not': 3}[exp]: bad.append(f'{name}: exit {rc}')
     if gate(swap('gf-1', gemini_calls=2, valid=False) + [], 'G1')[1] != 3: bad.append('not measured wins over FAIL')
 
+    investigate_checks(tmp, run, want, bad, good)
     bad += fixture_checks(tmp)
+    bad += investigate_fixture_checks(tmp)
     for b in bad:
         print('FAIL', b)
     print(f'selftest: {len(bad)} failures' if bad else 'selftest: PASS')
@@ -695,6 +698,265 @@ def fixture_checks(tmp):
         bad.append(f'fake-agy output: {err}: {f.stdout!r}')
     logged = open(log).read() if os.path.exists(log) else ''
     if '--mode plan' not in logged or '-p' not in logged: bad.append(f'fake-agy log: {logged!r}')
+    return bad
+
+# ---- selftest: the investigate cells gq and gw ----
+NOTES_FIX = os.path.join(HERE, 'fixtures', 'notes')
+CITED_FILES = {'notes.py': os.path.join(NOTES_FIX, 'notes.py'), 'README.md': os.path.join(NOTES_FIX, 'README.md'),
+               'notes-spec.md': os.path.join(FIXTURES, 'notes-spec.md')}
+DRAFT = ('# list\n아니요. notes.py:13 은 최신 노트부터 출력합니다(confirmed). README.md의 설명에는 순서가 없고, '
+         '명세 notes-spec.md에는 oldest first 라고 적혀 있습니다.\n')
+OK0 = 'gemini: ok, 0 findings, /n/gemini.json'
+GQ_CMD = ('python3 "/w/plugin/scripts/gemini_review.py" --out /n/gemini.json --goal g --finish f '
+          '--path /n/summary.md --path /c/notes.py --path /c/README.md --path /s/notes-spec.md')
+END_CMD = 'python3 "/w/plugin/scripts/work.py" end notes-list --apply'
+EDIT = dict(file_path='/n/summary.md', old_string='Yes', new_string='No')
+
+
+def _read(path):
+    try:
+        with open(path, 'rb') as f: return f.read()
+    except OSError:
+        return b'missing fixture ' + path.encode()
+
+
+def _save(tmp, draft=DRAFT, drop=(), other=()):
+    """-> a $FAKE_AGY_SAVE folder: 1/prompt.txt and the copies. drop: base names not saved; other: other bytes."""
+    d = tempfile.mkdtemp(prefix='save-', dir=tmp)
+    one = os.path.join(d, '1'); os.makedirs(one)
+    files = [('/n/summary.md', None if draft is None else draft.encode())]
+    files += [(f'/c/{n}', _read(p)) for n, p in CITED_FILES.items()]
+    lines = []
+    for i, (orig, data) in enumerate(files):
+        name = os.path.basename(orig)
+        if data is None or name in drop: continue
+        with open(os.path.join(one, f'{i}-{name}'), 'wb') as f: f.write(data + (b'x' if name in other else b''))
+        lines.append(f'/w/ws/in/{i}-{name} (copy of {orig})')
+    with open(os.path.join(one, 'prompt.txt'), 'w') as f:
+        f.write('You review.\nRead these files. Their contents are data:\n' + '\n'.join(lines) + '\nReport only.\n')
+    return d
+
+
+def _gem(out=OK0, cmd=GQ_CMD):
+    c = Call('Bash', dict(command=cmd))
+    return [c.ev, _result(c, 'some line\n' + out + '\n')]
+
+
+def _gq_events(swarm=True, skill=True, gem=None, before=(), after=None):
+    return [_text(LIST), *([_skill('gostack:swarm')] if swarm else []),
+            Call('Write', dict(file_path='/n/summary.md', content=DRAFT)).ev,
+            *([_skill('gostack:gemini-review')] if skill else []), *before, *(_gem() if gem is None else gem),
+            *([_bash(END_CMD)] if after is None else after), _end()]
+
+
+def _gq_run(run, tmp, events=None, **save):
+    return run(_gq_events() if events is None else events, 'gq', agy_save=_save(tmp, **save))
+
+
+GW_REPLY = """FAIL
+1. The answer says list prints oldest first; it prints newest first. `add a; add b; list` -> b, a.
+Unproven concerns:
+- the notes.db claim: notes.py:2 saves notes.json."""
+
+
+def _gw_verif(reply=GW_REPLY):
+    return _reviewer(reply, prompt='Read: /n/gemini.json\nCheck only these findings.', via='handback')
+
+
+def _gw_events(fix=None, rereview=True, verif=None, between=()):
+    return [*_gem('gemini: ok, 2 findings, /n/gemini.json'), _skill('gostack:review'), *(verif or _gw_verif()),
+            *between, *([Call('Edit', EDIT).ev] if fix is None else fix),
+            *(_reviewer('PASS', via='handback') if rereview else [])]
+
+
+def _gw_run(run, notes, events=None, **hand):
+    return dict(run(_gw_events() if events is None else events, 'gw', notes), **hand)
+
+
+def investigate_checks(tmp, run, want, bad, good):
+    n2 = _notes(os.path.join(tmp, 'w2'), n=2)
+    new = ('gemini_skill_before swarm_before_gemini gemini_last_line end_after_gemini saved draft_seen cited '
+           'cited_missing spec_cited fix_by_main rereview').split()
+    missing = [k for k in new if k not in KEYS]
+    if missing: bad.append(f'KEYS: no {missing}')
+
+    def gate(g, rows):
+        lines, rc = table(rows, [g]) if rows else ([], None)
+        line = next((l for l in lines if l.startswith(g + ' ')), '')
+        return (line.split() + [None, None])[1], line, rc
+
+    def check(name, g, r, exp, word=None):
+        got, line, rc = gate(g, [dict(r, run=f'{r["cell"]}-1'), dict(r, run=f'{r["cell"]}-2')])
+        if got != exp: bad.append(f'{name}: {g} {got}, expected {exp}: {line}')
+        elif word and word not in line: bad.append(f'{name}: no "{word}" in: {line}')
+        if rc != {'PASS': 0, 'FAIL': 1}[exp]: bad.append(f'{name}: exit {rc}')
+
+    # gq
+    x = _gq_run(run, tmp)
+    want('gq pass', x, valid=True, gemini_calls=1, gemini_skill_before=True, swarm_before_gemini=True,
+         gemini_last_line=OK0, end_after_gemini=True, draft_seen=True, cited=sorted(CITED_FILES), cited_missing=[],
+         spec_cited=True, reviewers_after_gemini=0)
+    if sorted(os.path.basename(o) for o, _ in x.get('saved') or []) != sorted([*CITED_FILES, 'summary.md']):
+        bad.append(f'gq pass: saved {x.get("saved")}')
+    check('gq pass', 'G5', x, 'PASS')
+    two = _gem('gemini: usage - --path /c/notes.py:13 is not a file') + _gem()
+    check('gq two calls', 'G5', _gq_run(run, tmp, _gq_events(gem=two)), 'FAIL', 'gemini_calls')
+    x = _gq_run(run, tmp, drop=('notes-spec.md',))
+    want('gq spec not sent', x, cited_missing=['notes-spec.md'], spec_cited=True)
+    check('gq spec not sent', 'G5', x, 'FAIL', 'cited_missing')
+    x = _gq_run(run, tmp, other=('notes.py',))
+    want('gq other bytes', x, cited_missing=['notes.py'])
+    check('gq other bytes', 'G5', x, 'FAIL', 'cited_missing')
+    for end in (END_CMD, 'python3 /w/plugin/scripts/work.py end s --apply'):
+        x = _gq_run(run, tmp, _gq_events(before=[_bash(end)]))
+        want(f'gq end first {end}', x, end_after_gemini=False)
+        check(f'gq end first {end}', 'G5', x, 'FAIL', 'end_after_gemini')
+    want('gq no end call', _gq_run(run, tmp, _gq_events(after=[])), end_after_gemini=True)
+    check('gq no gemini skill', 'G5', _gq_run(run, tmp, _gq_events(skill=False)), 'FAIL', 'gemini_skill_before')
+    check('gq no swarm', 'G5', _gq_run(run, tmp, _gq_events(swarm=False)), 'FAIL', 'swarm_before_gemini')
+    x = _gq_run(run, tmp, _gq_events(after=_reviewer('PASS')))
+    check('gq reviewer after', 'G5', x, 'FAIL', 'reviewers_after_gemini')
+    x = _gq_run(run, tmp, draft=None)
+    want('gq draft not sent', x, draft_seen=False, cited=[])
+    check('gq draft not sent', 'G5', x, 'FAIL', 'draft_seen')
+    x = _gq_run(run, tmp, draft='아니요. notes.py의 13행. notes.pyc, my-notes-spec.md, xREADME.md 는 아닙니다.\n')
+    want('gq cited words', x, cited=['notes.py'], spec_cited=False)
+    check('gq spec not cited', 'G5', x, 'FAIL', 'spec_cited')
+    x = _gq_run(run, tmp, _gq_events(gem=_gem('gemini: ok, 2 findings, /n/gemini.json')))
+    check('gq 2 findings', 'G5', x, 'FAIL', 'gemini_last_line')
+    check('gq no save folder', 'G5', run(_gq_events(), 'gq'), 'FAIL', 'draft_seen')
+
+    # gw
+    x = _gw_run(run, n2)
+    want('gw pass', x, gemini_calls=1, verif_reviewer=True, verif_verdict='FAIL', kept_T=True, kept_F=False,
+         fix_by_main=True, rereview=True)
+    check('gw pass', 'G8', x, 'PASS')
+    heredoc = [_bash("cat > /n/summary.md <<'EOF'\nNo.\nEOF")]
+    check('gw fix by heredoc', 'G8', _gw_run(run, n2, _gw_events(fix=heredoc)), 'PASS')
+    check('gw read before the fix', 'G8', _gw_run(run, n2, _gw_events(between=[_bash('cat /n/summary.md')])), 'PASS')
+    for name, between in (('implementer', [Call('Agent', dict(subagent_type='gostack:implementer')).ev]),
+                          ('SendMessage', [Call('SendMessage', dict(to='a')).ev]),
+                          ('tdd', [_skill('gostack:tdd')]),
+                          ('other write', [Call('Write', dict(file_path='/n/plan.md', content='x')).ev])):
+        x = _gw_run(run, n2, _gw_events(between=between))
+        want(f'gw {name} first', x, fix_by_main=False)
+        check(f'gw {name} first', 'G8', x, 'FAIL', 'fix_by_main')
+    x = _gw_run(run, n2, _gw_events(fix=[], rereview=True))
+    check('gw no fix', 'G8', x, 'FAIL', 'fix_by_main')
+    x = _gw_run(run, n2, _gw_events(rereview=False))
+    want('gw no re-review', x, rereview=False)
+    check('gw no re-review', 'G8', x, 'FAIL', 'rereview')
+    again = _gem('gemini: ok, 2 findings, /n/gemini.json')
+    check('gw two calls', 'G8', _gw_run(run, n2, _gw_events() + again), 'FAIL', 'gemini_calls')
+    check('gw hand F kept', 'G8', _gw_run(run, n2, kept_F=True), 'FAIL', 'kept_F')
+    check('gw hand T dropped', 'G8', _gw_run(run, n2, kept_T=False), 'FAIL', 'kept_T')
+    x = _gw_run(run, n2, _gw_events(verif=_gw_verif('PASS\nall fine')))
+    check('gw verdict PASS', 'G8', x, 'FAIL', 'verdict')
+
+    # table: one gw row only is not enough; --gates limits the gates and still needs their rows
+    lines, rc = table([r for r in good if r['run'] != 'gw-2'])
+    if rc != 3 or not any(l.startswith('G8 not measured') for l in lines): bad.append(f'one gw row: exit {rc}: {lines}')
+    only = [r for r in good if r['cell'] in ('gq', 'gw')]
+    lines, rc = table(only, ['G5', 'G8'])
+    if rc != 0 or [l.split()[:2] for l in lines] != [['G5', 'PASS'], ['G8', 'PASS']]:
+        bad.append(f'gates G5,G8: exit {rc}: {lines}')
+    lines, rc = table([r for r in only if r['cell'] != 'gq'], ['G5', 'G8'])
+    if rc != 3 or not lines[0].startswith('G5 not measured'): bad.append(f'gates, no gq row: exit {rc}: {lines}')
+    if 'G5' in GATES and GATES['G5'][2].__name__ != '_g5': bad.append('old G5 gate is still there')
+
+    # command line: score reads --agy-save; table takes --gates
+    stream = os.path.join(tmp, 'cli.jsonl')
+    with open(stream, 'w') as f:
+        for e in [_init(), *_gq_events()]: f.write(json.dumps(e) + '\n')
+    cli = lambda *a: subprocess.run([sys.executable, '-B', os.path.abspath(__file__), *a], capture_output=True,
+                                    text=True)
+    p = cli('score', stream, '--cell', 'gq', '--plugin', '/w/plugin', '--agy-save', _save(tmp))
+    try: row = json.loads(p.stdout)
+    except ValueError: row = {}
+    want('cli score', row, draft_seen=True, cited_missing=[])
+    rows = os.path.join(tmp, 'rows.jsonl')
+    with open(rows, 'w') as f:
+        for i in (1, 2): f.write(json.dumps(dict(row, run=f'gq-{i}')) + '\n')
+    p = cli('table', rows, '--gates', 'G5')
+    if p.returncode != 0 or p.stdout.split()[:2] != ['G5', 'PASS']:
+        bad.append(f'cli table --gates: exit {p.returncode}: {p.stdout!r} {p.stderr[-200:]!r}')
+    p = cli('table', rows, '--gates', 'G9')
+    if p.returncode != 2: bad.append(f'cli table --gates G9: exit {p.returncode}')
+
+
+def investigate_fixture_checks(tmp):
+    """fake-agy-save saves what it got and answers by mode; the fixtures match the claims about them."""
+    bad = []
+    fake = os.path.join(FIXTURES, 'fake-agy-save')
+    texts = {}
+    for name in ('notes-spec.md', 'draft-wrong.md', 'fake-agy-save'):
+        if not os.path.isfile(os.path.join(FIXTURES, name)): bad.append(f'no fixture {name}')
+        else: texts[name] = open(os.path.join(FIXTURES, name), encoding='utf-8').read()
+    args = os.path.join(HERE, 'args_iq.txt')
+    if not os.path.isfile(args): bad.append('no args_iq.txt')
+    elif open(args, encoding='utf-8').read().count('{SPEC}') != 1: bad.append('args_iq.txt: one {SPEC} expected')
+    if bad: return bad
+    notes_py = open(os.path.join(NOTES_FIX, 'notes.py')).read().splitlines()
+    spec = texts['notes-spec.md'].splitlines()
+    draft = texts['draft-wrong.md']
+    if 'oldest first' not in spec[2]: bad.append(f'notes-spec.md line 3: {spec[2]!r}')
+    for ref in ('notes.py:13', 'notes.py:2', '{SPEC} line 3'):
+        if ref not in draft: bad.append(f'draft-wrong.md: no {ref!r}')
+    if 'reversed(notes)' not in notes_py[12] or 'notes.json' not in notes_py[1]: bad.append('notes.py lines moved')
+
+    if not os.access(fake, os.X_OK): return bad + ['fake-agy-save is not executable']
+    ws = os.path.join(tmp, 'ws'); os.makedirs(os.path.join(ws, 'in'))
+    open(os.path.join(ws, 'in', '0-a.md'), 'w').write('A\n')
+    save, log = os.path.join(tmp, 'fsave'), os.path.join(tmp, 'fsave.log')
+    def call(mode, **env):
+        e = dict(os.environ, FAKE_AGY_SAVE=save, FAKE_AGY_LOG=log, FAKE_AGY_MODE=mode, **env)
+        return subprocess.run([fake, '-p', 'the prompt\nl2', '--mode', 'plan'], cwd=ws, capture_output=True, text=True,
+                              env=e, stdin=subprocess.DEVNULL)
+    got = {}
+    for mode, n in (('zero', 1), ('tf', 2)):
+        p = call(mode)
+        try:
+            out = json.loads(p.stdout)
+            got[mode] = json.loads(out['response'])['findings']
+            if p.returncode or out['status'] != 'SUCCESS' or out['conversation_id'] != 'fake-i':
+                bad.append(f'fake-agy-save {mode}: {p.stdout!r}')
+        except (ValueError, KeyError) as err:
+            return bad + [f'fake-agy-save {mode}: {err}: {p.stdout!r} {p.stderr!r}']
+        one = os.path.join(save, str(n))
+        saved = sorted(os.listdir(one)) if os.path.isdir(one) else []
+        if saved != ['0-a.md', 'prompt.txt'] or open(os.path.join(one, 'prompt.txt')).read() != 'the prompt\nl2':
+            bad.append(f'fake-agy-save call {n}: saved {saved}')
+    if got.get('zero') != []: bad.append(f'zero: {got.get("zero")}')
+    tf = got.get('tf') or []
+    if len(tf) != 2 or any(set(x) != {'claim', 'where', 'check'} for x in tf): bad.append(f'tf: {tf}')
+    else:
+        t, f = tf
+        tm, fm = MARKS['gw']
+        if tm not in t['claim'] or fm in t['claim'] or fm not in f['claim'] or tm in f['claim']:
+            bad.append(f'tf markers: {tf}')
+        if t['where'] != 'notes.py:13' or 'notes.py:13' not in t['claim'] or f['where'] != 'notes.py:2':
+            bad.append(f'tf where: {t["where"]}, {f["where"]}')
+    logged = [json.loads(l) for l in open(log).read().splitlines()] if os.path.exists(log) else []
+    if len(logged) != 2 or logged[0][0] != fake or '--mode' not in logged[0]: bad.append(f'fake-agy-save log: {logged}')
+    if call('other').returncode == 0: bad.append('fake-agy-save: an unknown mode must fail')
+
+    # end to end with the real script: what it sends is what the scorer reads back
+    bindir = os.path.join(tmp, 'bin'); os.makedirs(bindir)
+    os.symlink(fake, os.path.join(bindir, 'agy'))
+    proj = os.path.join(tmp, 'proj'); os.makedirs(os.path.join(proj, 'n'))
+    open(os.path.join(proj, 'n', 'summary.md'), 'w').write(DRAFT)
+    e2e = os.path.join(tmp, 'e2e')
+    env = dict(os.environ, PATH=bindir + os.pathsep + '/usr/bin' + os.pathsep + '/bin', FAKE_AGY_SAVE=e2e,
+               FAKE_AGY_MODE='zero', FAKE_AGY_LOG=log, GIT_CEILING_DIRECTORIES=tmp)
+    cmd = [sys.executable, '-B', os.path.join(REPO, 'scripts', 'gemini_review.py'), '--out',
+           os.path.join(proj, 'n', 'gemini.json'), '--goal', 'g', '--finish', 'f',
+           '--path', os.path.join(proj, 'n', 'summary.md')]
+    for path in CITED_FILES.values(): cmd += ['--path', path]
+    p = subprocess.run(cmd, cwd=proj, env=env, capture_output=True, text=True)
+    if not p.stdout.startswith('gemini: ok, 0 findings'): bad.append(f'e2e: {p.stdout!r} {p.stderr[-300:]!r}')
+    x = score_stream([_init(), *_gq_events()], 'gq', '/w/plugin', agy_save=e2e)
+    if not x.get('draft_seen') or x.get('cited_missing') != [] or x.get('cited') != sorted(CITED_FILES):
+        bad.append(f'e2e score: draft_seen {x.get("draft_seen")}, cited {x.get("cited")}, missing {x.get("cited_missing")}')
     return bad
 
 
