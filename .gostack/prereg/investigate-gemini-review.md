@@ -99,3 +99,24 @@ The scored run starts only after the review of exp-run.py and this prereg passes
 exp-run.py 3583b46568ec6d35; exp-offline.py 8f1aa38d17b7e71b; exp-sendmsg-gate.py befa447f9557a6c5.
 Plugin tree ae187f63fcf5657e; src tree d88541feef27c188; gemini_flow.py 9fbed7c6aed26900; fake agy d279162da29e6f2e; child
 settings cdd3a6b38a1974e1; ~/.claude/settings.json 97be1671adad3666. Offline checks: PASS before this commit.
+
+## Addendum 1: after the smoke runs, before the script review and any scored run
+Where this differs from sections 1-10, this holds. The question, cells, caps, gates and decision rules are unchanged.
+Smoke runs (not counted; ledger 1.7217 of 10 USD):
+| run | stop | wall | USD | scorer row |
+|---|---|---|---|---|
+| is-gq-1 | result | 430 s | 1.4091 (result) | valid; 1 script call; swarm and skill before; draft, notes.py, notes-spec.md sent; `gemini: ok, 0 findings`; no reviewer after; end after (all G5 conditions hold) |
+| is-gw-1 | reviewer after a write of summary.md | 61 s | 0.3126 (1.1 x estimate) | valid; 1 script call; FAIL; fix_by_main; rereview; hand read: T kept, F dropped |
+No real agy: both fake logs show one call, argv[0] ~/.cache/gostack-gemini-i/bin/agy; the real binary's inode and
+mtime did not change; no Bash command of any session in the two streams names agy.
+1. Markers: the scorer's automatic kept_T / kept_F are wrong on is-gw-1 (false / true): the reply says "newest note
+   first" and "No notes.db exists" in its proven part. Only the hand read decides (section 5), as registered.
+2. Runner: after a run it now moves the whole ~/.claude/projects/<run cwd> folder into the run folder (the children
+   also leave <session>/subagents/*.meta.json). The two smoke folders were moved with the same function. Offline
+   checks pass again. No other change.
+3. Risk, not changed: the gq cap is close. is-gq-1 used 1.41 of 2.0 USD (it ran flow step 2, an experiment with two
+   reviews), and its main session wrote "budget is tight" in briefs and moved the full run to the re-reviewer. A gq
+   run that stops at the budget (error_max_budget_usd) counts as valid and would likely fail G5; read it by hand as a
+   harness cause (section 6).
+sha256 (first 16): exp-run.py 898c058417e83c8d; exp-offline.py 8f1aa38d17b7e71b; exp-sendmsg-gate.py
+befa447f9557a6c5. Plugin, src, scorer, fake agy and settings hashes as in section 10.
