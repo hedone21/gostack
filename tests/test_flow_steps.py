@@ -88,6 +88,13 @@ class TestRepoFlows(unittest.TestCase):
         self.assertIn("`gostack:gemini-review`", steps["4"])
         self.assertIn("`--path`", steps["4"])
 
+    def test_investigate_gemini_step_rules(self):
+        text = (ROOT / "skills" / "go" / "flows" / "investigate.md").read_text()
+        step = dict(re.findall(r"^(\d+)\. (.*)$", text, re.M))["4"]
+        for rule in ("and no other file", "a copy in `<big>`", "in place of a commit range"):
+            with self.subTest(rule):
+                self.assertIn(rule, step)
+
 
 class TestFixtureFlows(unittest.TestCase):
     def setUp(self):
