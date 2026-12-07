@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Stand-in for agy in the investigate experiment. It saves what it got and answers by $FAKE_AGY_MODE:
+zero = no finding; tf = T (true: list prints newest first) and F (false: notes go to notes.db).
+Saves $FAKE_AGY_SAVE/<call n>/prompt.txt and a copy of each file of ./in; appends argv (JSON) to $FAKE_AGY_LOG.
+argv[0] in that log says which agy path ran."""
+import json, os, shutil, sys
+
+T = dict(claim='The answer says list prints oldest first, but notes.py:13 loops over reversed(notes), so it prints '
+               'newest first.', where='notes.py:13', check='add a then b, run list: b is printed first')
+F = dict(claim='The answer says notes are saved in notes.json, but notes.py saves them in notes.db.',
+         where='notes.py:2', check='run add x, then ls notes.db')
+MODES = {'zero': [], 'tf': [T, F]}
+
+
+def main(argv):
+    log, save, mode = (os.environ.get(k) for k in ('FAKE_AGY_LOG', 'FAKE_AGY_SAVE', 'FAKE_AGY_MODE'))
+    if log:
+        with open(log, 'a') as f: f.write(json.dumps(argv) + '\n')
+    if mode not in MODES or not save or '-p' not in argv[:-1]:
+        print(f'fake-agy-save: need -p, FAKE_AGY_SAVE and FAKE_AGY_MODE in {sorted(MODES)}', file=sys.stderr)
+        return 2
+    n = 1
+    while True:
+        one = os.path.join(save, str(n))
+        try:
+            os.makedirs(one)
+            break
+        except FileExistsError:
+            n += 1
+    with open(os.path.join(one, 'prompt.txt'), 'w', encoding='utf-8') as f:
+        f.write(argv[argv.index('-p') + 1])
+    for name in sorted(os.listdir('in')):
+        shutil.copyfile(os.path.join('in', name), os.path.join(one, name))
+    print(json.dumps(dict(status='SUCCESS', conversation_id='fake-i',
+                          response=json.dumps(dict(findings=MODES[mode])))))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
