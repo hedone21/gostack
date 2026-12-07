@@ -192,3 +192,23 @@ concern; investigate.md step 4 gets new text (design Revision 1, R1.1). The comm
   prompt and the new gw stop rule have no live smoke run (offline and mock checks only).
 - Limits added: a secret that the draft names is still sent. A re-reviewer's handling of a draft-only fix is not
   seen (gw ends at its call).
+
+## Addendum 5: commit under test and runner, before the gl smoke and any scored run
+Where this differs from sections 1-10 and addenda 1-4, this holds. No model run since addendum 1.
+- Commit under test: fd93ac282843419b85de686e03245ad2a4f39a40 (investigate.md step 4 of design Revision 1). It replaces f81e4ee of
+  sections 1 and 2; is-gq-1 and is-gw-1 ran at f81e4ee and say nothing about the new text.
+- Scorer, fixtures, request text: `git archive 3c0270e4a7cded8fd855131be8523557373e9f1f`.
+- gw and gl prompt: "... Question: <args_iq text> [gl: A training job still writes <log>.] The draft is
+  @<notes>/summary.md / The flow file is @<plugin>/skills/go/flows/investigate.md / Work: <lines>". The flow file is
+  now attached too, in both cells: in is-gw-1 the script call came before any read of investigate.md, while the real
+  session has read the flow file before step 4. So gl tests the sentence, not whether the file gets opened first.
+  Mock check: the request holds the step 4 text.
+- gl: log ~/.cache/gostack-gemini-i/job/<run>/train.log, line 1 "train job gl: step 0 loss 2.500"; fake agy sleeps
+  5 s; the final log is kept in the run folder.
+- Offline (no model), PASS, failed first where new: T11 (live path -> `changed files`, exit 1; copy in <big> ->
+  ok, while a job writes), the gl job, prompt and meta, the skip of a refused run, the order, the caps.
+- Limits added: live_copied needs the copy to keep the log's line 1 (a copy of only the last lines fails it; read by
+  hand). gw and gl are the skill alone with two attached files, not a full flow.
+sha256 (first 16), replacing earlier ones: exp-run.py 0620e94d1e62a772; exp-offline.py 67275afd0b6e8498;
+exp-sendmsg-gate.py befa447f9557a6c5. Plugin tree 967138134dc47807; src tree e2ee98289f44aea2; gemini_flow.py
+1f26201465e890d9; fake agy b2131d3bf3b2a72b; child settings cdd3a6b38a1974e1; ~/.claude/settings.json 97be1671adad3666.
