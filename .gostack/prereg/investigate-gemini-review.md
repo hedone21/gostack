@@ -120,3 +120,19 @@ mtime did not change; no Bash command of any session in the two streams names ag
    harness cause (section 6).
 sha256 (first 16): exp-run.py 898c058417e83c8d; exp-offline.py 8f1aa38d17b7e71b; exp-sendmsg-gate.py
 befa447f9557a6c5. Plugin, src, scorer, fake agy and settings hashes as in section 10.
+
+## Addendum 2: gq cap 2.0 -> 2.5 USD, before the script review and any scored run
+Where this differs from sections 1-10 and addendum 1, this holds. Decided by the caller of this experiment after
+addendum 1 item 3. No model run since addendum 1.
+Reason: is-gq-1 cost 1.4091 of its 2.0 USD cap, and the model cut work for budget. A run that stops at the cap would
+fail G5 for a harness cause.
+Change: gq cap/run (section 3, and its `--max-budget-usd`) is 2.5 USD. gw stays 1.5. The total hard cap stays 10 USD
+and a run still starts only if spent + its cap <= 9.5 USD. Question, cells, gates and decision rules are unchanged.
+Effects: (a) if every scored run used its cap, the total would be 1.7217 + 2 x 2.5 + 2 x 1.5 = 9.7217, so the last
+gw run would not start (exit 4) and G8 would be "not measured"; a rerun (i1r) may also not fit. At the smoke costs the
+four runs add about 3.4 USD (about 5.2 in all). (b) The smoke gq ran with 2.0, and the model sees the budget, so a
+scored gq run can behave differently from is-gq-1.
+Offline checks: with the new budget check and the old cap, 2 failures (cap values; 7.1 + 2.5 > 9.5 was started); with
+cap 2.5, PASS. Only the cap value changed in exp-run.py.
+sha256 (first 16), replacing addendum 1: exp-run.py 00714a5a56c423ed; exp-offline.py f984a8181b15effd;
+exp-sendmsg-gate.py befa447f9557a6c5 (unchanged).
