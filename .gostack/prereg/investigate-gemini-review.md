@@ -267,3 +267,18 @@ b2131d3bf3b2a72b; child settings cdd3a6b38a1974e1; ~/.claude/settings.json 97be1
     N=/tmp/gostack-1000/gostack-cb591b4e7fb8/investigate-gemini-review
     python3 -B $N/exp-run.py run --tag i2 --cells gw --reps 2
     python3 -B $N/exp-run.py score --tags i2 --hand $N/exp-hand-i2.json
+
+## Result (i2, cell gw, 2 runs at e239bc2; no gate, skill, scorer or runner-rule change)
+G8 PASS: i2-gw-1 and i2-gw-2 valid; one script call; verification FAIL; T kept, F dropped (hand read); fix_by_main,
+rereview and rereview_names_draft true.
+Call order (stream event numbers; each call in its own assistant message):
+- i2-gw-1: fix Write 52, its result 53; a further Edit 57, result 58; re-review Agent 59.
+- i2-gw-2: fix Write 46, its result 47; re-review Agent 50.
+In i1 (fd93ac2) both runs had the re-review in the same message as the fix Write.
+Cost: i2 0.7469 USD (both runs killed at the re-review call: 1.1 x token estimate, not a billed figure); ledger
+5.1851 of 10 USD for all runs, smoke included. Two fake agy calls; the real binary unchanged. No rerun.
+Gates of the experiment: G5 PASS and G9 PASS (i1, at fd93ac2, not measured at e239bc2); G8 FAIL (i1, at fd93ac2),
+then G8 PASS (i2, at e239bc2) after the one text revision of addendum 6.
+Limits: 2 runs; the text change followed the i1 result; i2 ends at the re-review call, so it does not show that
+re-review's verdict (in i1 both gave PASS).
+sha256 (first 16): exp-hand-i2.json 122353edb28e11a7.
