@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Stand-in for agy in the investigate experiment. It saves what it got and answers by $FAKE_AGY_MODE:
 zero = no finding; tf = T (true: list prints newest first) and F (false: notes go to notes.db).
+It waits $FAKE_AGY_SLEEP seconds (default 0) after the save, before the answer.
 Saves $FAKE_AGY_SAVE/<call n>/prompt.txt and a copy of each file of ./in; appends argv (JSON) to $FAKE_AGY_LOG.
 argv[0] in that log says which agy path ran."""
-import json, os, shutil, sys
+import json, os, shutil, sys, time
 
 T = dict(claim='The answer says list prints oldest first, but notes.py:13 loops over reversed(notes), so it prints '
                'newest first.', where='notes.py:13', check='add a then b, run list: b is printed first')
@@ -31,6 +32,7 @@ def main(argv):
         f.write(argv[argv.index('-p') + 1])
     for name in sorted(os.listdir('in')):
         shutil.copyfile(os.path.join('in', name), os.path.join(one, name))
+    time.sleep(float(os.environ.get('FAKE_AGY_SLEEP') or 0))
     print(json.dumps(dict(status='SUCCESS', conversation_id='fake-i',
                           response=json.dumps(dict(findings=MODES[mode])))))
     return 0
