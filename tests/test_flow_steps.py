@@ -91,7 +91,8 @@ class TestRepoFlows(unittest.TestCase):
     def test_investigate_gemini_step_rules(self):
         text = (ROOT / "skills" / "go" / "flows" / "investigate.md").read_text()
         step = dict(re.findall(r"^(\d+)\. (.*)$", text, re.M))["4"]
-        for rule in ("and no other file", "a copy in `<big>`", "in place of a commit range"):
+        for rule in ("and no other file", "a copy in `<big>`", "in place of a commit range",
+                     "see the write succeed, then in a later message re-review"):
             with self.subTest(rule):
                 self.assertIn(rule, step)
 
