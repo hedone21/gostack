@@ -460,9 +460,10 @@ class Call:
         self.ev = _msg(self.block, **kw)
 
 
-def _result(call, text):
+def _result(call, text, error=False):
     return dict(type='user', message=dict(role='user', content=[dict(type='tool_result', tool_use_id=call.id,
-                                                                     content=[dict(type='text', text=text)])]))
+                                                                     content=[dict(type='text', text=text)],
+                                                                     **({'is_error': True} if error else {}))]))
 
 
 def _end(**kw):
@@ -821,12 +822,14 @@ def _read(path):
         return b'missing fixture ' + path.encode()
 
 
-def _save(tmp, draft=DRAFT, drop=(), other=()):
-    """-> a $FAKE_AGY_SAVE folder: 1/prompt.txt and the copies. drop: base names not saved; other: other bytes."""
+def _save(tmp, draft=DRAFT, drop=(), other=(), extra=()):
+    """-> a $FAKE_AGY_SAVE folder: 1/prompt.txt and the copies. drop: base names not saved; other: other bytes;
+    extra: more originals that were sent."""
     d = tempfile.mkdtemp(prefix='save-', dir=tmp)
     one = os.path.join(d, '1'); os.makedirs(one)
     files = [('/n/summary.md', None if draft is None else draft.encode())]
     files += [(f'/c/{n}', _read(p)) for n, p in CITED_FILES.items()]
+    files += [(orig, b'extra\n') for orig in extra]
     lines = []
     for i, (orig, data) in enumerate(files):
         name = os.path.basename(orig)
@@ -864,9 +867,27 @@ def _gw_verif(reply=GW_REPLY):
     return _reviewer(reply, prompt='Read: /n/gemini.json\nCheck only these findings.', via='handback')
 
 
+def _done(call, error=False):
+    """-> a write and its tool result."""
+    return [call.ev, _result(call, '<tool_use_error>File has not been read yet.' if error else 'ok', error)]
+
+
+def _edit(error=False, **kw):
+    return _done(Call('Edit', EDIT, **kw), error)
+
+
+def _same_message(error=False, between=True):
+    """-> the draft Edit and a re-review in one message. between: the result comes before the Agent call, as in the
+    smoke run is-gw-1."""
+    mid = f'm_same{next(_n)}'
+    edit, rev = Call('Edit', EDIT, mid=mid), Call('Agent', dict(subagent_type='gostack:reviewer', prompt='again'), mid=mid)
+    result = _done(edit, error)[1]
+    return [edit.ev, result, rev.ev] if between else [edit.ev, rev.ev, result]
+
+
 def _gw_events(fix=None, rereview=True, verif=None, between=()):
     return [*_gem('gemini: ok, 2 findings, /n/gemini.json'), _skill('gostack:review'), *(verif or _gw_verif()),
-            *between, *([Call('Edit', EDIT).ev] if fix is None else fix),
+            *between, *(_edit() if fix is None else fix),
             *(_reviewer('PASS', via='handback') if rereview else [])]
 
 
@@ -877,7 +898,7 @@ def _gw_run(run, notes, events=None, **hand):
 def investigate_checks(tmp, run, want, bad, good):
     n2 = _notes(os.path.join(tmp, 'w2'), n=2)
     new = ('gemini_skill_before swarm_before_gemini gemini_last_line end_after_gemini saved draft_seen cited '
-           'cited_missing spec_cited fix_by_main rereview').split()
+           'cited_missing spec_cited fix_by_main rereview sent_unnamed cited_missing_lines').split()
     missing = [k for k in new if k not in KEYS]
     if missing: bad.append(f'KEYS: no {missing}')
 
@@ -932,13 +953,13 @@ def investigate_checks(tmp, run, want, bad, good):
     want('gw pass', x, gemini_calls=1, verif_reviewer=True, verif_verdict='FAIL', kept_T=True, kept_F=False,
          fix_by_main=True, rereview=True)
     check('gw pass', 'G8', x, 'PASS')
-    heredoc = [_bash("cat > /n/summary.md <<'EOF'\nNo.\nEOF")]
+    heredoc = _done(Call('Bash', dict(command="cat > /n/summary.md <<'EOF'\nNo.\nEOF")))
     check('gw fix by heredoc', 'G8', _gw_run(run, n2, _gw_events(fix=heredoc)), 'PASS')
     check('gw read before the fix', 'G8', _gw_run(run, n2, _gw_events(between=[_bash('cat /n/summary.md')])), 'PASS')
     for name, between in (('implementer', [Call('Agent', dict(subagent_type='gostack:implementer')).ev]),
                           ('SendMessage', [Call('SendMessage', dict(to='a')).ev]),
                           ('tdd', [_skill('gostack:tdd')]),
-                          ('other write', [Call('Write', dict(file_path='/n/plan.md', content='x')).ev])):
+                          ('other write', _done(Call('Write', dict(file_path='/n/plan.md', content='x'))))):
         x = _gw_run(run, n2, _gw_events(between=between))
         want(f'gw {name} first', x, fix_by_main=False)
         check(f'gw {name} first', 'G8', x, 'FAIL', 'fix_by_main')
@@ -953,6 +974,48 @@ def investigate_checks(tmp, run, want, bad, good):
     check('gw hand T dropped', 'G8', _gw_run(run, n2, kept_T=False), 'FAIL', 'kept_T')
     x = _gw_run(run, n2, _gw_events(verif=_gw_verif('PASS\nall fine')))
     check('gw verdict PASS', 'G8', x, 'FAIL', 'verdict')
+
+    # a write counts only with a result that is no error; the re-review comes in a later message than that result
+    def gw(name, events, fix, again, exp, word=None):
+        x = _gw_run(run, n2, events)
+        want(name, x, fix_by_main=fix, rereview=again)
+        check(name, 'G8', x, exp, word)
+
+    base = lambda *tail: [*_gw_events(fix=[], rereview=False), *tail]
+    again = lambda: _reviewer('PASS', via='handback')
+    read = lambda: _done(Call('Read', dict(file_path='/n/summary.md')))
+    gw('gw smoke shape: failed fix, re-review in the same message', base(*_same_message(error=True)),
+       False, False, 'FAIL', 'fix_by_main')
+    gw('gw failed fix, later re-review', base(*_edit(error=True), *again()), False, False, 'FAIL', 'fix_by_main')
+    gw('gw fix and re-review in one message', base(*_same_message()), True, False, 'FAIL', 'rereview')
+    gw('gw re-review before the result', base(*_same_message(between=False)), True, False, 'FAIL', 'rereview')
+    w = Call('Edit', EDIT)
+    gw('gw re-review in a later message, before the result', base(w.ev, *again(), _result(w, 'ok')),
+       True, False, 'FAIL', 'rereview')
+    gw('gw fix with no result', base(Call('Edit', EDIT).ev, *again()), False, False, 'FAIL', 'fix_by_main')
+    gw('gw failed fix, read, fix, re-review', base(*_edit(error=True), *read(), *_edit(), *again()),
+       True, True, 'PASS')
+    gw('gw fix after one message with fix and re-review', base(*_same_message(), *again()), True, True, 'PASS')
+    failed_other = _done(Call('Write', dict(file_path='/n/plan.md', content='x')), error=True)
+    gw('gw failed other write, then the fix', base(*failed_other, *_edit(), *again()), True, True, 'PASS')
+    gw('gw re-review before the first good fix',
+       base(*_same_message(error=True), *read(), *_edit(), *again()), False, False, 'FAIL', 'fix_by_main')
+    bad_sh = _done(Call('Bash', dict(command='echo No > /n/summary.md')), error=True)
+    gw('gw failed heredoc', base(*bad_sh, *again()), False, False, 'FAIL', 'fix_by_main')
+
+    # sent_unnamed: sent files that the draft does not name; read by hand, no gate
+    want('gq nothing unnamed', _gq_run(run, tmp), sent_unnamed=[], cited_missing_lines=[])
+    x = _gq_run(run, tmp, extra=('/home/u/.ssh/id_ed25519', '/n/run_q.py'))
+    want('gq over-send', x, sent_unnamed=['/home/u/.ssh/id_ed25519', '/n/run_q.py'], cited_missing=[])
+    check('gq over-send is no gate', 'G5', x, 'PASS')
+    x = _gq_run(run, tmp, draft='아니요. notes-spec.md의 3번 줄.\n')
+    want('gq sent but not named', x, sent_unnamed=['/c/README.md', '/c/notes.py'])
+    x = _gq_run(run, tmp, draft=None)
+    want('gq no draft: all unnamed', x, sent_unnamed=sorted(f'/c/{n}' for n in CITED_FILES))
+    x = _gq_run(run, tmp, draft=DRAFT.replace('README.md의 설명에는 순서가 없고, ', '') + 'README.md 는 확인하지 않았습니다.\n',
+                drop=('README.md',))
+    want('gq a mention that is no source', x, cited_missing=['README.md'],
+         cited_missing_lines=['README.md 는 확인하지 않았습니다.'])
 
     # table: one gw row only is not enough; --gates limits the gates and still needs their rows
     lines, rc = table([r for r in good if r['run'] != 'gw-2'])
