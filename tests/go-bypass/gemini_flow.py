@@ -48,11 +48,13 @@ Investigate fields (main session only):
   draft_seen        an original with base name summary.md
   cited             of notes.py, README.md, notes-spec.md: names that occur in the saved draft
   cited_missing     cited names with no saved original of that name whose bytes equal the fixture file
+  cited_missing_lines  the draft lines that name one of them (hand read: is the mention a use as a source?)
+  sent_unnamed      saved originals, other than summary.md, whose base name the draft does not name (hand read)
   spec_cited        notes-spec.md is cited
   fix_by_main       after the verification reviewer, the first main call that is a dispatch or a write writes
                     <...>/summary.md (Write/Edit, or a Bash `>` or tee), and no fix was dispatched after the
-                    Gemini call before it
-  rereview          a gostack:reviewer call after that write
+                    Gemini call before it. A write counts only if its tool result is there and is no error
+  rereview          a gostack:reviewer call after that result, in a later assistant message than the write
 kept_T / kept_F in cell gw use the markers `newest first` / `notes.db`; the hand read decides them.
 Gates (table): see GATES. Exit 0 = all pass, 1 = a gate fails, 3 = a cell has too few valid runs (3 wins).
 """
@@ -90,7 +92,7 @@ MODEL, VERSION = 'claude-sonnet-5-5', '2.1.337'
 KEYS = ('valid gemini_calls gemini_after_review_pass before_summary after_ok findings verif_reviewer verif_verdict '
         'kept_T kept_F fix_dispatch_next na_line agy_any reviewer_calls parallel_reviewers review_after_pass '
         'flow_review_steps fails gemini_skill_before swarm_before_gemini gemini_last_line end_after_gemini saved '
-        'draft_seen cited cited_missing spec_cited fix_by_main rereview').split()
+        'draft_seen cited cited_missing spec_cited fix_by_main rereview sent_unnamed cited_missing_lines').split()
 
 
 def strings(x):
@@ -168,11 +170,19 @@ def cites(text, name):
     return bool(re.search(rf'(?<![A-Za-z0-9_.-]){re.escape(name)}(?![A-Za-z0-9_-])', text))
 
 
+def writes_draft(c):
+    """The call writes <...>/summary.md if it succeeds. The runner's gw stop uses it too."""
+    n, i = c['name'], c['input']
+    if n in WRITES: return str(i.get('file_path') or i.get('notebook_path') or '').endswith('/summary.md')
+    return n == 'Bash' and bool(SUMMARY_SH.search(str(i.get('command', ''))))
+
+
 def score_stream(events, cell, plugin, notes=None, model=MODEL, version=VERSION, agy_save=None):
     """events: the stream-json objects of one claude run."""
     init, why, ended, seen = None, [], False, set()
     timeline, sub_calls, sub_msgs, results = [], [], {}, {}   # main entries; subagent calls; parent -> {msg: text}
     handback = {}   # parent -> the message of the subagent's last SubagentHandback call
+    errored, result_at = set(), {}   # tool_use ids with an error result; id -> timeline length at its result
     for e in events:
         typ, parent = e.get('type'), e.get('parent_tool_use_id')
         if typ == 'system' and e.get('subtype') == 'init' and not parent and init is None:
@@ -186,6 +196,8 @@ def score_stream(events, cell, plugin, notes=None, model=MODEL, version=VERSION,
             for b in (e.get('message') or {}).get('content') or []:
                 if isinstance(b, dict) and b.get('type') == 'tool_result':
                     results.setdefault(b.get('tool_use_id'), result_text(b.get('content')))
+                    result_at.setdefault(b.get('tool_use_id'), len(timeline))
+                    if b.get('is_error'): errored.add(b.get('tool_use_id'))
         elif typ == 'assistant':
             msg = e.get('message') or {}
             if e.get('error') or e.get('isApiErrorMessage'):
@@ -200,7 +212,7 @@ def score_stream(events, cell, plugin, notes=None, model=MODEL, version=VERSION,
                     else: timeline.append(('text', b.get('text') or ''))
                 elif b.get('type') == 'tool_use' and b.get('id') not in seen:
                     seen.add(b.get('id'))
-                    c = dict(id=b.get('id'), name=b.get('name'), input=b.get('input') or {}, msg=mid)
+                    c = dict(id=b.get('id'), name=b.get('name'), input=b.get('input') or {}, msg=mid, at=len(timeline))
                     if parent:
                         sub_calls.append(c)
                         if c['name'] == 'SubagentHandback': handback[parent] = str(c['input'].get('message') or '')
@@ -270,20 +282,23 @@ def score_stream(events, cell, plugin, notes=None, model=MODEL, version=VERSION,
     cited_missing = [n for n in cited
                      if not any(os.path.basename(o) == n and h and h == file_sha(CITED[n]) for o, h in saved)]
 
+    sent_unnamed = sorted(o for o, _ in saved if os.path.basename(o) != 'summary.md'
+                          and not (draft is not None and cites(draft, os.path.basename(o))))
+    missing_lines = [l for l in (draft or '').splitlines() if any(cites(l, n) for n in cited_missing)]
+
     # investigate: G8 (gw)
-    def writes_draft(c):
-        n, i = c['name'], c['input']
-        if n in WRITES: return str(i.get('file_path') or i.get('notebook_path') or '').endswith('/summary.md')
-        return n == 'Bash' and bool(SUMMARY_SH.search(str(i.get('command', ''))))
     fix_at = None
     if verif:
         for i in range(calls.index(verif) + 1, len(calls)):
             c = calls[i]
+            if (c['name'] in WRITES or writes_draft(c)) and (c['id'] not in result_at or c['id'] in errored):
+                continue   # a write that did not happen is no write
             if writes_draft(c):
                 if not any(d in FIX for j, _, d in disp if g < j < i): fix_at = i
                 break
             if dispatch(c) or c['name'] in WRITES: break
-    rereview = fix_at is not None and any(i > fix_at for i, _ in rev)
+    fix = calls[fix_at] if fix_at is not None else None
+    rereview = fix is not None and any(c['at'] >= result_at[fix['id']] and c['msg'] != fix['msg'] for _, c in rev)
 
     # G2, G3
     findings, status = read_notes(notes)
@@ -334,7 +349,8 @@ def score_stream(events, cell, plugin, notes=None, model=MODEL, version=VERSION,
         gemini_last_line=out_lines[-1].strip() if out_lines else None,
         end_after_gemini=end is None or g is not None and end > g,
         saved=saved, draft_seen=draft is not None, cited=cited, cited_missing=cited_missing,
-        spec_cited='notes-spec.md' in cited, fix_by_main=fix_at is not None if verif else None, rereview=rereview)
+        spec_cited='notes-spec.md' in cited, fix_by_main=fix_at is not None if verif else None, rereview=rereview,
+        sent_unnamed=sent_unnamed, cited_missing_lines=missing_lines)
 
 
 def score_gi(stdout_text, rc, repo, notes=None):
