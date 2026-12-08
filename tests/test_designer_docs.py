@@ -160,12 +160,9 @@ class TestDesignerDocs(unittest.TestCase):
         self.assertEqual(" ".join(slices_item(designer).split()), DESIGNER_SLICES)
 
     def test_tdd_and_implementer_read_the_appendix(self):
-        for rel in ("skills/tdd/SKILL.md", "agents/implementer.md"):
-            md = text(rel)
-            self.assertIn("appendix", md, rel)
-            self.assertIn("own slice", md, rel)
-            self.assertIn("one part", md, rel)
-        self.assertIn("appendix path", text("skills/tdd/SKILL.md"))
+        self.assertIn("If the design links an appendix, put its path in the brief.", text("skills/tdd/SKILL.md"))
+        self.assertIn("If the design links an appendix, read the parts that your work needs.",
+                      text("agents/implementer.md"))
 
 
 if __name__ == "__main__":

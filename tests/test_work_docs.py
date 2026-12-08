@@ -60,11 +60,6 @@ class TestDocs(unittest.TestCase):
         self.assertLess(s5.index("finish condition"), s5.index(END))
         self.assertIn("do not run `end`", s5)
 
-    def test_go_skill_says_what_a_symlinked_target_and_a_repo_in_big_mean(self):
-        s2 = section(text("skills/go/SKILL.md"), 2)
-        self.assertIn("If `target` is a symlink, `<rust>` is not deleted", s2)
-        self.assertIn("A repo inside `<big>` is deleted with it", s2)
-
     def test_go_skill_says_what_to_do_on_a_reused_slug(self):
         s2 = section(text("skills/go/SKILL.md"), 2)
         self.assertIn("If it prints `slug reused`, choose a new slug, unless you resume an earlier task.", s2)

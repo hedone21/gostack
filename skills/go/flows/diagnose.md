@@ -6,7 +6,7 @@ Use this when something is wrong and the cause is unknown: a bug, or a number be
    - Prepare the measurement (script, profiling, smoke test): the `gostack:experiment` skill, prepare phase.
    - Review the method: the `gostack:review` skill.
    - Take the baseline: the `gostack:experiment` skill, run phase.
-   A bug needs no measurement. Mark this step `n/a: <step> - <reason>`.
+   A bug needs no measurement.
 2. Cause: the `gostack:root-cause` skill.
 3. Fix: if a change is needed:
    - A structural change goes to `gostack:designer` first.

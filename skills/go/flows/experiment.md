@@ -13,4 +13,4 @@ A replay applies a new rule to stored results. It starts no new run.
 5. Review the results: the `gostack:review` skill.
 6. Root cause: if the result is far from the reference and the cause is unclear: the `gostack:root-cause` skill, then go back to the step the cause points to.
 7. Gemini review: the `gostack:gemini-review` skill.
-8. Report: separate what is confirmed, your opinion, and your guesses. A replay is exploratory, not a verdict, because its data was seen before the rule was chosen. Say so. A verdict needs a new run that was planned first.
+8. Report: A replay is exploratory, not a verdict, because its data was seen before the rule was chosen. Say so. A verdict needs a new run that was planned first.

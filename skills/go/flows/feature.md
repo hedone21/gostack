@@ -16,6 +16,6 @@ A golden output is the output that the reference program gives for a fixed input
    - Start slice B when slice A is complete and committed, if B depends on A. Build B on the branch that holds the commits of A. If B depends on two slices, merge both slices into one branch first, and build B on that branch. The main session creates the branches.
    - A design with the single line `one part` has no start order. Build a one-part design with the `gostack:tdd` skill directly. Do not send a one-part design back to the designer.
    - If a design with slices has no start order, send the design back to the designer once. If the design still has no start order, report to the user.
-4. Review: the `gostack:review` skill. Numerical code is a risk area, so the review uses opus.
+4. Review: the `gostack:review` skill.
 5. Gemini review: the `gostack:gemini-review` skill.
 6. Report: what a user can do now. If a reference exists, what matches, with evidence, and what does not.

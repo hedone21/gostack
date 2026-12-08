@@ -8,8 +8,6 @@ allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/flow_steps.py")
 
 # go
 
-Follow the gostack principles (principle.md, loaded at session start).
-
 ## 1. Sync the goal
 
 Choose the flow from the table in section 3. Restate the goal and the finish condition in at most 3 lines, as a `Goal:` line and a `Finish condition:` line. Under them, write the intent check as one line: `Missing: <items>` or `Missing: none`.
@@ -26,7 +24,7 @@ The text after `/gostack:go` is always the task, even when it reads like a quest
 
 ## 2. Set up
 
-- Work paths: choose a slug for the task (`a-z`, `0-9`, `-`; at most 40 characters). From the project folder, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>`. It deletes the big folders of other tasks that had no change for a day, makes this task's folders, and prints the lines `notes=`, `big=`, `rust=`, `cpp=`, `prereg=`, and `rule:`. Below and in the flows, `<notes>`, `<big>`, `<rust>`, `<cpp>`, and `<prereg>` are these paths. Do not make these paths yourself. If `target` is a symlink, `<rust>` is not deleted. A repo inside `<big>` is deleted with it. If it prints `slug reused`, choose a new slug, unless you resume an earlier task. If the command exits with an error, give its output to the user and stop.
+- Work paths: choose a slug for the task (`a-z`, `0-9`, `-`; at most 40 characters). From the project folder, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>`. It makes this task's folders and prints the lines `notes=`, `big=`, `rust=`, `cpp=`, `prereg=`, and `rule:`. Below and in the flows, `<notes>`, `<big>`, `<rust>`, `<cpp>`, and `<prereg>` are these paths. Do not make these paths yourself. If it prints `slug reused`, choose a new slug, unless you resume an earlier task. If the command exits with an error, give its output to the user and stop.
 
 ## 3. Pick a flow
 
@@ -41,7 +39,6 @@ The step list: copy the flow's lines from "Flow steps" below, unchanged, without
 - For each step that names a `gostack:` skill, invoke that skill with the Skill tool and follow it. Do not do the step's work yourself, even when the answer looks obvious. The agents do the work, and you read their summaries and run the checks.
 - Do not drop a step. A step is `n/a` only when its input does not exist (for example, there is no reference program), or when the flow itself says it is `n/a` for this case. It is never `n/a` because the work is small, the answer is known, or you already read the files.
 - Write each skipped step once, as its own line in exactly this form: `n/a: <step> - <reason>`. The line starts with `n/a:` (a list marker before it is fine). The report repeats these lines. `/gostack:audit` finds skipped steps by these lines.
-- Do not repeat a step that a skill already runs.
 
 | Task | Flow | The goal must cover |
 |---|---|---|
@@ -78,4 +75,4 @@ For a step that runs checks on a device, host, or other setup: if `.gostack/veri
 
 ## 5. Report
 
-Follow principle.md section 5. Write the report to `<notes>/summary.md`. Only files whose names start with `summary` stay in `<notes>`. If the finish condition is met, or the user ends the task, then from the same folder as `start`, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" end <slug> --apply`. It deletes `<big>`, `<rust>`, `<cpp>`, and the other files in `<notes>`. If it exits with an error, give its output to the user. If you stop before the finish condition (a third failure, a cause not found, a question to the user), do not run `end`: say that the big folders and the notes stay, so the task can continue. Do not delete these folders yourself. Give the path of `summary.md`.
+Write the report to `<notes>/summary.md`. If the finish condition is met, or the user ends the task, then from the same folder as `start`, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" end <slug> --apply`. It deletes `<big>`, `<rust>`, `<cpp>`, and the other files in `<notes>`. If it exits with an error, give its output to the user. If you stop before the finish condition (a third failure, a cause not found, a question to the user), do not run `end`: say that the big folders and the notes stay, so the task can continue. Do not delete these folders yourself. Give the path of `summary.md`.
