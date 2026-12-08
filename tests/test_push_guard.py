@@ -160,6 +160,7 @@ BYPASS_ASK = [
     "env -S 'git push'",
     "env --split-string='git push'",
     "env -S'git push'",
+    'c="git push"; $c',
 ]
 
 # Ordinary work that must not ask.
@@ -199,6 +200,7 @@ BYPASS_ALLOW = [
     'bash "$d/run.sh" && git log --grep=push',
     "flock /tmp/l env A=1 python3 x.py --prompt \"It's a test\"",
     'env MSG="don\'t" make',
+    "$EDITOR; git log --grep=pull",
     "",
 ]
 

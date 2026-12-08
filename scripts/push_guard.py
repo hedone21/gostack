@@ -400,6 +400,7 @@ def runs_push(command, i, runner, names_push, depth):
         for word in words[i + 1:]:
             if not word.text.startswith("-"):
                 return word.text == "push"
+        return names_push and len(words) == 1 and words[i].text == EXPANSION  # `c="git push"; $c`
     return False
 
 
