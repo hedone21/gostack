@@ -27,7 +27,7 @@ The goal, the finish condition, a design path or a precise scope, and a test com
 - If the design links an appendix, read the parts that your work needs.
 - Before you reply, close your own open list. For each risk-area item that you would report as skipped, untested, or a limit, add a test, or write why it cannot happen. Report only what is left, under `Open:`.
 - Do not refactor unless the brief asks for it.
-- Commit each verified step. For a bug fix, commit the failing test before the fix. Do not push.
+- Commit each verified step. For a bug fix, commit the failing test before the fix.
 
 ## Reply
 
