@@ -257,6 +257,8 @@ INNER_ALLOW = [
     "$GIT -C . status",
     "$GIT -c a.b=c log --grep=push",
     "env -i A=1 make",
+    # python code behind `$p -c` is not shell text
+    r"""bash -c 'echo "$($p -I -c "import nltk; print(\\"ok\\")")"' """,
 ]
 
 

@@ -25,6 +25,7 @@ WRAPPERS = {"env", "command", "builtin", "exec", "nohup", "nice", "ionice", "set
 TEXT_RUNNERS = {"parallel", "watch", "ssh", "su", "runuser", "trap"}  # a quoted argument is shell text
 TEXT_OPTIONS = {"env": ("-S", "--split-string"), "flock": ("-c", "--command")}  # only the value of these is shell text
 STDIN_RUNNERS = {"ssh", "su", "sudo"}  # a here-document can be shell text
+INNER_AFTER = {"submodule": "foreach", "bisect": "run"}  # git subcommand -> the word before the inner command
 GIT_VALUE_OPTIONS = {"-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--attr-source"}
 ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^]]*\])?\+?=")
 NAME = re.compile(r"[A-Za-z_]\w*|[0-9@*#?$!-]")
@@ -349,9 +350,6 @@ def command_pushes(command, names_push, depth):
     def runs(i, runner=None):
         return runs_push(command, i, runner, names_push, depth)
 
-    if first in ("find", "fd"):
-        return any(runs(i + 1) for i in range(start + 1, len(words) - 1)
-                   if words[i].text in ("-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "--exec", "--exec-batch"))
     if first not in WRAPPERS:
         return runs(start)
     # The wrapper's own options are unknown here, so each later word can be the command.
@@ -362,6 +360,13 @@ def command_pushes(command, names_push, depth):
     return first in STDIN_RUNNERS and any(pushes(t, depth + 1) for t in command.stdin_text)
 
 
+def tail_pushes(command, i, names_push, depth):
+    """True if the words from i on, a command inside a command, push."""
+    inner = Command(command.piped)
+    inner.words, inner.stdin_text = command.words[i:], command.stdin_text
+    return command_pushes(inner, names_push, depth)
+
+
 def shell_texts(runner, words):
     """The arguments that the runner hands to a shell."""
     if runner in TEXT_RUNNERS:
@@ -369,10 +374,11 @@ def shell_texts(runner, words):
     texts = []
     for option in TEXT_OPTIONS.get(runner, ()):
         for i, word in enumerate(words):
-            if word.text == option:
+            text = re.sub(r"^-[i0v]+S", "-S", word.text) if runner == "env" else word.text  # `env -iS`
+            if text == option:
                 texts += [w.text for w in words[i + 1:i + 2]]
-            elif word.text.startswith(option + ("=" if option.startswith("--") else "")):
-                texts.append(word.text[len(option):].removeprefix("="))
+            elif text.startswith(option + ("=" if option.startswith("--") else "")):
+                texts.append(text[len(option):].removeprefix("="))
     return texts
 
 
@@ -388,18 +394,25 @@ def runs_push(command, i, runner, names_push, depth):
         return shell_pushes(command, i + 1, names_push, depth)
     if name == "eval":
         rest = words[i + 1:]
+        if rest and rest[0].text == "--":
+            rest = rest[1:]
         if names_push and any(w.text == EXPANSION for w in rest):
             return True
         return pushes(" ".join(w.text for w in rest), depth + 1)
     if name in ("source", "."):
         return names_push and any(w.text == EXPANSION for w in words[i + 1:])
-    if words[i].expands:  # `$GIT push`, `$SHELL -c '...'`
-        option = words[i + 1].text if i + 1 < len(words) else ""
-        if re.fullmatch(r"-[a-z]*c", option):
-            return shell_pushes(command, i + 1, names_push, depth)
-        for word in words[i + 1:]:
-            if not word.text.startswith("-"):
-                return word.text == "push"
+    if name in ("find", "fd"):
+        return any(tail_pushes(command, j + 1, names_push, depth) for j in range(i + 1, len(words) - 1)
+                   if words[j].text in ("-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "--exec", "--exec-batch"))
+    if words[i].expands:  # `$GIT -C dir push`, `$SHELL -e -c '...'`
+        j = i + 1
+        while j < len(words) and len(words[j].text) > 1 and words[j].text[0] in "-+":
+            option = words[j].text
+            if names_push and re.fullmatch(r"-[a-z]*c", option) and shell_pushes(command, i + 1, names_push, depth):
+                return True
+            j += 2 if option == "-c" or option in GIT_VALUE_OPTIONS else 1
+        if j < len(words):
+            return words[j].text == "push"
         return names_push and len(words) == 1 and words[i].text == EXPANSION  # `c="git push"; $c`
     return False
 
@@ -423,12 +436,31 @@ def git_pushes(command, i, runner, names_push, depth):
         return True
     if sub.text in ("subtree", "lfs"):
         return any(w.text == "push" for w in words[i + 1:])
-    if sub.text in ("submodule", "rebase", "bisect", "filter-branch"):
+    if sub.text == "for-each-repo":  # the rest is a git command without `git`
+        j = i + 1
+        while j < len(words) and words[j].text.startswith("--"):  # its own options
+            j += 2 if words[j].text == "--config" else 1
+        return git_pushes(command, j, runner, names_push, depth)
+    if sub.text in INNER_AFTER:  # `submodule foreach [options] command`, `bisect run command`
         for j in range(i + 1, len(words)):
-            text = re.sub(r"^(--exec=|-x(?=.))", "", words[j].text)
+            if words[j].text == INNER_AFTER[sub.text]:
+                j += 1
+                while j < len(words) and words[j].text.startswith("-"):
+                    j += 1
+                if j == len(words):
+                    return False
+                if any(c.isspace() or c in ";&|" for c in words[j].text):  # shell text, the rest are its arguments
+                    return pushes(" ".join(w.text for w in words[j:]), depth + 1)
+                if names_push and words[j].text == EXPANSION:
+                    return True
+                return tail_pushes(command, j, names_push, depth)
+    if sub.text in ("rebase", "difftool", "filter-branch"):  # an option value is shell text
+        for j in range(i + 1, len(words)):
+            # `--exec=cmd`, `-ix'cmd'`
+            text = re.sub(r"^(--[a-z-]+=|-[a-zA-Z]*?x(?=.))", "", words[j].text)
             if any(map(str.isspace, text)) and pushes(text, depth + 1):
                 return True
-            if words[j - 1].text in ("foreach", "run") and runs_push(command, j, None, names_push, depth):
+            if names_push and text == EXPANSION and re.fullmatch(r"--ex[a-z]*|-[a-zA-Z]*x", words[j - 1].text):
                 return True
     return False
 
