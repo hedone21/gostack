@@ -24,7 +24,7 @@ sys.path.insert(0, HERE)
 from slim_mock import Mock, SUB_MARK
 
 # ---------------------------------------------------------------- settings
-ARMS = {'old': '107dbb1', 'new': '05a1d3e'}
+ARMS = {'old': '107dbb1', 'new': '05a1d3e', 'restored': 'e406697'}   # restored: reruns only (--arm restored)
 BIG = os.path.join(REPO, '.gostack', 'big', 'slim-instructions')
 NOTES = '/tmp/gostack-1000/gostack-cb591b4e7fb8/slim-instructions'
 MODEL, EFFORT = 'sonnet', 'medium'          # the main session; agents keep their frontmatter

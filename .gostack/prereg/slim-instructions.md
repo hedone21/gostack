@@ -188,3 +188,24 @@ Faults of the test, found after the results (they do not change a grade or a gat
 4. T1 cap 0.5 USD is below run.py's 0.8. 2 of the 3 failed new runs give the budget as a reason; no old run does.
 5. T1 old ran after, not beside, the new arm.
 6. T6: only 4 of 10 designs had a slice table (new arm 2 of 5), so its PASS says little about the slice rules.
+
+## Addendum 5: rerun of the failed cells on the restored tree (before its first paid result)
+Why: T1, T3, T4 and T5 failed. e406697 makes C01, C05, C08, C22, C23, C26, C27 and C28 identical to 107dbb1; H1
+and the other cuts stay. Checked by diff before this addendum.
+Arm: `restored` = e406697, run with `--arm restored`. It is a third arm in slim.py (the only code change), so the
+`new` (05a1d3e) results stay as they are and can be scored again. No grader, fixture, bar, rep count or cap changes;
+the faults of addendum 4 stay (the d3 `config` fixture flaw, the T1 cap of 0.5 USD).
+Order, so that the most important runs come first if the money ends:
+    1. python3 -B tests/go-bypass/slim.py run --tag r1 --tests t5 --arm restored                       # v1 x 3
+    2. python3 -B tests/go-bypass/slim.py run --tag r2 --tests t3 --cells d3 --arm restored            # x 2
+    3. python3 -B tests/go-bypass/slim.py run --tag r3 --tests t4 --cells s1 --arm restored            # x 2
+    4. python3 -B tests/go-bypass/slim.py run --tag r4 --tests t1 --cells q1,q3,q5 --arm restored      # x 2 each
+13 runs, expected about 1.2 USD; 16.774 spent; hard stop 19.5 (ledger rule unchanged). Invalid runs of a cell
+are run once more if the money allows.
+Not rerun: H1 (hooks.json, push_guard.py, implementer.md are the same as in 05a1d3e) and T6 (agents/designer.md
+is now byte-identical to 107dbb1, which T6 measured as the old arm: no hard fail).
+Reading: these are partial-cell reruns, NOT a full gate. No T1, T3, T4 or T5 gate verdict follows from them
+(`score` has no gate for the arm `restored`). Each cell is reported as: old (f1/f1b), new (f1, 05a1d3e),
+restored. A cell counts as recovered if restored passes at least as often as old. The old runs are earlier runs,
+not beside the restored ones; 2 or 3 reps cannot separate a recovery from luck.
+Hand read as before, in `slim-hand.tsv`, same rules.
