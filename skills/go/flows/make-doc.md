@@ -5,12 +5,12 @@ Use this for slides, an HTML page or explainer, or a similar file that people lo
 The format is the file extension in lower case, with no dot (`pptx`, `html`, `pdf`). "PPT", "slides", and "deck" mean `pptx`, unless the user names another format.
 
 The style source sets the look. Use the first that applies. Name it in every brief (a path or a skill name) with "Use no other style skill.":
-- A style the user gives in this task: save the user's words and any template or example path to `.gostack/style/<format>.md`. If the file exists, change only what the words change; replace it only if the user says so. Do not save a style that the user says is for this task only.
+- A style the user gives in this task, not for this task only: save the user's words and any template or example path to `.gostack/style/<format>.md`. If the file exists, change only what the words change; replace it only if the user says so.
 - `.gostack/style/<format>.md`, if it exists.
 - A skill that the user-level instructions (for example `~/.claude/CLAUDE.md`) name for this format. Do not copy that rule into the project. The reviewer reads its `SKILL.md`.
 - Own style: step 1 writes a plain style to `<notes>/summary-style.md`.
 
-A task-only style goes on top of that source for this task and wins where they differ: put "Task-only change: `<words>`" in every brief. A skill named for this task only is the style source itself.
+Do not save a style that the user says is for this task only. A skill it names is the style source; with no skill named, pick the source from the list, ignoring that style. Put its other words in every brief as "Task-only change: `<words>`"; they win over the source.
 
 1. Plan: a `general-purpose` agent with `model: opus, effort: medium`. Own style: also write `<notes>/summary-style.md`. The outline: one message per slide or section, and for each number and figure, its source. Ask the user for the source of a claim that has none, or leave the claim out.
 2. Build: a `general-purpose` agent with `model: sonnet, effort: medium`. Numbers, tables, and figures come from scripts that read the stored data, not from memory. The file opens with no network.

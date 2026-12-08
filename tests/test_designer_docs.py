@@ -20,7 +20,7 @@ def slices_item(md):
 BUILD_LINES = [
     '- `one part`: the `gostack:tdd` skill directly. Golden tests come first. Do not send it back to the designer.',
     '- Independent slices (depend on none, change no file that another slice changes, share no state such as a GPU): start them together with the `gostack:swarm` skill, one `gostack:implementer` each. The aggregator integrates the code.',
-    '- Other slices: the `gostack:tdd` skill, one at a time in the start order, each on a branch that holds the commits of the slices it depends on (merge them first if there are two). The main session creates the branches.',
+    '- Other slices: the `gostack:tdd` skill, one at a time in the start order, each on a branch that holds the commits of the slices it depends on (merge them first if there are two), after those slices are complete. The main session creates the branches.',
     '- A design with slices but no start order goes back to the designer once; then report to the user.',
 ]
 DESIGNER_STEP3 = '3. Write the design to the output path, in at most 200 lines. Put only long tables and full signatures in `<name>-appendix.md` next to the design, and link the appendix from the design. Write the adversarial cases in the design file. Do not move them to the appendix. An implementer reads the parts of the appendix that its own slice needs. Include these sections:'
@@ -74,7 +74,7 @@ class TestDesignerDocs(unittest.TestCase):
         build = build_section()
         self.assertRegex(build, r"gostack:tdd[^\n]*one at a time in the start order")
         self.assertIn("on a branch that holds the commits of the slices it depends on", build)
-        self.assertIn("(merge them first if there are two)", build)
+        self.assertIn("(merge them first if there are two), after those slices are complete.", build)
         self.assertIn("main session creates the branches", build)
 
     def test_one_part_design_needs_no_start_order(self):
