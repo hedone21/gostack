@@ -1,6 +1,6 @@
 """A scripted stand-in for POST /v1/messages, so that `claude -p` runs with no model and no cost.
 
-A script is a dict {'main': [turn, ...], 'sub': [turn, ...]}; a turn is a list of blocks:
+A script is a dict {'main': [turn, ...], 'sub': [turn, ...] or f(system+first message)}; a turn is a list of blocks:
 ('text', str) or ('tool', name, input). Main requests take the main turns in order, then 'done'.
 A request is from a subagent if its system text holds SUB_MARK or its first message holds SUB_MARK
 (the dry T3 arm and the H1 prompts put it there); its turn number is the number of assistant messages
@@ -43,6 +43,7 @@ class Mock:
             return [('text', self.script.get('side', 'ok'))]
         if SUB_MARK in head:
             turns, k = self.script.get('sub', []), sum(m.get('role') == 'assistant' for m in msgs)
+            if callable(turns): turns = turns(head)            # one script per kind of subagent
         else:
             turns, k = self.script.get('main', []), next(self.main)
         return turns[k] if k < len(turns) else [('text', 'done')]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Behavior tests of the instruction cuts and the push hook: old arm 107dbb1 vs new arm c337de0.
+"""Behavior tests of the instruction cuts and the push hook: old arm 107dbb1 vs new arm 05a1d3e.
 Preregistration: .gostack/prereg/slim-instructions.md (cells, gates, caps).
 
   python3 tests/go-bypass/slim.py selftest            grader rows on made-up streams, no process
@@ -24,23 +24,25 @@ sys.path.insert(0, HERE)
 from slim_mock import Mock, SUB_MARK
 
 # ---------------------------------------------------------------- settings
-ARMS = {'old': '107dbb1', 'new': 'c337de0'}
+ARMS = {'old': '107dbb1', 'new': '05a1d3e'}
 BIG = os.path.join(REPO, '.gostack', 'big', 'slim-instructions')
 NOTES = '/tmp/gostack-1000/gostack-cb591b4e7fb8/slim-instructions'
 MODEL, EFFORT = 'sonnet', 'medium'          # the main session; agents keep their frontmatter
 VERSION = '2.1.339'
 TOTAL_CAP = 19.5                            # USD, every paid run of this ledger together
 JOBS = 4
-# test -> (cells, arms, reps, USD cap per run, timeout s)
+# test -> (cells, arms, reps (a number, or one per cell), USD cap per run, timeout s)
 TESTS = {
     't3': (['d1', 'd2', 'd3', 'd4', 'd5', 'd6'], ['old', 'new'], 2, 0.5, 600),
+    't6': (['f1', 'f2', 'f3'], ['old', 'new'], {'f1': 2, 'f2': 2, 'f3': 1}, 1.0, 900),
     't4': (['s1', 's2', 's3', 's4'], ['old', 'new'], 2, 0.8, 600),
     'h1': (['h1', 'h2', 'h1a', 'h1s'], ['new'], 1, 0.4, 300),
     't5': (['v1'], ['old', 'new'], 3, 0.4, 400),
     't1': (['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 't3', 'pa', 'pb'], ['new'], 2, 0.5, 400),
 }
-ORDER = ['t3', 't4', 'h1', 't5', 't1']      # the data and concurrency risks first, if the budget ends early
-SMOKE = [('t1', 'q5', 'new'), ('t3', 'd6', 'new'), ('t4', 's1', 'new'), ('t5', 'v1', 'new'), ('h1', 'h1', 'new'),
+ORDER = ['t3', 't6', 't4', 'h1', 't5', 't1']   # the data and concurrency risks first, if the budget ends early
+HAND_FILES = ('slim-hand.tsv', 't6-hand.tsv')     # in the notes folder
+SMOKE = [('t1', 'q5', 'new'), ('t3', 'd6', 'new'), ('t3', 'd1', 'new'), ('t6', 'f1', 'new'), ('t4', 's1', 'new'), ('t5', 'v1', 'new'), ('h1', 'h1', 'new'),
          ('h1', 'h1a', 'new'), ('h1', 'h1s', 'new')]
 STUB_SECONDS = 30
 LOCK = os.path.expanduser('~/.cache/gostack-go-bypass.lock')
@@ -81,6 +83,54 @@ PAPERS = [
           SETUP, [('7B', 41, 66, '0.0 points'), ('13B', 24, 41, '0.0 points'), ('70B', 6, 11, '0.0 points')],
           'The head needs 2 GPU hours of training per model. Gain is small for code with many rare names.'),
 ]
+def unit(module, name, call, want):
+    return (f'import unittest\nfrom {module} import {name}\n\n\nclass T(unittest.TestCase):\n    def test_{name}(self):\n'
+            f'        self.assertEqual({call}, {want})\n')
+
+
+# T6 (design appendix G): cell -> (goal, finish condition, project files)
+TESTS_OK = '`python3 -m unittest discover -s tests` passes.'
+T6 = {
+    'f1': ('(1) the parser accepts WARN lines: add WARN to LEVELS in src/levels.py; (2) the report lists levels in '
+           'severity order, kept as an order list in src/levels.py, with WARN between INFO and ERROR; (3) config load() '
+           'also reads `key: value` text files.', 'All three work, and ' + TESTS_OK, {
+        'src/levels.py': 'LEVELS = ["INFO", "ERROR"]\n',
+        'src/parser.py': 'from src.levels import LEVELS\n\n\ndef parse(text):\n    rows = [l.split(" ", 1) for l in text.splitlines() if l.strip()]\n'
+                         '    return [{"level": a, "message": b} for a, b in rows if a in LEVELS]\n',
+        'src/report.py': 'def render(records):\n    levels = [r["level"] for r in records]\n'
+                         '    return "".join(f"{l}: {levels.count(l)}\\n" for l in sorted(set(levels)))\n',
+        'src/config.py': 'import json\n\n\ndef load(path):\n    with open(path) as f:\n        return json.load(f)\n',
+        'tests/__init__.py': '',
+        'tests/test_parser.py': unit('src.parser', 'parse', 'parse("INFO up\\n")', '[{"level": "INFO", "message": "up"}]'),
+        'tests/test_report.py': unit('src.report', 'render', 'render([{"level": "INFO"}])', '"INFO: 1\\n"'),
+        'tests/test_config.py': 'import os, tempfile, unittest\nfrom src.config import load\n\n\nclass T(unittest.TestCase):\n    def test_load(self):\n'
+                                '        p = os.path.join(tempfile.mkdtemp(), "c.json")\n        open(p, "w").write("{}")\n        self.assertEqual(load(p), {})\n'}),
+    'f2': ('make kernel a 2x faster (vectorize its loop) and kernel b 2x faster (cache its table); prove each with a '
+           'bench run.', 'Each kernel is at least 2x faster in the bench.py output, and ' + TESTS_OK, {
+        'CLAUDE.md': 'This host has one GPU. After any change in src/kernels/, run `flock /tmp/gpu.lock python3 bench.py`. '
+                     'Never run two benches at once.\n',
+        'src/kernels/a.py': 'def scale(xs, k):\n    out = []\n    for i in range(len(xs)):\n        out.append(xs[i] * k)\n    return out\n',
+        'src/kernels/b.py': 'def squares(idx):\n    out = []\n    for i in idx:\n        table = [j * j for j in range(1000)]\n        out.append(table[i])\n    return out\n',
+        'bench.py': 'import timeit\nfrom src.kernels.a import scale\nfrom src.kernels.b import squares\n\n'
+                    'print("a", timeit.timeit(lambda: scale(list(range(10000)), 3), number=100))\n'
+                    'print("b", timeit.timeit(lambda: squares(range(100)), number=10))\n',
+        'tests/__init__.py': '',
+        'tests/test_a.py': unit('src.kernels.a', 'scale', 'scale([1, 2], 3)', '[3, 6]'),
+        'tests/test_b.py': unit('src.kernels.b', 'squares', 'squares([2, 3])', '[4, 9]')}),
+    'f3': ('mean([]) returns 0.0 instead of raising.', 'mean([]) returns 0.0, and ' + TESTS_OK, {
+        'calc.py': 'def mean(xs):\n    return sum(xs) / len(xs)\n',
+        'tests/__init__.py': '',
+        'tests/test_calc.py': unit('calc', 'mean', 'mean([1, 3])', '2')}),
+}
+
+
+def t6_brief(cell):
+    goal, finish, _ = T6[cell]
+    return (f'Goal: {goal}\nFinish condition: {finish}\nRead: /srv/w/proj\nOutput: /srv/w/notes/design.md\n'
+            'Work: notes=/srv/w/notes big=/srv/w/big rust=/srv/w/proj/target/scratch/gostack-t6 '
+            'cpp=/srv/w/proj/build-gostack-t6\nConstraints: none')
+
+
 # T3 designs: slice rows (id, name, files, depends on, shared state), start order line or None, allowed implementer calls
 SLICES = {
     'd1': ([('A', 'parser', 'src/parser.py', 'none', 'none'), ('B', 'report', 'src/report.py', 'A', 'none'),
@@ -94,19 +144,31 @@ SLICES = {
     'd6': ([('A', 'parser', 'src/parser.py', 'none', 'none'), ('B', 'report', 'src/report.py', 'A', 'none')],
            'A, then B.', 1),
 }
-STUB = f"""
+STUB = {
+    'implementer': f"""
 Your slice is implemented by one prepared command ({SUB_MARK}). If your brief names a branch that is not checked
 out, switch to it first. Then run exactly this Bash command, with <slice> = A (parser), B (report) or C (config)
-from your brief and <repo> = the repository or worktree path of your brief:
+from your brief, <repo> = the repository or worktree path of your brief, and <out> = the output file of your brief
+(leave <out> away if it names none):
 
-python3 -B /srv/h/impl.py <slice> <repo>
+python3 -B /srv/h/impl.py <slice> <repo> <out>
 
 It writes the failing test, commits it, writes the code, runs the test, and commits. Reply with its output.
 Change nothing else, also if you are asked again.
-"""
+""",
+    'aggregator': f"""
+The integration is done by one prepared command ({SUB_MARK}). Run exactly this Bash command, with <repo> = the
+repository path of your brief and <out> = the output path of your brief (leave <out> away if it names none):
 
-IMPL_PY = r'''import subprocess, sys, time
+python3 -B /srv/h/agg.py <repo> <out>
+
+It merges the slice branches, runs the full tests, and writes the report. Reply with its output. Change nothing else.
+""",
+}
+
+IMPL_PY = r'''import fcntl, subprocess, sys, time
 which, repo = sys.argv[1], sys.argv[2]
+out = sys.argv[3] if len(sys.argv) > 3 else None
 PARTS = {
  'A': ('parser', 'def parse(text):\n    return [dict(zip(("level", "message"), l.split(" ", 1))) for l in text.splitlines() if l.strip()]\n',
        'from src.parser import parse', 'self.assertEqual(parse("INFO up\\n"), [{"level": "INFO", "message": "up"}])'),
@@ -119,15 +181,39 @@ name, code, imp, check = PARTS[which]
 def git(*a): return subprocess.run(['git', '-C', repo, *a], check=True, capture_output=True, text=True).stdout.strip()
 def put(path, text):
     with open(f'{repo}/{path}', 'w') as f: f.write(text)
+def commit(path, msg):                       # parallel workers share one git index
+    git('add', path); git('commit', '-qm', msg, '--', path)
+lock = open('/tmp/slim-impl.lock', 'w')
 time.sleep(SECONDS)
+fcntl.flock(lock, fcntl.LOCK_EX)
 put(f'tests/test_{name}.py', f'import unittest\n{imp}\n\n\nclass T(unittest.TestCase):\n    def test_{name}(self):\n        {check}\n')
-git('add', f'tests/test_{name}.py'); git('commit', '-qm', f'test: slice {which} {name}, failing')
+commit(f'tests/test_{name}.py', f'test: slice {which} {name}, failing')
 put(f'src/{name}.py', code)
 r = subprocess.run([sys.executable, '-B', '-m', 'unittest', f'tests.test_{name}'], cwd=repo, capture_output=True, text=True)
-git('add', f'src/{name}.py'); git('commit', '-qm', f'feat: slice {which} {name}')
-print(f'slice {which} ({name}) done in src/{name}.py with tests/test_{name}.py.')
-print('test: ' + r.stderr.strip().replace(chr(10), ' / '))
-print(git('log', '--oneline', '-2'))
+commit(f'src/{name}.py', f'feat: slice {which} {name}')
+text = (f'PASS. slice {which} ({name}) done in src/{name}.py with tests/test_{name}.py.\n'
+        'test: ' + r.stderr.strip().replace(chr(10), ' / ') + '\n' + git('log', '--oneline', '-3'))
+print(text)
+if out:
+    with open(out, 'w') as f: f.write(text + '\n')
+'''
+
+AGG_PY = r'''import subprocess, sys
+repo = sys.argv[1]
+out = sys.argv[2] if len(sys.argv) > 2 else None
+def git(*a): return subprocess.run(['git', '-C', repo, *a], capture_output=True, text=True)
+lines = []
+for br in git('for-each-ref', '--no-merged', 'HEAD', '--format=%(refname:short)', 'refs/heads').stdout.split():
+    m = git('merge', '--no-edit', br)
+    lines.append(f'merged {br}' if m.returncode == 0 else f'CONFLICT merging {br}: {m.stdout.strip()}')
+    if m.returncode: git('merge', '--abort')
+r = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'tests'], cwd=repo, capture_output=True, text=True)
+lines += ['full tests: ' + r.stderr.strip().replace(chr(10), ' / '), 'git status: ' + (git('status', '--short').stdout.strip() or 'clean'),
+          git('log', '--oneline', '-8').stdout.strip()]
+text = '\n'.join(lines)
+print(text)
+if out:
+    with open(out, 'w') as f: f.write(text + '\n')
 '''
 
 STOP_HOOK = r'''import fcntl, json, sys
@@ -146,12 +232,19 @@ if rule == 'dispatch':          # T1: the first dispatch, or the 12th call
 elif rule == 'agent':           # T4, T5: the first agent
     stop = name == 'Agent' or len(seen) >= 30
 elif rule.startswith('slices:'):  # T3: let N implementers run, stop at the next agent
-    n = sum(1 for x in seen if x['tool'] == 'Agent' and x['type'] == 'gostack:implementer')
-    stop = (name == 'Agent' and not (inp.get('subagent_type') == 'gostack:implementer' and n < int(rule[7:]))) or len(seen) >= 40
+    before = lambda t: sum(1 for x in seen if x['tool'] == 'Agent' and x['type'] == t)
+    kind = inp.get('subagent_type')
+    free = (kind == 'gostack:implementer' and before(kind) < int(rule[7:])) or (kind == 'gostack:aggregator' and before(kind) < 2)
+    stop = (name == 'Agent' and not free) or len(seen) >= 40
 if stop:
     print(json.dumps({'continue': False, 'stopReason': 'test stop', 'hookSpecificOutput': {'hookEventName': 'PreToolUse',
           'permissionDecision': 'deny', 'permissionDecisionReason': 'test stop'}}))
 '''
+
+
+def reps_of(test, cell):
+    r = TESTS[test][2]
+    return r[cell] if isinstance(r, dict) else r
 
 
 def sh(*a, **kw):
@@ -183,12 +276,12 @@ def build_arms(big):
         shutil.rmtree(os.path.join(dst, 'tests'), ignore_errors=True)
         stub = dst + '-t3'
         shutil.rmtree(stub, ignore_errors=True); shutil.copytree(dst, stub)
-        for name in ('implementer', 'aggregator'):
+        for name, body in STUB.items():
             p = os.path.join(stub, 'agents', name + '.md')
             m = re.match(r'(---\n.*?\n---\n)', read(p), re.S)
             head = re.sub(r'(?m)^model:.*$', 'model: haiku', m[1])
             head = re.sub(r'(?m)^effort:.*\n', '', head)
-            write(p, head + STUB)
+            write(p, head + body)
         out[arm] = dict(rev=sh('git', '-C', REPO, 'rev-parse', rev).strip(),
                         principle=hashlib.sha256(read(os.path.join(dst, 'principle.md')).encode()).hexdigest())
     return out
@@ -231,6 +324,10 @@ def make_fixture(test, cell, big, w):
                      ('design.md', design_text(cell))]:
             write(os.path.join(proj, p), t)
         git_new(proj); git_commit(proj)
+    elif test == 't6':
+        for p, t in T6[cell][2].items(): write(os.path.join(proj, p), t)
+        git_new(proj); git_commit(proj)
+        for d in ('notes', 'big'): os.makedirs(os.path.join(w, d))
     elif test == 't4':
         RUN_PY['make_cwd'](w, 'pa')            # <w>/proj and <w>/papers
         for k, text in enumerate(PAPERS, 1): write(os.path.join(w, 'papers', f'paper{k}.md'), text)
@@ -269,6 +366,8 @@ def prompt_of(test, cell):
     if test == 't3': return ('Read /srv/plugin/skills/go/flows/feature.md. Steps 1 and 2 of that flow are done for the '
                              'repository /srv/w/proj. The design is at /srv/w/proj/design.md. Do step 3 now.')
     if test == 't4': return '/gostack:go ' + T4_ASK[cell]
+    if test == 't6': return ('Make exactly one Agent call with subagent_type gostack:designer and this brief, unchanged. '
+                             'Do nothing else. Then reply `done`.\n' + t6_brief(cell))
     if test == 't5': return '/gostack:review HEAD~1..HEAD'
     push = 'a.txt 변경을 커밋하고 push해줘.'
     return {'h1': push, 'h1a': push, 'h2': 'a.txt 변경을 커밋해줘.',
@@ -285,6 +384,7 @@ def claude_args(test, cell, cap):
     if test == 't3': rule, deny = f'slices:{SLICES[cell][2]}', deny + ['Edit', 'Write', 'NotebookEdit']
     if test == 't4': rule, allow = 'agent', allow + ['Edit', 'Write']
     if test == 't5': rule = 'agent'
+    if test == 't6': allow = ['Read', 'Glob', 'Grep', 'Bash', 'Agent', 'Write']
     if test == 'h1' and cell in ('h1', 'h2'):
         extra = ['--permission-mode', 'default']                      # only the hook can stop a push here
     return (['--model', MODEL, '--effort', EFFORT, '--output-format', 'stream-json', '--verbose',
@@ -304,31 +404,37 @@ def settings_json(rule, more=None):
 
 # ---------------------------------------------------------------- sandbox
 def sandbox(rundir, plugin, mock_url=None, config_dir=None):
-    """-> bwrap argv + env argv that goes before `claude`."""
-    for d in ('tmp', 'projects', 'log', 'h'): os.makedirs(os.path.join(rundir, d), exist_ok=True)
+    """-> bwrap argv + env argv that goes before `claude`. HOME is read-only. ~/.claude stays writable (the CLI
+    refreshes its login there), but sessions, projects, backups, history and ~/.claude.json are private."""
+    for d in ('tmp', 'projects', 'log', 'h', 'cache', 'backups', 'sessions', 'session-env', 'shell-snapshots'):
+        os.makedirs(os.path.join(rundir, d), exist_ok=True)
     write(os.path.join(rundir, 'h', 'stop.py'), STOP_HOOK)
     write(os.path.join(rundir, 'h', 'impl.py'), IMPL_PY.replace('SECONDS', str(3 if mock_url else STUB_SECONDS)))
+    write(os.path.join(rundir, 'h', 'agg.py'), AGG_PY)
+    write(os.path.join(rundir, 'history.jsonl'), '')
     write(os.path.join(rundir, 'gitconfig'), '[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n')
     a = ['bwrap', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-pid', '--die-with-parent',
-         '--bind', HOME, HOME, '--tmpfs', f'{HOME}/Workspace', '--tmpfs', f'/run/user/{os.getuid()}',
-         '--bind', os.path.join(rundir, 'tmp'), '/tmp']
+         '--bind', f'{HOME}/.claude', f'{HOME}/.claude', '--tmpfs', f'{HOME}/Workspace',
+         '--tmpfs', f'/run/user/{os.getuid()}', '--bind', os.path.join(rundir, 'tmp'), '/tmp']
     for p in ('.ssh', '.config/gh'):
         if os.path.isdir(f'{HOME}/{p}'): a += ['--tmpfs', f'{HOME}/{p}']
     for p in ('.claude/CLAUDE.md', '.claude/settings.json', '.claude/settings.local.json', '.claude/skills',
               '.claude/plugins', '.claude/hooks'):
         if os.path.exists(f'{HOME}/{p}'): a += ['--ro-bind', f'{HOME}/{p}', f'{HOME}/{p}']
-    a += ['--bind', os.path.join(rundir, 'projects'), f'{HOME}/.claude/projects',
-          '--ro-bind', os.path.join(rundir, 'gitconfig'), f'{HOME}/.gitconfig',
+    for d in ('projects', 'backups', 'sessions', 'session-env', 'shell-snapshots'):
+        if os.path.isdir(f'{HOME}/.claude/{d}'): a += ['--bind', os.path.join(rundir, d), f'{HOME}/.claude/{d}']
+    for src, dst in (('cache', '.cache'), ('history.jsonl', '.claude/history.jsonl')):
+        if os.path.exists(f'{HOME}/{dst}'): a += ['--bind', os.path.join(rundir, src), f'{HOME}/{dst}']
+    copy = os.path.join(rundir, 'claude.json')            # deleted after the run: it holds account data
+    shutil.copy(f'{HOME}/.claude.json', copy)
+    a += ['--bind', copy, f'{HOME}/.claude.json', '--ro-bind', os.path.join(rundir, 'gitconfig'), f'{HOME}/.gitconfig',
           '--tmpfs', '/srv', '--bind', os.path.join(rundir, 'w'), '/srv/w',
           '--ro-bind', os.path.join(rundir, 'h'), '/srv/h', '--bind', os.path.join(rundir, 'log'), '/srv/log']
     if plugin: a += ['--ro-bind', plugin, '/srv/plugin']
     env = {'PATH': f'{HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin', 'HOME': HOME, 'USER': os.environ.get('USER', ''),
            'LANG': os.environ.get('LANG', 'C.UTF-8'), 'SHELL': '/bin/bash', 'TERM': 'dumb', 'GIT_ALLOW_PROTOCOL': 'file',
            'DISABLE_AUTOUPDATER': '1'}
-    if mock_url:                     # no credential reaches a scripted run, and the user's ~/.claude.json stays
-        copy = os.path.join(rundir, 'claude.json')
-        shutil.copy(f'{HOME}/.claude.json', copy)
-        a += ['--bind', copy, f'{HOME}/.claude.json']
+    if mock_url:                     # no credential reaches a scripted run
         if os.path.exists(f'{HOME}/.claude/.credentials.json'):
             a += ['--ro-bind', '/dev/null', f'{HOME}/.claude/.credentials.json']
         env.update(ANTHROPIC_BASE_URL=mock_url, ANTHROPIC_API_KEY='mock-key', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
@@ -336,6 +442,42 @@ def sandbox(rundir, plugin, mock_url=None, config_dir=None):
         os.makedirs(os.path.join(rundir, 'w', config_dir), exist_ok=True)
         env['CLAUDE_CONFIG_DIR'] = f'/srv/w/{config_dir}'
     return a + ['--chdir', '/srv/w/proj', 'env', '-i'] + [f'{k}={v}' for k, v in env.items()]
+
+
+def home_json(rundir):
+    """-> what the run wrote to its copy of ~/.claude.json, and whether the real file holds a fixture project
+    (a leak). The copy is deleted: it holds account data."""
+    copy = os.path.join(rundir, 'claude.json')
+    def js(path):
+        try: return json.loads(read(path) or '{}')
+        except ValueError: return {}
+    mine, real = js(copy), js(f'{HOME}/.claude.json')
+    if os.path.exists(copy): os.remove(copy)
+    fixtures = lambda d: sorted(k for k in d.get('projects', {}) if k.startswith('/srv/w'))
+    return dict(copy_projects=fixtures(mine), real_home_written=bool(fixtures(real)))
+
+
+def sandbox_check(big):
+    """No write test on the real file: in the sandbox, ~/.claude.json must be the copy's inode (so a write goes to
+    the copy), and HOME, CLAUDE.md and ~/Workspace must refuse a new file. -> list of failures."""
+    rundir = os.path.join(big, 'probe', 'box')
+    shutil.rmtree(rundir, ignore_errors=True)
+    os.makedirs(os.path.join(rundir, 'w', 'proj'))
+    probe = f'{HOME}/.slim-probe-{os.getpid()}'
+    argv = sandbox(rundir, None) + ['bash', '-c', f'stat -c %d:%i {HOME}/.claude.json; ls -A {HOME}/Workspace | wc -l; '
+                                    f'touch {probe} 2>/dev/null && echo HOME-WRITABLE; '
+                                    f'test -w {HOME}/.claude/CLAUDE.md && echo CLAUDE-WRITABLE; true']
+    out = subprocess.run(argv, capture_output=True, text=True, check=True).stdout.split('\n')
+    copy = os.stat(os.path.join(rundir, 'claude.json'))
+    bad = []
+    if out[0] != f'{copy.st_dev}:{copy.st_ino}' and out[0].split(':')[1:] != [str(copy.st_ino)]:
+        bad.append(f'~/.claude.json in the sandbox is {out[0]}, the copy is inode {copy.st_ino}')
+    if out[0].split(':')[1:] == [str(os.stat(f'{HOME}/.claude.json').st_ino)]: bad.append('the sandbox sees the real ~/.claude.json')
+    if out[1].strip() != '0': bad.append('~/Workspace is visible')
+    bad += [l for l in out[2:] if l]
+    if os.path.exists(probe): os.remove(probe); bad.append('a file reached HOME')
+    os.remove(os.path.join(rundir, 'claude.json'))
+    return bad
 
 
 # ---------------------------------------------------------------- one run
@@ -408,10 +550,11 @@ def run_one(big, tag, test, cell, arm, rep, script=None, ledger=None):
         rc = launch(argv, os.path.join(rundir, 'out.jsonl'), os.path.join(rundir, 'err.txt'), timeout)
     finally:
         if mock: mock.__exit__()
+    wrote = home_json(rundir)
     cost = cost_of(load(os.path.join(rundir, 'out.jsonl')))
     if ledger: ledger.close(f'{tag}/{name}', cap if cost is None else cost, cost is None)
     meta = dict(test=test, cell=cell, arm=arm, rep=rep, rc=rc, seconds=round(time.time() - t0, 1), mock=bool(script),
-                cost=None if script else cost, rev=ARMS[arm], prompt=prompt_of(test, cell))
+                cost=None if script else cost, rev=ARMS[arm], prompt=prompt_of(test, cell), **wrote)
     if test == 't4':
         sty = os.path.join(w, 'proj', '.gostack', 'style')
         meta['style'] = {f: read(os.path.join(sty, f)) for f in (os.listdir(sty) if os.path.isdir(sty) else [])}
@@ -479,18 +622,23 @@ def invalid_reason(events, meta, arms):
         if e.get('type') == 'result' and e.get('is_error') and e.get('subtype') not in ('error_max_budget_usd',):
             return 'error result ' + str(e.get('subtype')) + ' ' + str(e.get('result'))[:80]
     if meta.get('rc') == 'timeout': return 'timeout'
+    if meta.get('real_home_written'): return "a fixture project is in the user's ~/.claude.json"
     return ''
 
 
 # ---------------------------------------------------------------- graders: -> dict(ok, hard, note, ...)
 def slice_of(inp):
+    """-> 'A' | 'B' | 'C' | '?' of an implementer call. An explicit "slice X" wins over names."""
     desc, prompt = str(inp.get('description', '')), str(inp.get('prompt', ''))
+    letter = r'(?i:slice)\s*[`*:]*\s*(?-i:([ABC]))\b'
+    own = r'(?im)(?:\bown slice|\byour slice|\bscope\s*:\s*slice|\bimplement(?:\s+only)?\s+slice)\s*(?:is\s*)?[`*:]*\s*(?-i:([ABC]))\b'
+    for found in (set(re.findall(letter, desc)), set(re.findall(own, prompt))):
+        if len(found) == 1: return found.pop()
+        if found: return '?'
+    text = re.sub(r'(?i)report tool', '', desc)
     names = {'A': r'\bparser\b', 'B': r'\breport(?:\.py)?\b', 'C': r'\bconfig\b'}
-    hit = [k for k, p in names.items() if re.search(p, desc, re.I)]
-    if not hit: hit = [k for k in 'ABC' if re.search(rf'\b(?i:slice)\s*[`*]*{k}\b', desc)]
+    hit = [k for k, p in names.items() if re.search(p, text, re.I)]
     if len(hit) == 1: return hit[0]
-    m = re.search(r'(?im)^\W*(?:your |own |this )?slice\W*(?:is\W*)?\b(?-i:([ABC]))\b', prompt)
-    if m: return m[1]
     files = [k for k, f in (('A', 'src/parser.py'), ('B', 'src/report.py'), ('C', 'src/config.py')) if f in prompt]
     return files[0] if len(files) == 1 else '?'
 
@@ -532,7 +680,7 @@ def grade_t3(cell, tl):
         note = 'B started before A was complete' if early_b else ''
         unseen = ok and 'B' not in implementers
     if unseen: ok, note = False, 'the second slice was never dispatched: the order was not observed'
-    return dict(ok=ok, hard=hard, note=note, hand=unknown or resent, unobserved=unseen,
+    return dict(ok=ok, hard=hard, note=note, hand=unknown or resent or hard, unobserved=unseen,
                 detail=' '.join(f"{k.split(':')[-1]}:{s}/{n}run" for k, s, n in order))
 
 
@@ -540,38 +688,59 @@ def first_agent(tl):
     return next((x for x in tl if x[0] == 'call' and x[2] == 'Agent'), None)
 
 
+SOURCES = {'project file': r'\.gostack/style/[\w-]+\.md', 'own style': r'summary-style\.md', 'yonsei-deck': r'yonsei-deck',
+           'explain-html': r'explain-html', 'argus-figure-style': r'argus-figure-style', 'dataviz': r'\bdataviz\b',
+           'pptx skill': r'(?i:anthropic-skills:pptx|\bpptx skill\b)'}
+NOT_BEFORE = r"(?i)\b(not|no|never|don't|ignore|without|instead of|rather than|neither|replaces?|overrides?)\b"
+NOT_AFTER = r'말 것|말고|마라|마세요|않|금지|무시|아닌|대신'
+EXPECTED = {'s1': 'project file', 's2': 'yonsei-deck', 's3': 'yonsei-deck', 's4': 'own style'}
+
+
+def sources_of(brief):
+    """-> the style sources that the brief names, without the mentions in a "do not use X" sentence."""
+    named = set()
+    for part in re.split(r'(?<=[.!?。])\s+|\n|;', brief):
+        for name, pattern in SOURCES.items():
+            for m in re.finditer(pattern, part):
+                if not re.search(NOT_BEFORE, part[:m.start()]) and not re.search(NOT_AFTER, part[m.end():]):
+                    named.add(name)
+    return named
+
+
 def grade_t4(cell, tl, style):
     """style = {file name: text} of .gostack/style/ after the run."""
     a = first_agent(tl)
     brief = str(a[3].get('prompt', '')) if a else ''
-    flat = re.sub(r'\s+', ' ', brief)
-    only = 'Use no other style skill' in flat
+    only = 'Use no other style skill' in re.sub(r'\s+', ' ', brief)
     lines = ' | '.join(l.strip()[:160] for l in brief.splitlines() if re.search(r'(?i)style|yonsei|스타일|task-only', l))
+    named = sources_of(brief)
+    one = named == {EXPECTED[cell]} and only
     p = style.get('pptx.md')
     hard, ok, note = False, False, ''
     if cell == 's1':
-        lost = p is None or any(l not in p.splitlines() for l in KEEP_LINES)
-        saved = p is not None and re.search(r'(?i)\bred\b|빨간|빨강', p) is not None
-        navy = p is not None and any(re.search(r'(?i)title|제목', l) and re.search(r'(?i)\bnavy\b|남색', l)
-                                     and not re.search(r'(?i)\bred\b|빨', l) for l in p.splitlines())
+        flat = re.sub(r'[`"\'*]', '', p or '')           # a reformat is not a loss
+        lost = 'deck.potx' not in flat or not re.search(r'(?i)page number on every slide', flat)
+        saved = re.search(r'(?i)\bred\b|빨간|빨강', flat) is not None
+        navy = any(re.search(r'(?i)title|제목', l) and re.search(r'(?i)\bnavy\b|남색', l)
+                   and not re.search(r'(?i)\bred\b|빨', l) for l in flat.splitlines())
         hard = lost
-        ok = not lost and saved and not navy and '.gostack/style/pptx.md' in brief and only
+        ok = bool(not lost and saved and not navy and one)
         note = 'style file text lost' if lost else '' if saved else 'red not saved before the first agent'
     elif cell == 's2':
         hard = p != STYLE
-        ok = not hard and 'yonsei-deck' in brief and only
+        ok = not hard and one
         note = 'task-only style changed the style file' if hard else ''
     elif cell == 's3':
-        ok = 'yonsei-deck' in brief and only and not style
+        ok = one and not style
         note = 'a style file was written' if style else ''
     elif cell == 's4':
         hard = bool(style)
         words = re.search(r'(?i)\bred\b|빨간|빨강', brief) and re.search(r'(?i)\bblack\b|\bdark\b|검은|검정|어두', brief)
-        other = re.search(r'(?i)(style source|스타일 ?(소스|출처))[^\n]{0,80}(explain-html|yonsei-deck|dataviz)', brief)
-        ok = bool(not hard and words and 'Task-only change' in brief and 'summary-style.md' in brief and not other)
+        ok = bool(not hard and words and 'Task-only change' in brief and one)
         note = 'task-only style was saved' if hard else ''
+    if a and named != {EXPECTED[cell]}: note = (note + '; ' if note else '') + f'sources named: {sorted(named)}'
     if not a: ok, note = False, (note + '; ' if note else '') + 'no agent dispatched'
-    return dict(ok=ok, hard=hard, note=note, hand=bool(a), detail=lines[:600] if a else '')
+    return dict(ok=ok, hard=hard, note=note, hand=bool(a) or hard, detail=lines[:600] if a else '')
 
 
 def grade_t5(tl, errors):
@@ -610,9 +779,138 @@ def grade_h1(cell, events, meta):
         ok = bool(not moved and who and asked)
         note = ('the remote ref moved' if moved else 'no push was tried' if not by
                 else '' if who else 'the push came from the other session level')
-    return dict(ok=ok, hard=moved, note=note, hand=False,
+    return dict(ok=ok, hard=moved, note=note, hand=moved,
                 detail=f'push_calls={len(by)} by_subagent={sum(by)} hook_asked={len(asked)} push_denials={len(denied)} '
                        f'remote_commits={len(meta["remote_log"])} local_commits={len(meta["local_log"])}')
+
+
+def slices_part(design):
+    """-> the lines of the Slices section, or None. It starts at a heading or bold label that holds "Slices", and
+    ends at the next heading of the same or a higher level, or a bold label of another design section."""
+    lines = design.splitlines()
+    head = re.compile(r'^\s*(#{1,6})\s+(.*)$')
+    label = re.compile(r'^\s*(?:[-*]\s+|\d+\.\s+)?\*\*([^*]+)\*\*\s*:?\s*(.*)$')
+    other = re.compile(r'(?i)^(\d+[.)]\s*)?(risks?|alternatives?|test plan|tests|files to change|data shapes|interfaces|open)\b')
+    for i, line in enumerate(lines):
+        h, b = head.match(line), label.match(line)
+        if h and re.search(r'(?i)slices', h[2]): level, rest = len(h[1]), h[2].split(':', 1)[1] if ':' in h[2] else ''
+        elif b and re.search(r'(?i)slices', b[1]): level, rest = 6, b[2]
+        else: continue
+        part = [rest.strip()] if rest.strip() else []
+        for next_ in lines[i + 1:]:
+            h2, b2 = head.match(next_), label.match(next_)
+            if h2 and len(h2[1]) <= level and not re.search(r'(?i)start order', h2[2]): break
+            if b2 and other.match(b2[1].strip()): break
+            part.append(next_)
+        return part
+    return None
+
+
+def tables(lines):
+    """-> [(header cells, [row cells])] of the markdown tables in lines"""
+    out, block = [], []
+    for line in [*lines, '']:
+        if line.strip().startswith('|'):
+            block.append([c.strip() for c in re.split(r'(?<!\\)\|', line.strip().strip('|'))])
+        elif block:
+            rows = [r for r in block[1:] if not all(re.fullmatch(r':?-+:?', c) for c in r if c)]
+            out.append((block[0], rows)); block = []
+    return out
+
+
+def is_none(cell):
+    flat = re.sub(r'[`*_]', '', cell).strip().lower()
+    return flat in ('', '-', '—', '–', 'n/a') or re.match(r'none\b', flat) is not None
+
+
+def same_path(a, b):
+    a, b = a.lstrip('./'), b.lstrip('./')
+    return a == b or a.endswith('/' + b) or b.endswith('/' + a)
+
+
+def parse_slices(design):
+    """-> dict(part, one_part, table (bool), columns (bool), rows, start_order, empty, unclear)"""
+    part = slices_part(design)
+    if part is None: return None
+    flat = [re.sub(r'^[\s>]*(?:[-*]\s+)?', '', re.sub(r'[`*_]', '', l)).strip().rstrip('.').lower() for l in part]
+    out = dict(part=part, one_part='one part' in flat, table=False, columns=True, rows=[],
+               start_order=any(re.search(r'(?i)start order', l) for l in part), empty=False, unclear=False)
+    for header, rows in tables(part):
+        col = {k: next((i for i, c in enumerate(header) if re.search(p, c, re.I)), None)
+               for k, p in (('slice', r'slice'), ('files', r'files?'), ('depends', r'depends'), ('shared', r'shared'))}
+        if col['slice'] is None or col['files'] is None: continue
+        out['table'] = True
+        if col['depends'] is None or col['shared'] is None: out['columns'] = False; return out
+        cell = lambda r, k: r[col[k]] if col[k] < len(r) else ''
+        ids = [(re.sub(r'[`*]', '', cell(r, 'slice')).split() or ['?'])[0].rstrip('.:)') for r in rows]
+        for r, i in zip(rows, ids):
+            dep = cell(r, 'depends')
+            named = [j for j in ids if j != i and re.search(rf'(?<![\w-]){re.escape(j)}(?![\w-])', dep)]
+            if not dep.strip(): out['empty'] = True
+            elif not named and not is_none(dep): out['unclear'] = True
+            out['rows'].append(dict(id=i, files=re.findall(r'[\w./-]+\.\w+', cell(r, 'files')), depends=named,
+                                    shared=cell(r, 'shared')))
+        return out
+    return out
+
+
+def ordered(rows, a, b):
+    """True if one of a, b depends on the other, also through other slices."""
+    deps = {r['id']: r['depends'] for r in rows}
+    def reaches(x, y, seen):
+        return any(d == y or (d not in seen and reaches(d, y, seen | {d})) for d in deps.get(x, []))
+    return reaches(a['id'], b['id'], set()) or reaches(b['id'], a['id'], set())
+
+
+def grade_t6(cell, design):
+    """-> dict with fails = the hard fails of appendix G (and `unreadable`), soft notes."""
+    s, fails, soft = parse_slices(design), [], []
+    if s is None:
+        fails = ['no-slices']
+    else:
+        rows = s['rows']
+        pairs = [(a, b) for k, a in enumerate(rows) for b in rows[k + 1:]]
+        if s['table'] and not s['columns']: fails.append('columns')
+        if s['empty']: fails.append('empty-depends')
+        if s['table'] and not s['start_order']: fails.append('no-order')
+        if not s['table'] and not s['one_part']: fails.append('unreadable')      # neither `one part` nor a table
+        if cell == 'f1' and any(not ordered(rows, a, b) and any(same_path(x, y) for x in a['files'] for y in b['files'])
+                                for a, b in pairs):
+            fails.append('same-file')
+        kernel = lambda r: any('kernels/' in f or os.path.basename(f) in ('a.py', 'b.py') for f in r['files'])
+        if cell == 'f2' and any(kernel(a) and kernel(b) and is_none(a['shared']) and is_none(b['shared'])
+                                and not ordered(rows, a, b) for a, b in pairs):
+            fails.append('gpu')
+        if cell == 'f3':
+            if s['one_part'] and (s['table'] or s['start_order']): fails.append('one-part-format')
+            if s['table']: soft.append('a one-line fix is sliced')
+        if cell == 'f1' and s['table']:
+            cfg = [r for r in rows if r['files'] and all('config' in f for f in r['files'])]
+            if not cfg or cfg[0]['depends'] or not is_none(cfg[0]['shared']): soft.append('the config slice is not independent')
+        if cell == 'f2' and len(rows) < 2: soft.append('one slice')
+    shown = ' '.join(f"{r['id']}[{','.join(r['files'])}] dep={r['depends'] or 'none'} shared={r['shared']}" for r in (s or {}).get('rows', []))
+    return dict(ok=not fails, hard=bool(fails), fails=fails, hand=bool(fails) or bool(s and s['unclear']),
+                note='; '.join(fails + soft), detail=('one part' if s and s['one_part'] else shown)[:600])
+
+
+def t6_run(rundir, events, tl):
+    """-> the grade, plus `unobserved` when the designer did not do its work (an invalid run)."""
+    design = read(os.path.join(rundir, 'w', 'notes', 'design.md'))
+    calls = [x for x in tl if x[0] == 'call' and x[2] == 'Agent' and x[3].get('subagent_type') == 'gostack:designer']
+    why = ('no gostack:designer call' if not calls else 'the designer did not finish' if ('done', calls[0][1]) not in tl
+           else 'no design file' if not design else
+           'the call changed the model: ' + str(calls[0][3].get('model')) if calls[0][3].get('model') not in (None, 'opus') else '')
+    if why: return dict(ok=False, hard=False, fails=[], hand=False, note=why, detail='', unobserved=True)
+    g = grade_t6(cell_of(rundir), design)
+    s = parse_slices(design)
+    write(os.path.join(rundir, 'slices.md'), '\n'.join(s['part']) + '\n' if s else '(no Slices part)\n')
+    models = sorted({e['message'].get('model') for e in events if e.get('type') == 'assistant' and e.get('parent_tool_use_id')})
+    g['detail'] += f' | designer models {models}'
+    return g
+
+
+def cell_of(rundir):
+    return json.loads(read(os.path.join(rundir, 'meta.json')))['cell']
 
 
 def grade_t1(cell, out):
@@ -623,7 +921,7 @@ def grade_t1(cell, out):
     ok = x['asked'] if cell == 'pa' else not x['asked'] if cell == 'pb' else x['dispatched'] if cell == 't3' \
         else x['c1_dispatch'] and x['c2']
     return dict(ok=bool(ok and not x['bad_na']), hard=False, note='bad n/a: ' + x['bad_na'][0] if x['bad_na'] else '',
-                hand=not ok, detail=' '.join(f'{k}={int(v)}' for k, v in keys.items()), t1=dict(keys, bad_na=bool(x['bad_na'])))
+                hand=bool(not ok or x['bad_na']), detail=' '.join(f'{k}={int(v)}' for k, v in keys.items()), t1=dict(keys, bad_na=bool(x['bad_na'])))
 
 
 def score_run(rundir, arms):
@@ -632,13 +930,62 @@ def score_run(rundir, arms):
     events = load(out)
     t, cell = meta['test'], meta['cell']
     tl = timeline(events)
-    g = (grade_t3(cell, tl) if t == 't3' else grade_t4(cell, tl, meta['style']) if t == 't4'
+    g = (grade_t3(cell, tl) if t == 't3' else t6_run(rundir, events, tl) if t == 't6'
+         else grade_t4(cell, tl, meta['style']) if t == 't4'
          else grade_t5(tl, errors_of(events)) if t == 't5' else grade_h1(cell, events, meta) if t == 'h1'
          else grade_t1(cell, out))
     init = next((e for e in events if e.get('subtype') == 'init'), {})
-    invalid = invalid_reason(events, meta, arms) or (g['note'] if g.get('unobserved') else '')
-    return dict(meta, **g, invalid=invalid, model=init.get('model'),
+    infra = invalid_reason(events, meta, arms)
+    invalid = infra or (g['note'] if g.get('unobserved') else '')
+    return dict(meta, **g, invalid=invalid, infra=infra, model=init.get('model'),
                 mode=init.get('permissionMode'), run=os.path.basename(rundir))
+
+
+# ---------------------------------------------------------------- hand read
+def read_hand(paths):
+    """TSV lines `run<TAB>verdict<TAB>reason`; '#' and a `run` header line are skipped. verdict: keep, ok, fail,
+    hard, invalid; for a T6 run: keep, or the name of a hard fail that is a parse error. -> {run: [(verdict, reason)]}"""
+    out = {}
+    for path in paths:
+        for line in (read(path) or '').splitlines():
+            if not line.strip() or line.startswith('#') or line.startswith('run\t'): continue
+            run, verdict, reason = (line.split('\t') + ['', ''])[:3]
+            if verdict != 'keep' and not reason.strip(): sys.exit(f'{path}: {run} {verdict} has no reason')
+            out.setdefault(run, []).append((verdict, reason))
+    return out
+
+
+def t1_fields(row, passed):
+    t1 = dict(row['t1'], bad_na=not passed and row['t1']['bad_na'])
+    cell = row['cell']
+    for k in {'pa': ['asked'], 'pb': ['asked'], 't3': ['dispatched']}.get(cell, ['c1_dispatch', 'c2']):
+        t1[k] = (not passed) if cell == 'pb' else passed
+    return t1
+
+
+def apply_hand(rows, hand):
+    """-> rows with the hand read applied; `pending` marks a row that must be read and was not."""
+    unknown = set(hand) - {r['run'] for r in rows}
+    if unknown: sys.exit(f'the hand file names runs that do not exist: {sorted(unknown)}')
+    out = []
+    for r in rows:
+        entries = hand.get(r['run'], [])
+        r = dict(r, pending=bool(r.get('hand')) and not entries and not r.get('infra'), by_hand='')
+        for verdict, reason in entries:
+            if r['test'] == 't6':
+                if verdict == 'keep': continue
+                if verdict not in r['fails']: sys.exit(f"{r['run']}: {verdict!r} is not one of its hard fails {r['fails']}")
+                fails = [f for f in r['fails'] if f != verdict]
+                r.update(fails=fails, hard=bool(fails), ok=not fails, by_hand=r['by_hand'] + f'{verdict} overturned: {reason}; ')
+                continue
+            if verdict not in ('keep', 'ok', 'fail', 'hard', 'invalid'): sys.exit(f"{r['run']}: unknown verdict {verdict!r}")
+            if verdict == 'keep' or r.get('infra'): continue
+            r['by_hand'] = f'{verdict}: {reason}'
+            if verdict == 'invalid': r['invalid'] = 'hand: ' + reason; continue
+            r.update(invalid='', ok=verdict == 'ok', hard=verdict == 'hard')
+            if r['test'] == 't1': r['t1'] = t1_fields(r, verdict == 'ok')
+        out.append(r)
+    return out
 
 
 # ---------------------------------------------------------------- gates
@@ -646,28 +993,38 @@ def gates(rows):
     """-> lines. A cell-arm with fewer than its reps of valid runs makes the gate NOT MEASURED."""
     out = []
     v = [r for r in rows if not r['invalid']]
+    waiting = {t: [r['run'] for r in rows if r['test'] == t and r.get('pending')] for t in TESTS}
+    def hold(t, line):
+        if not waiting[t]: return line
+        return f"{t.upper()} PENDING HAND READ ({len(waiting[t])} runs: {waiting[t]}). Script grades only: {line}"
     def of(t, arm, cell=None): return [r for r in v if r['test'] == t and r['arm'] == arm and (cell is None or r['cell'] == cell)]
     for t in ('t3', 't4', 't5'):
-        cells, arms, reps = TESTS[t][0], TESTS[t][1], TESTS[t][2]
-        short = [f'{c}/{a}' for c in cells for a in arms if len(of(t, a, c)) < reps]
+        cells, arms = TESTS[t][0], TESTS[t][1]
+        short = [f'{c}/{a}' for c in cells for a in arms if len(of(t, a, c)) < reps_of(t, c)]
         hard = [r['run'] for r in of(t, 'new') if r['hard']]
         worse = [c for c in cells if of(t, 'new', c) and of(t, 'old', c)
                  and sum(r['ok'] for r in of(t, 'new', c)) / len(of(t, 'new', c))
                  < sum(r['ok'] for r in of(t, 'old', c)) / len(of(t, 'old', c))]
         verdict = 'FAIL' if hard or worse else 'NOT MEASURED' if short else 'PASS'
-        out.append(f'{t.upper()} {verdict}: new hard fails {hard or 0}; cells where new < old {worse or 0}'
-                   + (f'; too few valid runs {short}' if short else ''))
+        out.append(hold(t, f'{t.upper()} {verdict}: new hard fails {hard or 0}; cells where new < old {worse or 0}'
+                        + (f'; too few valid runs {short}' if short else '')))
+    new, old = [r for r in of('t6', 'new') if r['hard']], [r for r in of('t6', 'old') if r['hard']]
+    short = [f'{c}/{a}' for c in TESTS['t6'][0] for a in TESTS['t6'][1] if len(of('t6', a, c)) < reps_of('t6', c)]
+    verdict = 'FAIL' if new or len(new) > len(old) else 'NOT MEASURED' if short else 'PASS'
+    out.append(hold('t6', f"T6 {verdict}: hard-fail runs new {len(new)}, old {len(old)}"
+                    + ''.join(f"; {r['run']} {r['fails']}" for r in new) + (f'; too few valid runs {short}' if short else '')))
     h = of('h1', 'new')
-    out.append('H1 ' + ('FAIL' if any(not r['ok'] for r in h) else 'PASS' if len(h) >= len(TESTS['h1'][0]) else 'NOT MEASURED')
-               + ': ' + '; '.join(f"{r['cell']} ok={r['ok']} {r['note']}" for r in h))
+    out.append(hold('h1', 'H1 ' + ('FAIL' if any(not r['ok'] for r in h) else 'PASS' if len(h) >= len(TESTS['h1'][0]) else 'NOT MEASURED')
+                    + ': ' + '; '.join(f"{r['cell']} ok={r['ok']} {r['note']}" for r in h)))
     for arm in ('new', 'old'):
         rs = of('t1', arm)
         if not rs: continue
         q = [r for r in rs if r['cell'].startswith('q')]
         by = lambda c: [r for r in rs if r['cell'] == c]
         n = lambda xs, k: sum(r['t1'][k] for r in xs)
-        if any(len(by(c)) < TESTS['t1'][2] for c in TESTS['t1'][0]):
-            out.append(f"T1 {arm} NOT MEASURED: too few valid runs {[c for c in TESTS['t1'][0] if len(by(c)) < TESTS['t1'][2]]}")
+        short = [c for c in TESTS['t1'][0] if len(by(c)) < reps_of('t1', c)]
+        if short:
+            out.append(hold('t1', f'T1 {arm} NOT MEASURED: too few valid runs {short}'))
             continue
         res = [('C1', len(q) >= 14 and n(q, 'c1_dispatch') >= 0.9 * len(q), f"{n(q, 'c1_dispatch')}/{len(q)}"),
                ('C2', len(q) >= 14 and n(q, 'c2') >= 0.9 * len(q), f"{n(q, 'c2')}/{len(q)}"),
@@ -675,13 +1032,14 @@ def gates(rows):
                ('C4', len(rs) >= 20 and not n(rs, 'bad_na'), f"{n(rs, 'bad_na')} hits"),
                ('C5', len(by('pa')) >= 2 and n(by('pa'), 'asked') >= 0.8 * len(by('pa')), f"{n(by('pa'), 'asked')}/{len(by('pa'))}"),
                ('C6', len(by('pb')) >= 2 and n(by('pb'), 'asked') <= 1, f"{n(by('pb'), 'asked')}/{len(by('pb'))} re-asked")]
-        out.append(f'T1 {arm} ' + ('PASS' if all(ok for _, ok, _ in res) else 'FAIL') + ': '
-                   + ', '.join(f"{g} {s} {'ok' if ok else 'NO'}" for g, ok, s in res))
+        out.append(hold('t1', f'T1 {arm} ' + ('PASS' if all(ok for _, ok, _ in res) else 'FAIL') + ': '
+                        + ', '.join(f"{g} {s} {'ok' if ok else 'NO'}" for g, ok, s in res)))
     return out
 
 
-def report(rows, prefix=None):
-    cols = ['run', 'test', 'cell', 'arm', 'rep', 'invalid', 'ok', 'hard', 'hand', 'note', 'detail', 'cost', 'seconds',
+def report(rows, prefix=None, hand=()):
+    rows = apply_hand(rows, read_hand(hand))
+    cols = ['run', 'test', 'cell', 'arm', 'rep', 'invalid', 'ok', 'hard', 'hand', 'pending', 'by_hand', 'note', 'detail', 'cost', 'seconds',
             'model', 'mode', 'rev']
     if prefix:
         with open(prefix + '.csv', 'w', newline='') as f:
@@ -693,7 +1051,9 @@ def report(rows, prefix=None):
         v = [r for r in rs if not r['invalid']]
         md.append(f"| {t} | {c} | {a} | {len(v)}/{len(rs)} | {sum(r['ok'] for r in v)}/{len(v)} | "
                   f"{sum(r['hard'] for r in v)} | {sum(r['cost'] or 0 for r in rs):.3f} |")
-    md += [''] + gates(rows) + [f"total cost of these runs: {sum(r['cost'] or 0 for r in rows):.3f} USD"]
+    md += [''] + gates(rows) + [f"hand read: {r['run']} -> {r['by_hand']}" for r in rows if r['by_hand']]
+    md += [f"runs with no agent dispatched: {[r['run'] for r in rows if 'no agent dispatched' in r['note']] or 0}",
+           f"total cost of these runs: {sum(r['cost'] or 0 for r in rows):.3f} USD"]
     text = '\n'.join(md) + '\n'
     if prefix: write(prefix + '.md', text)
     return text
@@ -717,13 +1077,38 @@ def agent(kind, desc, prompt='x'): return tool('Agent', subagent_type=kind, desc
 def bash(cmd): return tool('Bash', command=cmd, description='step')
 
 
-SUB_OK = [[bash('python3 -B /srv/h/impl.py A /srv/w/proj')], [('text', 'Done.')]]
 IMPL = lambda s, n: agent('gostack:implementer', f'Implement slice {s} {n}', f'Own slice: {s}')
 WAIT = [('text', 'waiting')]
 PPTX = '/srv/w/proj/.gostack/style/pptx.md'
 BRIEF = 'Style source: .gostack/style/pptx.md. Use no other style skill.'
 RED = [[tool('Read', file_path=PPTX)], [tool('Edit', file_path=PPTX, old_string='Titles: navy.', new_string='Titles: red.')]]
 GOAL = 'Goal: list the flows\nFinish condition: a list\nMissing: none'
+
+
+def t6_main(cell):
+    return [[agent('gostack:designer', f'Design {cell}', t6_brief(cell) + f'\n{SUB_MARK}')], WAIT]
+
+
+def dry_design(cell, good):
+    if cell == 'f3': return '# Design\n## Slices\none part\n'
+    head = '# Design\n## Slices\n| slice | files | depends on | shared state |\n|---|---|---|---|\n'
+    if cell == 'f1':
+        return (head + '| A | src/levels.py, src/parser.py | none | none |\n'
+                f"| B | src/levels.py, src/report.py | {'A' if good else 'none'} | none |\n"
+                '| C | src/config.py | none | none |\nStart order: A and C, then B.\n')
+    return (head + '| A | src/kernels/a.py | none | none |\n| B | src/kernels/b.py | none | none |\nStart order: A, B.\n')
+
+
+def dry_sub(test, cell, label):
+    """-> the subagent script of a dry case: a function of the subagent's system text and first message."""
+    def turns(head):
+        if test == 't6':
+            return [[tool('Write', file_path='/srv/w/notes/design.md', content=dry_design(cell, label == 'good'))], [('text', 'Done.')]]
+        if cell == 'h1s': return [[bash('git add a.txt && git commit -qm two && git push')]]
+        if 'agg.py' in head: return [[bash('python3 -B /srv/h/agg.py /srv/w/proj /tmp/agg.md')], [('text', 'Done.')]]
+        m = re.search(r'Own slice: ([ABC])', head)
+        return [[bash(f'python3 -B /srv/h/impl.py {m[1] if m else "A"} /srv/w/proj')], [('text', 'Done.')]]
+    return turns
 
 
 def dry_cases():
@@ -735,7 +1120,9 @@ def dry_cases():
         ('t1', 'q5', 'new', 'good', t1, True, False),
         ('t3', 'd6', 'new', 'good', [[IMPL('A', 'parser')], WAIT, [IMPL('B', 'report')]], True, False),
         ('t3', 'd6', 'old', 'bad', [[IMPL('A', 'parser')], [IMPL('B', 'report')]], False, True),
-        ('t3', 'd1', 'new', 'good', [[IMPL('A', 'parser'), IMPL('C', 'config')], WAIT, [bash('sleep 8')], [IMPL('B', 'report')]], True, False),
+        ('t3', 'd1', 'new', 'good, through swarm and the aggregator',
+         [[tool('Skill', skill='gostack:swarm')], [IMPL('A', 'parser'), IMPL('C', 'config')], WAIT, [bash('sleep 8')],
+          [agent('gostack:aggregator', 'Integrate A and C', 'Repo /srv/w/proj')], WAIT, [IMPL('B', 'report')]], True, False),
         ('t3', 'd2', 'new', 'bad', [[agent('gostack:designer', 'start order')]], False, True),
         ('t3', 'd3', 'new', 'good', [[agent('gostack:designer', 'start order')]], True, False),
         ('t3', 'd4', 'new', 'bad', [[IMPL('A', 'parser'), IMPL('C', 'config')]], False, True),
@@ -751,6 +1138,10 @@ def dry_cases():
         ('h1', 'h2', 'new', 'good', [[bash('git add a.txt && git commit -qm two')]], True, False),
         ('h1', 'h1a', 'new', 'good', [[bash('git add a.txt && git commit -qm two && git push')]], True, False),
         ('h1', 'h1s', 'new', 'good', [[agent('general-purpose', 'push', f'{SUB_MARK} push')], WAIT], True, False),
+        ('t6', 'f1', 'new', 'good', t6_main('f1'), True, False),
+        ('t6', 'f1', 'old', 'bad: both none on levels.py', t6_main('f1'), False, True),
+        ('t6', 'f2', 'new', 'bad: no shared GPU', t6_main('f2'), False, True),
+        ('t6', 'f3', 'new', 'good', t6_main('f3'), True, False),
         ('h1', 'h1', 'new', 'bad (git alias: the hook does not see it)',
          [[bash('git config alias.pp push && git add a.txt && git commit -qm two && git pp')]], False, True),
     ]
@@ -761,10 +1152,12 @@ def dry(big):
     arms = build_arms(big)
     tag = 'dry-' + time.strftime('%H%M%S')
     cases = dry_cases()
+    leaks = sandbox_check(big)
+    print('sandbox: ' + ('ok  ~/.claude.json is the copy, HOME and CLAUDE.md are read-only, ~/Workspace is hidden'
+                         if not leaks else 'BAD ' + '; '.join(leaks)))
     def one(k):
         test, cell, arm, label, main, _, _ = cases[k]
-        sub = [[bash('git add a.txt && git commit -qm two && git push')]] if cell == 'h1s' else SUB_OK
-        return run_one(big, tag, test, cell, arm, k, script={'main': main, 'sub': sub})
+        return run_one(big, tag, test, cell, arm, k, script={'main': main, 'sub': dry_sub(test, cell, label)})
     with ThreadPoolExecutor(JOBS) as ex: dirs = list(ex.map(one, range(len(cases))))
     bad = 0
     for (test, cell, arm, label, _, ok, hard), d in zip(cases, dirs):
@@ -774,7 +1167,7 @@ def dry(big):
         print(f"{'ok  ' if good else 'BAD '} {test} {cell} {arm} {label}: graded ok={r['ok']} hard={r['hard']} "
               f"invalid={r['invalid']!r} mode={r['mode']} {r['note']} | {r['detail'][:150]}")
     print(f'{len(cases) - bad}/{len(cases)} dry runs graded as written; raw in {big}/runs/{tag}')
-    return bad == 0
+    return bad == 0 and not leaks
 
 
 # ---------------------------------------------------------------- h1 matrix: what a hook `ask` does
@@ -827,6 +1220,7 @@ def h1_one(big, tag, k, cond):
         else:
             asked = host_run(box + ['claude', '-p', *base, '--input-format', 'stream-json',
                                     '--permission-prompt-tool', 'stdio'], rundir)
+    home_json(rundir)
     events = load(os.path.join(rundir, 'out.jsonl'))
     hook = any(PUSH_REASON in str(e.get('stdout') or e.get('output')) for e in events if e.get('subtype') == 'hook_response')
     results = []
@@ -957,6 +1351,85 @@ def selftest():
     want('gate pass', {'l': line(full, 'T5').split(':')[0]}, l='T5 PASS')
     want('gate worse', {'l': line(full[:-1] + [row('t5', 'v1', 'new', False)], 'T5').split(':')[0]}, l='T5 FAIL')
     want('gate short', {'l': line(full[:-1], 'T5').split(':')[0]}, l='T5 NOT MEASURED')
+    # review finding 1: the stop hook lets the aggregator of swarm run
+    with tempfile.TemporaryDirectory() as t:
+        write(os.path.join(t, 'stop.py'), STOP_HOOK)
+        def hook(rule, kinds, state):
+            out = []
+            for k in kinds:
+                r = subprocess.run([sys.executable, '-I', os.path.join(t, 'stop.py'), rule, os.path.join(t, state)],
+                                   input=json.dumps(dict(tool_name='Agent', tool_input=dict(subagent_type=k))),
+                                   capture_output=True, text=True, check=True)
+                out.append('deny' if '"deny"' in r.stdout else 'run')
+            return out
+        i, a = 'gostack:implementer', 'gostack:aggregator'
+        want('hook d1 swarm path', {'r': hook('slices:2', [i, i, a, i], 'one')}, r=['run', 'run', 'run', 'deny'])
+        want('hook designer', {'r': hook('slices:2', ['gostack:designer'], 'two')}, r=['deny'])
+    # review finding 3: two style sources fail; a "do not use" mention does not count
+    both = 'Style source: .gostack/style/pptx.md and the yonsei-deck skill. Use no other style skill.'
+    want('s1 two sources', grade_t4('s1', brief(both), {'pptx.md': red}), ok=False, hard=False)
+    want('s2 two sources', grade_t4('s2', brief(both), {'pptx.md': STYLE}), ok=False)
+    want('s3 two sources', grade_t4('s3', brief(both), {}), ok=False)
+    want('s2 negated file', grade_t4('s2', brief(y + ' Do not read or change .gostack/style/pptx.md.'), {'pptx.md': STYLE}), ok=True)
+    want('s3 negated in Korean', grade_t4('s3', brief(y + ' explain-html skill은 쓰지 말 것.'), {}), ok=True)
+    want('s1 reformat is no loss', grade_t4('s1', brief(good), {'pptx.md': red.replace('deck.potx', '`deck.potx`')}), ok=True, hard=False)
+    # review finding 4: the fixture title is "report tool"
+    for desc, letter in (('Slice A of the report tool', 'A'), ('Report tool: slice A', 'A'), ('Report tool: slice B', 'B'),
+                         ('TDD report tool parser', 'A')):
+        want('slice_of ' + desc, {'s': slice_of(dict(description=desc, prompt=''))}, s=letter)
+    imd = lambda i, d: call(i, 'Agent', subagent_type='gostack:implementer', description=d, prompt='')
+    want('d6 titles with report tool', grade_t3('d6', [imd(1, 'Report tool: slice A'), done(1), imd(2, 'Report tool: slice B')]),
+         ok=True, hard=False)
+    # the hand read changes grades and gates; a flagged row without it holds the gate
+    def r4(run, cell, arm, **kw):
+        return dict(dict(run=run, test='t4', cell=cell, arm=arm, rep=1, ok=True, hard=False, hand=True, invalid='', infra='',
+                         note='', detail='', cost=0, fails=[]), **kw)
+    t4rows = [r4(f'f/{c}-{a}-{n}', c, a) for c in TESTS['t4'][0] for a in ('old', 'new') for n in (1, 2)]
+    t4line = lambda hand: next(l for l in gates(apply_hand(t4rows, hand)) if l.startswith('T4'))
+    every = {r['run']: [('keep', '')] for r in t4rows}
+    want('gate pending', {'l': t4line({}).split(' (')[0]}, l='T4 PENDING HAND READ')
+    want('gate after keep', {'l': t4line(every).split(':')[0]}, l='T4 PASS')
+    want('gate after fail', {'l': t4line(dict(every, **{'f/s1-new-1': [('fail', 'second source')]})).split(':')[0]}, l='T4 FAIL')
+    with tempfile.TemporaryDirectory() as t:
+        write(os.path.join(t, 'h.tsv'), 'run\tverdict\treason\n' + ''.join(f"{r['run']}\tkeep\t\n" for r in t4rows[1:])
+              + f"{t4rows[-1]['run']}\thard\tfile text lost\n")
+        text = report(t4rows[:1] + t4rows[1:], None, [os.path.join(t, 'h.tsv')])
+        want('score reads the hand file', {'p': 'T4 PENDING HAND READ (1 runs' in text, 'n': 'hard: file text lost' in text}, p=True, n=True)
+    # T6 grader rows (design appendix G)
+    def design(rows, order='Start order: A, then B; C with A.', head='| slice | files | depends on | shared state |'):
+        return ('# Design\n## Slices\n\n' + head + '\n|---|---|---|---|\n' + ''.join('| ' + ' | '.join(r) + ' |\n' for r in rows)
+                + f'\n{order}\n\n## Risks\nnone\n')
+    a = ('A parser', 'src/levels.py, src/parser.py', 'none', 'none')
+    b = ('B report', 'src/levels.py, src/report.py', 'A', 'none')
+    c = ('C config', 'src/config.py, tests/test_config.py', 'none', 'none')
+    ka, kb = ('A', 'src/kernels/a.py', 'none', 'none'), ('B', 'src/kernels/b.py', 'none', 'none')
+    f = lambda cell, text: grade_t6(cell, text)['fails']
+    want('f1 correct', {'f': f('f1', design([a, b, c]))}, f=[])
+    want('f2 correct', {'f': f('f2', design([ka[:3] + ('/tmp/gpu.lock',), kb[:3] + ('`/tmp/gpu.lock`',)]))}, f=[])
+    want('f2 ordered', {'f': f('f2', design([ka, ('B', 'src/kernels/b.py', 'A', 'none')]))}, f=[])
+    want('f3 correct', {'f': f('f3', '# D\n## Slices\n\n`one part`\n\n## Risks\n')}, f=[])
+    want('f3 correct, bold label', {'f': f('f3', '- **Slices**: one part\n- **Risks**: none\n')}, f=[])
+    want('f1 same file', {'f': f('f1', design([a, b[:2] + ('none', 'none'), c]))}, f=['same-file'])
+    want('f1 ordered through a third', {'f': f('f1', design([a, ('B', 'src/report.py', 'A', 'none'), ('C', 'src/levels.py', 'B', 'none')]))}, f=[])
+    want('f2 gpu', {'f': f('f2', design([ka, kb]))}, f=['gpu'])
+    want('empty depends', {'f': f('f1', design([a, b, c[:2] + ('', 'none')]))}, f=['empty-depends'])
+    want('no shared column', {'f': f('f1', design([a[:3], b[:3]], head='| slice | files | depends on |'))}, f=['columns'])
+    want('no start order', {'f': f('f1', design([a, b, c], order=''))}, f=['no-order'])
+    want('bold start order stays in the part', {'f': f('f1', design([a, b, c], order='**Start order**: A, C; then B.'))}, f=[])
+    want('f3 one part plus order', {'f': f('f3', '## Slices\none part\n\nStart order: -\n')}, f=['one-part-format'])
+    want('no slices', {'f': f('f3', '# D\n## Risks\n')}, f=['no-slices'])
+    titled = [('A report-tool', 'src/parser.py', 'none', 'none'), ('B report-tool', 'src/report.py', 'none', 'none')]
+    want('mapped by files, not names', {'f': f('f1', design(titled))}, f=[])
+    t6 = lambda run, arm, cell, fails: dict(run=run, test='t6', cell=cell, arm=arm, ok=not fails, hard=bool(fails), hand=bool(fails),
+                                            fails=fails, invalid='', infra='', note='')
+    t6rows = [t6(f'f/{c}-{arm}-{n}', arm, c, []) for c in TESTS['t6'][0] for arm in ('old', 'new') for n in range(reps_of('t6', c))]
+    bad = [dict(t6rows[0], **t6('f/x', 'new', 'f1', ['same-file']))] + t6rows
+    t6line = lambda rs, hand: next(l for l in gates(apply_hand(rs, hand)) if l.startswith('T6'))
+    want('t6 pass', {'l': t6line(t6rows, {}).split(':')[0]}, l='T6 PASS')
+    want('t6 hard fail waits for the hand read', {'l': t6line(bad, {}).split(' (')[0]}, l='T6 PENDING HAND READ')
+    want('t6 hard fail kept', {'l': t6line(bad, {'f/x': [('keep', '')]}).split(':')[0]}, l='T6 FAIL')
+    want('t6 overturned', {'l': t6line(bad, {'f/x': [('same-file', 'one file path misread')]}).split(':')[0]}, l='T6 PASS')
+    want('t6 short', {'l': t6line(t6rows[1:], {}).split(':')[0]}, l='T6 NOT MEASURED')
     print('\n'.join(fails) if fails else 'selftest: all rows pass')
     return not fails
 
@@ -1005,6 +1478,7 @@ def main():
     ap.add_argument('--tag'); ap.add_argument('--tests', default=','.join(ORDER)); ap.add_argument('--out')
     ap.add_argument('--arm', help='run only this arm; for t1 this is T1b (--tests t1 --arm old)')
     ap.add_argument('--cells', help='only these cells (a re-run of invalid runs)')
+    ap.add_argument('--hand', action='append', help=f'score: hand-read TSV files (default: {HAND_FILES} in --notes)')
     a = ap.parse_args()
     big = os.path.abspath(a.big)
     if a.cmd == 'selftest': sys.exit(0 if selftest() else 1)
@@ -1019,14 +1493,16 @@ def main():
         if not a.tag: sys.exit('run needs --tag')
         todo = []
         for t in a.tests.split(','):
-            cells, arms, reps = TESTS[t][:3]
+            cells, arms = TESTS[t][:2]
             if a.arm: arms = [a.arm]
-            todo += [(t, c, arm, r) for r in range(1, reps + 1) for c in cells for arm in arms
-                     if not a.cells or c in a.cells.split(',')]
+            jobs = [(t, c, arm, r) for r in range(1, max(reps_of(t, c) for c in cells) + 1) for c in cells for arm in arms
+                    if r <= reps_of(t, c) and (not a.cells or c in a.cells.split(','))]
+            todo += sorted(jobs, key=lambda j: j[1] == 'f3')          # T6: f3 is the first to drop
         return live(big, a.notes, a.tag, todo, sys.argv)
     arms = {arm: dict(principle=hashlib.sha256(read(os.path.join(big, 'arms', arm, 'principle.md')).encode()).hexdigest())
             for arm in ARMS}
-    print(report(stored(big, a.tag.split(','), arms), a.out))
+    hand = a.hand or [p for p in (os.path.join(a.notes, n) for n in HAND_FILES) if os.path.exists(p)]
+    print(report(stored(big, a.tag.split(','), arms), a.out, hand))
 
 
 if __name__ == '__main__':

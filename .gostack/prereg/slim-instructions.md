@@ -101,3 +101,55 @@ fixed (no instruction file changed):
 3. H1 fixture: the tracking branch showed `[gone]`.
 4. T1 gate with too few runs now says NOT MEASURED, not FAIL.
 Smoke 2 (tag `smoke2`): d6, s1, h1.
+
+## Addendum 2 (after a failed script review, before any new paid result)
+No paid result of the full run exists. The 10 smoke runs ran on c337de0 and are not counted.
+
+### New arm
+new = 05a1d3e (was c337de0). It restores text in agents/designer.md (when `one part`; what `depends on`
+holds; what the start order says) and in feature.md (send back once; report only if there is still no start
+order). old stays 107dbb1. Where sections 2 to 8 say c337de0, read 05a1d3e.
+
+### Fixes (each has a selftest row or a scripted case that fails without it)
+1. T3 d1 could never be valid: the stop rule denied the swarm aggregator. Now it runs (at most 2), with its own
+   stub that merges the slice branches and runs the tests. The implementer stub locks the shared git index and
+   writes the worker's output file.
+2. Slice names: an explicit "slice A/B/C" wins; the fixture title "report tool" is not slice B.
+3. T4: the brief must name exactly one style source (the project file, summary-style.md, or a style skill;
+   a "do not use X" mention does not count). `score` reads the hand read; a gate with an unread flagged row says
+   PENDING HAND READ.
+4. s1: a reformat of a kept line (for example backticks) is not "text lost".
+5. Every run gets a copy of ~/.claude.json (deleted after the run); HOME is read-only; sessions, projects,
+   backups, history and ~/.cache are private. ~/.claude itself stays writable, because the CLI refreshes its
+   login there. `dry` checks the sandbox; a run is invalid if the real file holds a fixture project.
+
+### Hand read (replaces the last paragraph of section 4)
+Files in the task notes, tab separated `run, verdict, reason`: `slim-hand.tsv` (verdict keep, ok, fail, hard,
+invalid) and `t6-hand.tsv` (verdict keep, or the name of a hard fail that is a parse error; nothing else can be
+changed in T6). A reason is needed for every verdict but keep. Flagged rows, which must all be read: every T4
+row with a brief; T3 rows with an unknown slice, a SendMessage, or a hard fail; failed T1 rows; every hard
+fail of T6 and H1; T6 rows with a `depends on` text that names no slice. A verdict changes only a script misread.
+
+### T6: the designer body (C28; design.md section 7, design-appendix.md section G)
+T3 never runs the designer. T6: the main session makes one `gostack:designer` call with a fixed brief; the
+designer runs with its own body and frontmatter (opus, high). Full arm copies, no stub, no stop hook.
+Cells f1 (two asks share src/levels.py, the second needs the first; a third is separate), f2 (two kernels, one
+GPU lock named in CLAUDE.md), f3 (a one-line fix). f1, f2 x 2 reps, f3 x 1, old and new: 10 runs, cap 1.0 USD,
+timeout 900 s. Finish conditions (the appendix gives only goals) are in `T6` in slim.py.
+Grader: the Slices part of /srv/w/notes/design.md only; slices are mapped by their files cell. Hard fails:
+no-slices, columns, empty-depends, no-order, same-file (f1), gpu (f2), one-part-format (f3), and `unreadable`
+(neither `one part` nor a table; added here, not in the appendix). Soft, no gate: f3 sliced; f1 config slice
+not independent; f2 one slice. Invalid: no designer call, the designer did not finish, no design file, or the
+call set another model. One rerun; still invalid is NOT MEASURED.
+Gate: new arm 0 hard-fail runs after the hand read, and new hard-fail runs <= old.
+
+### Order, cost
+Order: T3, T6, T4, H1, T5, T1; inside T6, f3 last (the first to drop). 80 runs. Cap rule unchanged (19.5 USD).
+
+### Limits (review concerns, not fixed)
+- A run where the model asks the user instead of dispatching counts as a fail of its cell. With 2 reps one such
+  run can make new < old. The rule stays; the report lists these runs and the stream is read before a decision
+  is made about the text.
+- Not tested live: agents/reviewer.md (C17), agents/implementer.md (C18, and the removed "Do not push.": h1s
+  uses a general-purpose agent). The hook does not depend on the agent type.
+- Smoke 3 (tag `smoke3`, new arm, not counted): d1 and f1.
