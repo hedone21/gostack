@@ -4,7 +4,6 @@ Run: python3 -m unittest discover -s tests -p 'test_*.py'
 A row holds when one of its strings is in the file. A second string is the approved new wording of the same rule.
 The step list format is pinned by GOLDEN in test_flow_steps.py.
 """
-import json
 import unittest
 from pathlib import Path
 
@@ -208,13 +207,6 @@ class TestPromises(unittest.TestCase):
 
     def test_a_finding_that_traces_to_the_design_goes_to_the_designer(self):
         self.assertIn("traces to the design", text(P) + text(skill("review")))
-
-    def test_a_hook_guards_the_push_too(self):
-        # The hook is a second guard. It cannot see a push inside a script or an alias, so the rules stay.
-        hooks = json.loads(text("hooks/hooks.json"))["hooks"].get("PreToolUse", [])
-        guarded = (ROOT / "scripts" / "push_guard.py").is_file() and any(
-            h.get("matcher") == "Bash" and "push_guard.py" in json.dumps(h) for h in hooks)
-        self.assertTrue(guarded, "no push hook")
 
 
 if __name__ == "__main__":

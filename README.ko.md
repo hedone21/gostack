@@ -29,8 +29,6 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 
 `audit`는 이 프로젝트의 가장 최근 세션(또는 id로 지정한 세션)에 대해 짧은 보고를 출력합니다: 역할별 토큰, `n/a`로 표시한 흐름 단계, 리뷰 판정. 스크립트가 transcript를 읽으므로 토큰을 거의 쓰지 않습니다. Claude Code는 세션이 끝날 때만 비용을 기록합니다. 진행 중인 세션에서는 토큰만 나옵니다.
 
-이제 글에 `git push`가 있는 Bash 명령은 먼저 사용자에게 묻습니다. 그래서 headless(대화 화면이 없는) `claude -p` 실행은 이 방법으로 push할 수 없습니다. hook(도구 실행 전에 도는 스크립트)은 명령 글을 실행하지 않습니다. 글을 `;`, `&`, `|`, 줄바꿈에서 나누고, 한 조각에 단어 `git`과 그 뒤의 단어 `push`가 있거나 글에 `git-push`나 `send-pack`이 있으면 묻습니다(`git stash push`는 세지 않습니다). 그래서 `git commit -m "push the fix"`, `echo git push`, here-document 안의 메모처럼 push를 말하기만 하는 글에도 묻습니다. script나 make·npm target 안의 push, alias나 함수(`git pp`, `git -c alias.p=push p`), 다른 프로그램(`gh repo create --push`), 다른 조각에 나뉜 `git`과 `push`(`c=push; git $c`, `git -C 'a; b' push`), shell이 만드는 push 단어(`"pu"sh`, `pu\sh`), Bash가 아닌 도구의 명령은 보지 못합니다.
-
 ## 역할
 
 | 에이전트 | 기본값 | 하는 일 |

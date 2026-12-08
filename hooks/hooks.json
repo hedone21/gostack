@@ -1,5 +1,5 @@
 {
-  "description": "Load gostack principles into every session; ask before a git push",
+  "description": "Load gostack principles into every session",
   "hooks": {
     "SessionStart": [
       {
@@ -8,18 +8,6 @@
             "type": "command",
             "command": "cat \"${CLAUDE_PLUGIN_ROOT}/principle.md\"",
             "timeout": 5
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/push_guard.py\" || printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"gostack: push only when the user asks\"}}'",
-            "timeout": 10
           }
         ]
       }
