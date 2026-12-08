@@ -23,7 +23,7 @@ The goal, the finish condition, paths to read, and an output path.
      - concurrency: two runs at once, a crash half way, a lock left behind.
      - security: untrusted input in paths, commands, or env; a shared `/tmp`; a symlink swapped after the check.
      - numerical accuracy: edge values, and a reference result. Public API: every caller and every default.
-   - **Slices**: the single line `one part` (no table, no start order), or a table slice | files | depends on | shared state, then the start order in one line. `files`: every file the slice changes. `shared state`: a branch, build folder, GPU, or lock that another slice also uses; `none` if empty. Only slices that depend on none, change no file that another slice changes, and share no state start together. If two slices change one file, one depends on the other.
+   - **Slices**: if the work is one part, the single line `one part` (no table, no start order); else a table slice | files | depends on | shared state, then the start order in one line (which start together, which after which). `files`: every file the slice changes. `depends on`: the slices whose changes it needs, or `none`. `shared state`: a branch, build folder, GPU, or lock that another slice also uses; `none` if empty. Only slices that depend on none, change no file that another slice changes, and share no state start together. If two slices change one file, one depends on the other.
    - **Risks**: mark any risk area (concurrency, numerical accuracy, security, data deletion, public API).
    - **Alternatives**: at most 3 lines on what you rejected and why.
 

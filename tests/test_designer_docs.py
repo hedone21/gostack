@@ -21,10 +21,10 @@ BUILD_LINES = [
     '- `one part`: the `gostack:tdd` skill directly. Golden tests come first. Do not send it back to the designer.',
     '- Independent slices (depend on none, change no file that another slice changes, share no state such as a GPU): start them together with the `gostack:swarm` skill, one `gostack:implementer` each. The aggregator integrates the code.',
     '- Other slices: the `gostack:tdd` skill, one at a time in the start order, each on a branch that holds the commits of the slices it depends on (merge them first if there are two), after those slices are complete. The main session creates the branches.',
-    '- A design with slices but no start order goes back to the designer once; then report to the user.',
+    '- A design with slices but no start order goes back to the designer once; if it still has none, report to the user.',
 ]
 DESIGNER_STEP3 = '3. Write the design to the output path, in at most 200 lines. Put only long tables and full signatures in `<name>-appendix.md` next to the design, and link the appendix from the design. Write the adversarial cases in the design file. Do not move them to the appendix. An implementer reads the parts of the appendix that its own slice needs. Include these sections:'
-DESIGNER_SLICES = '- **Slices**: the single line `one part` (no table, no start order), or a table slice | files | depends on | shared state, then the start order in one line. `files`: every file the slice changes. `shared state`: a branch, build folder, GPU, or lock that another slice also uses; `none` if empty. Only slices that depend on none, change no file that another slice changes, and share no state start together. If two slices change one file, one depends on the other.'
+DESIGNER_SLICES = '- **Slices**: if the work is one part, the single line `one part` (no table, no start order); else a table slice | files | depends on | shared state, then the start order in one line (which start together, which after which). `files`: every file the slice changes. `depends on`: the slices whose changes it needs, or `none`. `shared state`: a branch, build folder, GPU, or lock that another slice also uses; `none` if empty. Only slices that depend on none, change no file that another slice changes, and share no state start together. If two slices change one file, one depends on the other.'
 
 
 def build_section():
@@ -36,6 +36,7 @@ class TestDesignerDocs(unittest.TestCase):
         item = slices_item(text("agents/designer.md"))
         self.assertIn("slice | files | depends on | shared state", item)
         self.assertIn("`files`: every file the slice changes.", item)
+        self.assertIn("`depends on`: the slices whose changes it needs, or `none`.", item)
 
     def test_slices_item_has_a_one_part_form(self):
         item = slices_item(text("agents/designer.md"))
@@ -85,7 +86,7 @@ class TestDesignerDocs(unittest.TestCase):
     def test_design_with_slices_still_returns_a_missing_start_order_once(self):
         # R1: the send-back rule stays for a design with slices.
         self.assertIn("A design with slices but no start order goes back to the designer once; "
-                      "then report to the user.", build_section())
+                      "if it still has none, report to the user.", build_section())
 
     def test_required_sentences_are_exact(self):
         # R3: check full sentences, not single words.
