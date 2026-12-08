@@ -29,7 +29,7 @@ Run the main session on Sonnet at medium effort (`/model sonnet`). Heavy judgmen
 
 `audit` prints a short report on the newest session of this project, or on the session you name by id: tokens per role, flow steps marked `n/a`, and each review verdict. A script reads the transcript, so the report costs almost no tokens. Claude Code records the cost only when a session ends. In a live session the report shows tokens only.
 
-A Bash command that does a `git push` now asks you first, so a headless `claude -p` run cannot push this way. The hook reads only the command text: it does not see a push inside a script or an alias.
+A Bash command whose text names a `git push` now asks you first, so a headless `claude -p` run cannot push this way. The hook never runs the text. It splits it at `;`, `&`, `|` and newlines, and asks if one part holds the word `git` and, later, the word `push`, or if the text holds `git-push` or `send-pack` (`git stash push` does not count). So it also asks when the text only names a push, as in `git commit -m "push the fix"`, `echo git push`, or a note in a here-document. It does not see a push inside a script or a make or npm target, an alias or function (`git pp`, `git -c alias.p=push p`), another program (`gh repo create --push`), `git` and `push` in different parts (`c=push; git $c`, `git -C 'a; b' push`), a push word that the shell builds (`"pu"sh`, `pu\sh`), or a command from a tool other than Bash.
 
 ## Roles
 
