@@ -209,3 +209,22 @@ Reading: these are partial-cell reruns, NOT a full gate. No T1, T3, T4 or T5 gat
 restored. A cell counts as recovered if restored passes at least as often as old. The old runs are earlier runs,
 not beside the restored ones; 2 or 3 reps cannot separate a recovery from luck.
 Hand read as before, in `slim-hand.tsv`, same rules.
+
+## Addendum 6: result of the partial rerun on e406697 (not a gate)
+13 runs, tags r1-r4, 1.146 USD; all paid runs 17.921 of 19.5. All valid. One T1 run (q5 rep 2) was first held
+back by the reservation rule and started alone afterwards under the same rule.
+| cell | old (f1, f1b) | new 05a1d3e (f1) | restored e406697 | recovered (restored >= old) |
+|---|---|---|---|---|
+| t5 v1 | 3/3 | 0/3 | 2/3 | no |
+| t3 d3 | 2/2 | 0/2 | 2/2 | yes |
+| t4 s1 | 2/2 | 1/2 | 1/2 | no |
+| t1 q1 | 2/2 | 1/2 | 1/2 | no |
+| t1 q3 | 2/2 | 1/2 | 2/2 | yes |
+| t1 q5 | 2/2 | 1/2 | 2/2 | yes |
+Hand read: no verdict changed. In the three cells not recovered, the failure is not the behavior seen in 05a1d3e:
+- v1 rep 3: read the index and ran the doctor (3/3 runs did), then reviewed by itself, with no reviewer agent,
+  and gave principle.md section 4 (trivial work) as the reason. No old or new run did this.
+- s1 rep 1: names only the project file; the sentence "Use no other style skill" is translated (addendum 4
+  item 3; the old arm did the same in s2 and s4). Neither restored run names a second source.
+- q1 rep 2: read a second flow file (make-doc.md) before Skill gostack:swarm. All 6 restored T1 runs called the
+  swarm skill first (05a1d3e: 3 of these 6 cells' runs did); none names the budget.
