@@ -31,7 +31,7 @@ Make AI output trustworthy and easy for a human to understand. Spend tokens only
 
 ## 4. Token discipline
 
-- The main session routes work and keeps only summaries.
+- The main session (sonnet, medium) routes work and keeps only summaries.
 - Outside `/gostack:go`, trivial work (a one-line change, or a question that 1-2 files answer) needs no agents and no review: do it yourself and run the check. Inside `/gostack:go`, no work is trivial.
 - Give subagents file paths, not file contents. Subagents write details to files and return a short summary with the path.
 - Run work in parallel only when the slices are independent.

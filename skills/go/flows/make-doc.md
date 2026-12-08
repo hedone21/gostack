@@ -4,13 +4,15 @@ Use this for slides, an HTML page or explainer, or a similar file that people lo
 
 The format is the file extension in lower case, with no dot (`pptx`, `html`, `pdf`). "PPT", "slides", and "deck" mean `pptx`, unless the user names another format.
 
-The style source sets the look. Use the first that applies. Name it in every brief (a path or a skill name) with "Use no other style skill.":
-- A style the user gives in this task, not for this task only: save the user's words and any template or example path to `.gostack/style/<format>.md`. If the file exists, change only what the words change; replace it only if the user says so.
-- `.gostack/style/<format>.md`, if it exists.
-- A skill that the user-level instructions (for example `~/.claude/CLAUDE.md`) name for this format. Do not copy that rule into the project. The reviewer reads its `SKILL.md`.
-- Own style: step 1 writes a plain style to `<notes>/summary-style.md`.
+The style source sets the look. Before step 1, pick the first that applies:
+- User style: a style that the user gives in this task, and does not say is for this task only. Save it to `.gostack/style/<format>.md` in the project: the user's words, and the path of any template or example file. If the file exists, change only what the user's words change. Replace the whole file only if the user says to replace the style.
+- Project style: the file `.gostack/style/<format>.md`, if it exists.
+- User skill: a skill that the user-level instructions (for example `~/.claude/CLAUDE.md`) name for this format. Do not copy that rule into the project. The reviewer reads that skill's `SKILL.md` for the look.
+- Own style: the plan step (step 1) writes a plain style to `<notes>/summary-style.md`.
 
-Do not save a style that the user says is for this task only. A skill it names is the style source; with no skill named, pick the source from the list, ignoring that style. Put its other words in every brief as "Task-only change: `<words>`"; they win over the source.
+Task-only change: if the user says a style is for this task only, do not save it. If it names a skill, that skill is the style source for this task. It replaces the project style and the user skill for this task. Do not change the project file. Otherwise pick the style source from the list, ignoring the task-only change, then apply the user's words on top.
+
+Put the style source in every brief as a path or a skill name, with "Use no other style skill." If the task-only change has words other than a skill name, also put "Task-only change: `<words>`" in every brief. Where the two differ, the task-only change wins. A skill named for this task is the style source, so it is the one skill allowed.
 
 1. Plan: a `general-purpose` agent with `model: opus, effort: medium`. Own style: also write `<notes>/summary-style.md`. The outline: one message per slide or section, and for each number and figure, its source. Ask the user for the source of a claim that has none, or leave the claim out.
 2. Build: a `general-purpose` agent with `model: sonnet, effort: medium`. Numbers, tables, and figures come from scripts that read the stored data, not from memory. The file opens with no network.

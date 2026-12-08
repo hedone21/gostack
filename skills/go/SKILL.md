@@ -8,6 +8,8 @@ allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/flow_steps.py")
 
 # go
 
+Follow the gostack principles (principle.md, loaded at session start).
+
 ## 1. Sync the goal
 
 Choose the flow from the table in section 3. Restate the goal and the finish condition in at most 3 lines, as a `Goal:` line and a `Finish condition:` line. Under them, write the intent check as one line: `Missing: <items>` or `Missing: none`.
@@ -39,6 +41,7 @@ The step list: copy the flow's lines from "Flow steps" below, unchanged, without
 - For each step that names a `gostack:` skill, invoke that skill with the Skill tool and follow it. Do not do the step's work yourself, even when the answer looks obvious. The agents do the work, and you read their summaries and run the checks.
 - Do not drop a step. A step is `n/a` only when its input does not exist (for example, there is no reference program), or when the flow itself says it is `n/a` for this case. It is never `n/a` because the work is small, the answer is known, or you already read the files.
 - Write each skipped step once, as its own line in exactly this form: `n/a: <step> - <reason>`. The line starts with `n/a:` (a list marker before it is fine). The report repeats these lines. `/gostack:audit` finds skipped steps by these lines.
+- Do not repeat a step that a skill already runs.
 
 | Task | Flow | The goal must cover |
 |---|---|---|

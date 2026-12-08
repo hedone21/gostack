@@ -18,13 +18,16 @@ def slices_item(md):
 
 # R3: the rule blocks are pinned line by line. A change to a rule must also change these lines.
 BUILD_LINES = [
-    '- `one part`: the `gostack:tdd` skill directly. Golden tests come first. Do not send it back to the designer.',
-    '- Independent slices (depend on none, change no file that another slice changes, share no state such as a GPU): start them together with the `gostack:swarm` skill, one `gostack:implementer` each. The aggregator integrates the code.',
-    '- Other slices: the `gostack:tdd` skill, one at a time in the start order, each on a branch that holds the commits of the slices it depends on (merge them first if there are two), after those slices are complete. The main session creates the branches.',
-    '- A design with slices but no start order goes back to the designer once; if it still has none, report to the user.',
+    '- One part: the `gostack:tdd` skill. Golden tests come first.',
+    '- Independent slices in the design: the `gostack:swarm` skill with one `gostack:implementer` per slice. The aggregator integrates the code.',
+    '- All other slices: the `gostack:tdd` skill, one slice at a time, in the order of the start order.',
+    '- Follow the start order of the design. Start together only the independent slices. A slice is independent when the slice depends on none, changes no file that another slice changes, and shares no state. Two slices that share state, such as a GPU, run in sequence.',
+    '- Start slice B when slice A is complete and committed, if B depends on A. Build B on the branch that holds the commits of A. If B depends on two slices, merge both slices into one branch first, and build B on that branch. The main session creates the branches.',
+    '- A design with the single line `one part` has no start order. Build a one-part design with the `gostack:tdd` skill directly. Do not send a one-part design back to the designer.',
+    '- If a design with slices has no start order, send the design back to the designer once. If the design still has no start order, report to the user.',
 ]
 DESIGNER_STEP3 = '3. Write the design to the output path, in at most 200 lines. Put only long tables and full signatures in `<name>-appendix.md` next to the design, and link the appendix from the design. Write the adversarial cases in the design file. Do not move them to the appendix. An implementer reads the parts of the appendix that its own slice needs. Include these sections:'
-DESIGNER_SLICES = '- **Slices**: if the work is one part, the single line `one part` (no table, no start order); else a table slice | files | depends on | shared state, then the start order in one line (which start together, which after which). `files`: every file the slice changes. `depends on`: the slices whose changes it needs, or `none`. `shared state`: a branch, build folder, GPU, or lock that another slice also uses; `none` if empty. Only slices that depend on none, change no file that another slice changes, and share no state start together. If two slices change one file, one depends on the other.'
+DESIGNER_SLICES = '- **Slices**: if the work is one part, write the single line `one part`. Write no table and no start order. Otherwise list the parts of the work as a table: slice | files | depends on | shared state. `files` lists every file that the slice changes. `depends on` names the slices whose changes this slice needs, or `none`. `shared state` names a branch, build folder, GPU, or lock that another slice also uses, or `none`. A slice is independent only if it depends on none, changes no file that another slice changes, and shares no state. If two slices change the same file, write that one slice depends on the other. Then write the start order in one line: which slices start together, and which start after which. Only independent slices start together.'
 
 
 def build_section():
@@ -35,8 +38,13 @@ class TestDesignerDocs(unittest.TestCase):
     def test_slices_table_has_a_depends_on_and_a_shared_state_column(self):
         item = slices_item(text("agents/designer.md"))
         self.assertIn("slice | files | depends on | shared state", item)
-        self.assertIn("`files`: every file the slice changes.", item)
-        self.assertIn("`depends on`: the slices whose changes it needs, or `none`.", item)
+        m = re.search(r"independent only if[^.]*\.", item)
+        self.assertIsNotNone(m, "no independence definition")
+        for part in ("depends on none", "changes no file that another slice changes", "shares no state"):
+            self.assertIn(part, m.group(0))
+        self.assertIn("`files` lists every file", item)
+        self.assertIn("same file", item)
+        self.assertIn("Only independent slices start together", item)
 
     def test_slices_item_has_a_one_part_form(self):
         item = slices_item(text("agents/designer.md"))
@@ -64,38 +72,67 @@ class TestDesignerDocs(unittest.TestCase):
         self.assertNotIn("No start order", reply)
 
     def test_feature_flow_builds_by_the_start_order(self):
-        build = build_section()
+        build = text("skills/go/flows/feature.md").split("3. Build:", 1)[1].split("4. Review", 1)[0]
         self.assertIn("start order", build)
-        self.assertIn("(depend on none, change no file that another slice changes, share no state such as a GPU): "
-                      "start them together", build)
+        self.assertIn("together", build)
+        self.assertIn("Start slice B when", build)
+        self.assertIn("Start together only the independent slices", build)
+        self.assertIn("shares no state", build)
+        self.assertIn("in sequence", build)
         self.assertNotIn("Ignore", build)
         self.assertNotIn("all slices together", build)
 
     def test_feature_flow_runs_dependent_slices_with_tdd_on_a_branch(self):
-        build = build_section()
-        self.assertRegex(build, r"gostack:tdd[^\n]*one at a time in the start order")
-        self.assertIn("on a branch that holds the commits of the slices it depends on", build)
-        self.assertIn("(merge them first if there are two), after those slices are complete.", build)
+        build = text("skills/go/flows/feature.md").split("3. Build:", 1)[1].split("4. Review", 1)[0]
+        self.assertRegex(build, r"(?s)gostack:swarm.*independent")
+        self.assertIn("one slice at a time", build)
+        self.assertRegex(build, r"gostack:tdd[^\n]*one slice at a time")
+        self.assertIn("Start slice B when slice A is complete and committed", build)
+        self.assertIn("branch that holds the commits of A", build)
+        self.assertIn("merge both slices into one branch", build)
         self.assertIn("main session creates the branches", build)
+        for pron in (" its ", "after it"):
+            self.assertNotIn(pron, build)
+
+    def test_feature_flow_returns_a_missing_start_order_once(self):
+        build = text("skills/go/flows/feature.md").split("3. Build:", 1)[1].split("4. Review", 1)[0]
+        self.assertIn("send the design back to the designer once", build)
+        self.assertIn("report to the user", build)
 
     def test_one_part_design_needs_no_start_order(self):
         # R1: a one-part design has no start order. The flow must not send it back.
-        self.assertIn("- `one part`: the `gostack:tdd` skill directly. Golden tests come first. "
-                      "Do not send it back to the designer.", build_section())
+        build = build_section()
+        self.assertIn("A design with the single line `one part` has no start order.", build)
+        self.assertIn("Build a one-part design with the `gostack:tdd` skill directly.", build)
+        self.assertIn("Do not send a one-part design back to the designer.", build)
+        self.assertNotIn("If the design has no start order", build)
 
     def test_design_with_slices_still_returns_a_missing_start_order_once(self):
         # R1: the send-back rule stays for a design with slices.
-        self.assertIn("A design with slices but no start order goes back to the designer once; "
-                      "if it still has none, report to the user.", build_section())
+        build = build_section()
+        self.assertIn(
+            "If a design with slices has no start order, send the design back to the designer once. "
+            "If the design still has no start order, report to the user.",
+            build,
+        )
 
     def test_required_sentences_are_exact(self):
         # R3: check full sentences, not single words.
         item = slices_item(text("agents/designer.md"))
         for s in (
-            "Only slices that depend on none, change no file that another slice changes, and share no state start together.",
-            "If two slices change one file, one depends on the other.",
+            "A slice is independent only if it depends on none, changes no file that another slice changes, and shares no state.",
+            "If two slices change the same file, write that one slice depends on the other.",
+            "Only independent slices start together.",
         ):
             self.assertIn(s, item)
+        lines = [l for l in build_section().splitlines() if "Follow the start order" in l]
+        self.assertEqual(len(lines), 1, "need exactly one start order line")
+        self.assertEqual(
+            lines[0].strip(),
+            "- Follow the start order of the design. Start together only the independent slices. "
+            "A slice is independent when the slice depends on none, changes no file that another slice changes, "
+            "and shares no state. Two slices that share state, such as a GPU, run in sequence.",
+        )
 
     def test_no_text_cancels_the_start_order(self):
         # R3: block other words for "skip the start order" or "start all slices".

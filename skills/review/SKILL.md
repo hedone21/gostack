@@ -7,6 +7,8 @@ description: Get a strict review from the gostack reviewer agent, with the model
 
 ## 1. Mechanical checks first
 
+If `.gostack/verify/index.md` exists, read it, then the topic you need, and run its doctor first. If a note is wrong, or a check works only after a failed try, fix or add it with the `gostack:verify-notes` skill.
+
 Run the tests and the linter yourself, and check for files changed outside the plan. If a check fails, send the output to the agent that made the work, as a FAIL under principle.md section 4. Do not spend a review on it. Start again from step 1 after the fix.
 
 ## 2. Pick the model

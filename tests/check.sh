@@ -55,7 +55,7 @@ grep -qF 'verify-notes' principle.md || err "principle.md: no mention of verify-
 grep -qF '.gostack/verify/index.md' principle.md || err "principle.md: no pointer to .gostack/verify/index.md"
 grep -qF '.gostack/verify/index.md' skills/go/SKILL.md || err "skills/go/SKILL.md: no pointer to .gostack/verify/index.md"
 grep -qF '.gostack/verify/' agents/reviewer.md || err "agents/reviewer.md: no mention of .gostack/verify/"
-for f in agents/implementer.md agents/experimenter.md; do
+for f in skills/experiment/SKILL.md skills/review/SKILL.md agents/implementer.md agents/experimenter.md; do
   grep -qF '.gostack/verify/index.md' "$f" || err "$f: no pointer to .gostack/verify/index.md"
 done
 if [ -f skills/verify-notes/SKILL.md ]; then

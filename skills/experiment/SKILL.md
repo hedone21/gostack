@@ -5,6 +5,8 @@ description: Run one phase of an experiment or measurement with the gostack expe
 
 # experiment
 
+If `.gostack/verify/index.md` exists, read it and the topic you need, and run that topic's doctor first. If a note is wrong, or a check works only after a failed try, fix or add it with the `gostack:verify-notes` skill.
+
 Give the agent the `Work:` lines of this task. Outside `/gostack:go`, if you have none, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>` first.
 
 - **Prepare**: dispatch `gostack:experimenter` to write the script and the parser and run the smoke test only. Read the smoke output yourself and check that the parser read it correctly.
