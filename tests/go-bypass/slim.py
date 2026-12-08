@@ -444,6 +444,14 @@ def sandbox(rundir, plugin, mock_url=None, config_dir=None):
     return a + ['--chdir', '/srv/w/proj', 'env', '-i'] + [f'{k}={v}' for k, v in env.items()]
 
 
+def scrub(rundir):
+    """Delete every .claude.json of a run: the copy of the user's file, the CLI's own in a private config folder,
+    and their backups and temp files. Call it in a `finally`."""
+    for root, _, files in os.walk(rundir):
+        for f in files:
+            if 'claude.json' in f: os.remove(os.path.join(root, f))
+
+
 def home_json(rundir):
     """-> what the run wrote to its copy of ~/.claude.json, and whether the real file holds a fixture project
     (a leak). The copy is deleted: it holds account data."""
@@ -458,6 +466,13 @@ def home_json(rundir):
 
 
 def sandbox_check(big):
+    try:
+        return _sandbox_check(big)
+    finally:
+        scrub(os.path.join(big, 'probe', 'box'))
+
+
+def _sandbox_check(big):
     """No write test on the real file: in the sandbox, ~/.claude.json must be the copy's inode (so a write goes to
     the copy), and HOME, CLAUDE.md and ~/Workspace must refuse a new file. -> list of failures."""
     rundir = os.path.join(big, 'probe', 'box')
@@ -527,6 +542,13 @@ def launch(argv, out, err, timeout, stdin=subprocess.DEVNULL):
 
 
 def run_one(big, tag, test, cell, arm, rep, script=None, ledger=None):
+    try:
+        return _run_one(big, tag, test, cell, arm, rep, script, ledger)
+    finally:                                          # also after an error: no config copy stays
+        scrub(os.path.join(big, 'runs', tag, f'{test}-{cell}-{arm}-{rep}'))
+
+
+def _run_one(big, tag, test, cell, arm, rep, script, ledger):
     cap, timeout = TESTS[test][3], TESTS[test][4]
     name = f'{test}-{cell}-{arm}-{rep}'
     rundir = os.path.join(big, 'runs', tag, name)
@@ -1198,6 +1220,13 @@ def h1_conditions():
 
 
 def h1_one(big, tag, k, cond):
+    try:
+        return _h1_one(big, tag, k, cond)
+    finally:
+        scrub(os.path.join(big, 'runs', tag, f'h1m-{k}'))
+
+
+def _h1_one(big, tag, k, cond):
     name, plugin, extra, more, where, host, clean = cond
     rundir = os.path.join(big, 'runs', tag, f'h1m-{k}')
     os.makedirs(rundir, exist_ok=True)

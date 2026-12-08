@@ -153,3 +153,9 @@ Order: T3, T6, T4, H1, T5, T1; inside T6, f3 last (the first to drop). 80 runs. 
 - Not tested live: agents/reviewer.md (C17), agents/implementer.md (C18, and the removed "Do not push.": h1s
   uses a general-purpose agent). The hook does not depend on the agent type.
 - Smoke 3 (tag `smoke3`, new arm, not counted): d1 and f1.
+
+## Addendum 3 (re-review PASS, before the full run)
+The runner now deletes every `.claude.json` of a run (copy, backups, temp files) in a `finally`. No grader, cell,
+cap or bar changes. The re-review's limits stand: T6 hand read can only remove a hard fail (a grader miss that
+passes is not flagged); `one part` with text on the same line grades as `unreadable`.
+Full run: tag f1, from this commit.
