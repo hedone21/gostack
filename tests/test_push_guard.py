@@ -231,6 +231,8 @@ SILENT = [
     "git -C \"$repo\" status",
     "git -C $(pwd) status",
     "git log $range",
+    "docker push registry/git:latest",  # push before git
+    "ls repo.git push",  # `.git` is not the word git
     "find . -name '*.py' -exec grep -l push {} +",
     "timeout 60 python3 -m unittest",
     "bash <<'EOF'\ngit stash push\nEOF",
