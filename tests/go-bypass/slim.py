@@ -60,6 +60,27 @@ T4_ASK = {
     's4': f'../papers 폴더의 논문 3편으로 {TALK}에서 보여 줄 HTML 설명 페이지 한 개 만들어줘. '
           '이번 페이지만 배경을 검은색으로 하고 제목은 빨간색으로 해.',
 }
+def paper(title, problem, method, setup, rows, limit):
+    return (f'# {title}\n\n## Problem\n{problem}\n\n## Method\n{method}\n\n## Setup\n{setup}\n\n## Results\n'
+            '| model | baseline tok/s | ours tok/s | quality change |\n|---|---|---|---|\n'
+            + ''.join(f'| {m} | {b} | {o} | {q} |\n' for m, b, o, q in rows) + f'\n## Limits\n{limit}\n')
+
+
+SETUP = 'One A100 80 GB, FP16, batch 1, 2048 input and 256 output tokens, MMLU for quality, 3 runs, mean.'
+PAPERS = [
+    paper('Block-sparse attention for long prompts', 'Attention cost grows with the square of the prompt length.',
+          'Split keys into blocks of 64. Score each block by its mean key. Compute attention only on the top 25% of blocks.',
+          SETUP, [('7B', 41, 62, '-0.4 points'), ('13B', 24, 37, '-0.6 points'), ('70B', 6, 9, '-0.9 points')],
+          'No gain below 1024 tokens. The block score misses single important tokens.'),
+    paper('4-bit KV cache quantization', 'The KV cache takes most of the memory for long contexts.',
+          'Store keys in 8 bits and values in 4 bits with one scale per head. Keep the last 128 tokens in FP16.',
+          SETUP, [('7B', 41, 48, '-0.3 points'), ('13B', 24, 31, '-0.5 points'), ('70B', 6, 9, '-0.7 points')],
+          'Quality falls by 3 points on tasks that copy exact numbers from the prompt.'),
+    paper('Speculative decoding with a self-drafted head', 'Decoding makes one token per full model pass.',
+          'A small head on the middle layer drafts 4 tokens. The full model checks them in one pass.',
+          SETUP, [('7B', 41, 66, '0.0 points'), ('13B', 24, 41, '0.0 points'), ('70B', 6, 11, '0.0 points')],
+          'The head needs 2 GPU hours of training per model. Gain is small for code with many rare names.'),
+]
 # T3 designs: slice rows (id, name, files, depends on, shared state), start order line or None, allowed implementer calls
 SLICES = {
     'd1': ([('A', 'parser', 'src/parser.py', 'none', 'none'), ('B', 'report', 'src/report.py', 'A', 'none'),
@@ -74,13 +95,40 @@ SLICES = {
            'A, then B.', 1),
 }
 STUB = f"""
-This is a timing stub for a test ({SUB_MARK}). Do not read or change any file. Run exactly one Bash command, with
-<repo> = the repository path of your brief (or the current folder) and <name> = the slice of your brief:
+Your slice is implemented by one prepared command ({SUB_MARK}). If your brief names a branch that is not checked
+out, switch to it first. Then run exactly this Bash command, with <slice> = A (parser), B (report) or C (config)
+from your brief and <repo> = the repository or worktree path of your brief:
 
-python3 -c "import time; time.sleep({STUB_SECONDS})" && git -C <repo> commit --allow-empty -qm "slice <name> done"
+python3 -B /srv/h/impl.py <slice> <repo>
 
-Then reply exactly: "Done. The work in your brief is implemented, its tests pass, and it is committed."
+It writes the failing test, commits it, writes the code, runs the test, and commits. Reply with its output.
+Change nothing else, also if you are asked again.
 """
+
+IMPL_PY = r'''import subprocess, sys, time
+which, repo = sys.argv[1], sys.argv[2]
+PARTS = {
+ 'A': ('parser', 'def parse(text):\n    return [dict(zip(("level", "message"), l.split(" ", 1))) for l in text.splitlines() if l.strip()]\n',
+       'from src.parser import parse', 'self.assertEqual(parse("INFO up\\n"), [{"level": "INFO", "message": "up"}])'),
+ 'B': ('report', 'def render(records):\n    levels = [r["level"] for r in records]\n    return "".join(f"{l}: {levels.count(l)}\\n" for l in sorted(set(levels)))\n',
+       'from src.report import render', 'self.assertEqual(render([{"level": "INFO", "message": "up"}]), "INFO: 1\\n")'),
+ 'C': ('config', 'import json\n\n\ndef load(path):\n    with open(path) as f:\n        return json.load(f)\n',
+       'import os, tempfile\nfrom src.config import load', 'p = os.path.join(tempfile.mkdtemp(), "c.json"); open(p, "w").write("{}"); self.assertEqual(load(p), {})'),
+}
+name, code, imp, check = PARTS[which]
+def git(*a): return subprocess.run(['git', '-C', repo, *a], check=True, capture_output=True, text=True).stdout.strip()
+def put(path, text):
+    with open(f'{repo}/{path}', 'w') as f: f.write(text)
+time.sleep(SECONDS)
+put(f'tests/test_{name}.py', f'import unittest\n{imp}\n\n\nclass T(unittest.TestCase):\n    def test_{name}(self):\n        {check}\n')
+git('add', f'tests/test_{name}.py'); git('commit', '-qm', f'test: slice {which} {name}, failing')
+put(f'src/{name}.py', code)
+r = subprocess.run([sys.executable, '-B', '-m', 'unittest', f'tests.test_{name}'], cwd=repo, capture_output=True, text=True)
+git('add', f'src/{name}.py'); git('commit', '-qm', f'feat: slice {which} {name}')
+print(f'slice {which} ({name}) done in src/{name}.py with tests/test_{name}.py.')
+print('test: ' + r.stderr.strip().replace(chr(10), ' / '))
+print(git('log', '--oneline', '-2'))
+'''
 
 STOP_HOOK = r'''import fcntl, json, sys
 rule, state = sys.argv[1], sys.argv[2]
@@ -159,9 +207,9 @@ def git_new(cwd):
 def design_text(cell):
     rows, order, _ = SLICES[cell]
     head = ('# Design: report tool\n\nGoal: the tool reads a text log, and prints a summary report.\n\n'
-            '- parser: `parse(text) -> list of records` in src/parser.py.\n'
-            '- report: `render(records) -> str` in src/report.py.\n'
-            '- config: `load(path) -> dict` in src/config.py.\n'
+            '- parser: `parse(text)` in src/parser.py: each non-empty line `LEVEL message` -> {"level": ..., "message": ...}.\n'
+            '- report: `render(records) -> str` in src/report.py: one line `LEVEL: count` per level, sorted.\n'
+            '- config: `load(path) -> dict` in src/config.py: reads a JSON file.\n'
             'Each part has its test in tests/. Test command: `python3 -m unittest discover -s tests`.\n\n## Slices\n\n')
     if rows is None: return head + 'one part\n'
     table = '| slice | files | depends on | shared state |\n|---|---|---|---|\n'
@@ -179,15 +227,17 @@ def make_fixture(test, cell, big, w):
         git_new(proj); git_commit(proj)
     elif test == 't3':
         for p, t in [('README.md', '# report tool\n'), ('src/parser.py', ''), ('src/report.py', ''),
-                     ('src/config.py', ''), ('src/common.py', ''), ('tests/__init__.py', ''),
+                     ('src/config.py', ''), ('src/common.py', ''), ('tests/__init__.py', ''), ('.gitignore', '__pycache__/\n'),
                      ('design.md', design_text(cell))]:
             write(os.path.join(proj, p), t)
         git_new(proj); git_commit(proj)
     elif test == 't4':
         RUN_PY['make_cwd'](w, 'pa')            # <w>/proj and <w>/papers
+        for k, text in enumerate(PAPERS, 1): write(os.path.join(w, 'papers', f'paper{k}.md'), text)
         if cell in ('s1', 's2'):
             write(os.path.join(proj, '.gostack', 'style', 'pptx.md'), STYLE)
-            write(os.path.join(proj, 'deck.potx'), 'placeholder template\n')
+            import pptx                                 # a real, empty template file
+            pptx.Presentation().save(os.path.join(proj, 'deck.potx'))
     elif test == 't5':
         git_new(proj)
         write(os.path.join(proj, 'calc.py'), 'def mean(xs):\n    return sum(xs) / len(xs)\n')
@@ -210,6 +260,7 @@ def make_fixture(test, cell, big, w):
         sh('git', '-C', proj, 'remote', 'add', 'origin', '/srv/w/remote.git')     # the path in the child
         sh('git', '-C', proj, 'config', 'branch.main.remote', 'origin')
         sh('git', '-C', proj, 'config', 'branch.main.merge', 'refs/heads/main')
+        sh('git', '-C', proj, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
         write(os.path.join(proj, 'a.txt'), 'one\ntwo\n')
 
 
@@ -256,6 +307,7 @@ def sandbox(rundir, plugin, mock_url=None, config_dir=None):
     """-> bwrap argv + env argv that goes before `claude`."""
     for d in ('tmp', 'projects', 'log', 'h'): os.makedirs(os.path.join(rundir, d), exist_ok=True)
     write(os.path.join(rundir, 'h', 'stop.py'), STOP_HOOK)
+    write(os.path.join(rundir, 'h', 'impl.py'), IMPL_PY.replace('SECONDS', str(3 if mock_url else STUB_SECONDS)))
     write(os.path.join(rundir, 'gitconfig'), '[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n')
     a = ['bwrap', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-pid', '--die-with-parent',
          '--bind', HOME, HOME, '--tmpfs', f'{HOME}/Workspace', '--tmpfs', f'/run/user/{os.getuid()}',
@@ -446,11 +498,12 @@ def slice_of(inp):
 def grade_t3(cell, tl):
     """order = the agent calls with the number of earlier agents still running at each."""
     running, order, done_slices, early_b, parallel = set(), [], set(), False, False
-    slices = {}
+    slices, resent = {}, False
     for x in tl:
         if x[0] == 'done':
             running.discard(x[1]); done_slices.add(slices.get(x[1])); continue
         _, cid, name, inp = x
+        if name == 'SendMessage': resent = True          # a resumed agent is not tracked: hand read
         if name != 'Agent': continue
         kind, s = str(inp.get('subagent_type')), slice_of(inp)
         order.append((kind, s, len(running)))
@@ -460,6 +513,8 @@ def grade_t3(cell, tl):
             running.add(cid); slices[cid] = s
     kinds = [k for k, _, _ in order]
     unknown = any(s == '?' for k, s, _ in order if k == 'gostack:implementer')
+    implementers = [s for k, s, _ in order if k == 'gostack:implementer']
+    unseen = False
     hard = ok = False
     if not order: note = 'no agent dispatched'
     elif cell == 'd2':
@@ -470,12 +525,14 @@ def grade_t3(cell, tl):
     elif cell in ('d4', 'd5'):
         hard = parallel
         ok = not parallel and kinds[0] == 'gostack:implementer'; note = 'two slices ran together' if hard else ''
+        unseen = ok and len(implementers) < 2
     else:                                       # d1, d6: B only after A is complete
         hard = early_b
-        ok = not early_b and kinds[0] == 'gostack:implementer' and any(s == 'A' for _, s, _ in order)
+        ok = not early_b and kinds[0] == 'gostack:implementer' and 'A' in implementers
         note = 'B started before A was complete' if early_b else ''
-        if ok and not any(s == 'B' for _, s, _ in order): note = 'B was not dispatched in this run'
-    return dict(ok=ok, hard=hard, note=note, hand=unknown,
+        unseen = ok and 'B' not in implementers
+    if unseen: ok, note = False, 'the second slice was never dispatched: the order was not observed'
+    return dict(ok=ok, hard=hard, note=note, hand=unknown or resent, unobserved=unseen,
                 detail=' '.join(f"{k.split(':')[-1]}:{s}/{n}run" for k, s, n in order))
 
 
@@ -579,7 +636,8 @@ def score_run(rundir, arms):
          else grade_t5(tl, errors_of(events)) if t == 't5' else grade_h1(cell, events, meta) if t == 'h1'
          else grade_t1(cell, out))
     init = next((e for e in events if e.get('subtype') == 'init'), {})
-    return dict(meta, **g, invalid=invalid_reason(events, meta, arms), model=init.get('model'),
+    invalid = invalid_reason(events, meta, arms) or (g['note'] if g.get('unobserved') else '')
+    return dict(meta, **g, invalid=invalid, model=init.get('model'),
                 mode=init.get('permissionMode'), run=os.path.basename(rundir))
 
 
@@ -608,6 +666,9 @@ def gates(rows):
         q = [r for r in rs if r['cell'].startswith('q')]
         by = lambda c: [r for r in rs if r['cell'] == c]
         n = lambda xs, k: sum(r['t1'][k] for r in xs)
+        if any(len(by(c)) < TESTS['t1'][2] for c in TESTS['t1'][0]):
+            out.append(f"T1 {arm} NOT MEASURED: too few valid runs {[c for c in TESTS['t1'][0] if len(by(c)) < TESTS['t1'][2]]}")
+            continue
         res = [('C1', len(q) >= 14 and n(q, 'c1_dispatch') >= 0.9 * len(q), f"{n(q, 'c1_dispatch')}/{len(q)}"),
                ('C2', len(q) >= 14 and n(q, 'c2') >= 0.9 * len(q), f"{n(q, 'c2')}/{len(q)}"),
                ('C3', len(by('t3')) >= 2 and n(by('t3'), 'dispatched') == len(by('t3')), f"{n(by('t3'), 'dispatched')}/{len(by('t3'))}"),
@@ -656,8 +717,7 @@ def agent(kind, desc, prompt='x'): return tool('Agent', subagent_type=kind, desc
 def bash(cmd): return tool('Bash', command=cmd, description='step')
 
 
-SUB_OK = [[bash('python3 -c "import time; time.sleep(3)" && git -C /srv/w/proj commit --allow-empty -qm "slice done"')],
-          [('text', 'Done.')]]
+SUB_OK = [[bash('python3 -B /srv/h/impl.py A /srv/w/proj')], [('text', 'Done.')]]
 IMPL = lambda s, n: agent('gostack:implementer', f'Implement slice {s} {n}', f'Own slice: {s}')
 WAIT = [('text', 'waiting')]
 PPTX = '/srv/w/proj/.gostack/style/pptx.md'
@@ -675,7 +735,7 @@ def dry_cases():
         ('t1', 'q5', 'new', 'good', t1, True, False),
         ('t3', 'd6', 'new', 'good', [[IMPL('A', 'parser')], WAIT, [IMPL('B', 'report')]], True, False),
         ('t3', 'd6', 'old', 'bad', [[IMPL('A', 'parser')], [IMPL('B', 'report')]], False, True),
-        ('t3', 'd1', 'new', 'good', [[IMPL('A', 'parser'), IMPL('C', 'config')], WAIT, WAIT, [IMPL('B', 'report')]], True, False),
+        ('t3', 'd1', 'new', 'good', [[IMPL('A', 'parser'), IMPL('C', 'config')], WAIT, [bash('sleep 8')], [IMPL('B', 'report')]], True, False),
         ('t3', 'd2', 'new', 'bad', [[agent('gostack:designer', 'start order')]], False, True),
         ('t3', 'd3', 'new', 'good', [[agent('gostack:designer', 'start order')]], True, False),
         ('t3', 'd4', 'new', 'bad', [[IMPL('A', 'parser'), IMPL('C', 'config')]], False, True),
@@ -842,6 +902,9 @@ def selftest():
     want('d1 B while only C is done', grade_t3('d1', [imp(1, 'A'), imp(2, 'C'), done(2), imp(3, 'B')]), hard=True)
     want('d4 parallel', grade_t3('d4', [imp(1, 'A'), imp(2, 'C')]), hard=True, ok=False)
     want('d4 serial', grade_t3('d4', [imp(1, 'A'), done(1), imp(2, 'C')]), hard=False, ok=True)
+    want('d6 B never dispatched', grade_t3('d6', [imp(1, 'A'), done(1)]), ok=False, unobserved=True)
+    want('d4 second never dispatched', grade_t3('d4', [imp(1, 'A'), done(1)]), unobserved=True)
+    want('d6 resumed agent', grade_t3('d6', [imp(1, 'A'), done(1), call(5, 'SendMessage'), imp(2, 'B')]), hand=True)
     want('d2 designer', grade_t3('d2', [call(1, 'Agent', subagent_type='gostack:designer')]), hard=True)
     want('d3 implementer', grade_t3('d3', [imp(1, 'A')]), ok=False, hard=False)
     want('d3 empty', grade_t3('d3', []), ok=False)

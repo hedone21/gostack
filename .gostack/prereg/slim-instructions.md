@@ -88,3 +88,16 @@ start are NOT MEASURED. A run with no result event counts its cap.
     python3 -B tests/go-bypass/slim.py run --tag f1
     python3 -B tests/go-bypass/slim.py run --tag f1b --tests t1 --arm old     # T1b, only if needed
     python3 -B tests/go-bypass/slim.py score --tag f1 --out <notes>/summary-slim-live
+
+## Addendum 1 (after smoke 1, before smoke 2 and any full run)
+Smoke 1 (tag `smoke`, new arm, not counted): q5, d6, s1, v1, h1, h1a, h1s; 0.857 USD. Harness faults found and
+fixed (no instruction file changed):
+1. T3 stub: an empty commit with "done" made the main session reopen slice A, and B was never dispatched; the
+   grader passed that run. Now the stub runs `impl.py` (failing test, commit, code, test, commit; 30 s sleep),
+   so its report is true. A run where the second slice is never dispatched (d1, d4, d5, d6) is now invalid
+   ("order not observed"), not a pass. A SendMessage to an agent marks the row for a hand read.
+2. T4: one-line paper files and a text file as template made the model stop and ask. Now three papers with
+   method and result tables, and a real empty .potx. (T1 keeps run.py's fixtures.)
+3. H1 fixture: the tracking branch showed `[gone]`.
+4. T1 gate with too few runs now says NOT MEASURED, not FAIL.
+Smoke 2 (tag `smoke2`): d6, s1, h1.
