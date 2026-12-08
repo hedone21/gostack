@@ -29,6 +29,8 @@ Run the main session on Sonnet at medium effort (`/model sonnet`). Heavy judgmen
 
 `audit` prints a short report on the newest session of this project, or on the session you name by id: tokens per role, flow steps marked `n/a`, and each review verdict. A script reads the transcript, so the report costs almost no tokens. Claude Code records the cost only when a session ends. In a live session the report shows tokens only.
 
+A Bash command that does a `git push` now asks you first, so a headless `claude -p` run cannot push this way. The hook reads only the command text: it does not see a push inside a script or an alias.
+
 ## Roles
 
 Each agent file fixes its default model and effort. The main session changes them only by the rules in principle.md section 4.
