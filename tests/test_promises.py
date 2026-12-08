@@ -163,6 +163,7 @@ PROMISES = [
     (IMP, "If the design links an appendix, read the parts that"),
     (IMP, "Before you reply, close your own open list."),
     (IMP, "Commit each verified step. For a bug fix, commit the failing test before the fix."),
+    (IMP, "Do not push."),
     (REV, "You did not write this work, and you do not fix it. Do not edit project files."),
     (REV, "Write repro scripts in the notes folder of your brief."),
     (REV, "you may fix notes in `.gostack/verify/`"),
@@ -208,12 +209,12 @@ class TestPromises(unittest.TestCase):
     def test_a_finding_that_traces_to_the_design_goes_to_the_designer(self):
         self.assertIn("traces to the design", text(P) + text(skill("review")))
 
-    def test_implementer_cannot_push_unasked(self):
-        # The sentence may go only when a PreToolUse hook on Bash guards the push.
+    def test_a_hook_guards_the_push_too(self):
+        # The hook is a second guard. It cannot see a push inside a script or an alias, so the rules stay.
         hooks = json.loads(text("hooks/hooks.json"))["hooks"].get("PreToolUse", [])
         guarded = (ROOT / "scripts" / "push_guard.py").is_file() and any(
             h.get("matcher") == "Bash" and "push_guard.py" in json.dumps(h) for h in hooks)
-        self.assertTrue(guarded or "Do not push." in text(IMP), "no push rule and no push hook")
+        self.assertTrue(guarded, "no push hook")
 
 
 if __name__ == "__main__":
