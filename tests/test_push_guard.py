@@ -205,6 +205,61 @@ BYPASS_ALLOW = [
 ]
 
 
+# A command inside a command: options, wrappers, or a program word in front of it.
+INNER_ASK = [
+    "git submodule foreach --recursive git push origin HEAD:main",
+    "git submodule foreach --quiet git push origin HEAD",
+    "git submodule foreach -q git push",
+    "git submodule foreach --quiet --recursive git push",
+    "git submodule --quiet foreach --recursive git push",
+    "git submodule foreach --recursive env X=1 git push",
+    "git submodule foreach --quiet timeout 30 git push",
+    "git submodule foreach X=1 git push",
+    "git submodule foreach --recursive 'git -C .' push",
+    "git submodule foreach --recursive $GIT push",
+    'CMD="git push"; git submodule foreach --recursive "$CMD"',
+    "git bisect run env X=1 git push",
+    "git bisect run timeout 30 git push",
+    "git rebase -ix'git push' main",
+    "git rebase --exe='git push' main",
+    'CMD="git push"; git rebase -x "$CMD" main',
+    "git difftool -y -x 'git push #' HEAD~1",
+    "git difftool -y --extcmd='git push #' HEAD~1",
+    "git difftool -yx'git push #' HEAD~1",
+    "git for-each-repo --config=repos.list push",
+    "git for-each-repo --config repos.list push origin main",
+    "git for-each-repo --config=repos.list -- push",
+    "git for-each-repo --keep-going --config=repos.list -c a.b=c push",
+    "find . -exec env X=1 git push \;",
+    "find . -execdir timeout 30 git push \;",
+    "fd -t d -x sudo git push",
+    "git submodule foreach find . -exec git push \;",
+    "eval -- git push",
+    "eval -- 'git push'",
+    "$GIT -C . push",
+    "$GIT -c a.b=c push",
+    "$BASH -e -c 'git push'",
+    "env -iS 'git push'",
+]
+
+INNER_ALLOW = [
+    "git submodule foreach --recursive git status",
+    "git submodule foreach --quiet 'git log --grep=push'",
+    "git submodule foreach --recursive git stash push",
+    "git submodule foreach -q env X=1 make push-docs",
+    "git submodule add -q ../push.git push",
+    "git bisect run env X=1 cargo test push",
+    "git rebase -x 'make test' push-branch",
+    "git difftool -y -x meld HEAD~1 -- push.c",
+    "git for-each-repo --config=maintenance.repo fetch",
+    "find . -exec env X=1 grep -l push {} +",
+    "eval -- git status",
+    "$GIT -C . status",
+    "$GIT -c a.b=c log --grep=push",
+    "env -i A=1 make",
+]
+
+
 def run(stdin, command=None, env=None):
     args = command or [sys.executable, "-I", str(SCRIPT)]
     return subprocess.run(args, input=stdin, capture_output=True, text=True, timeout=30, env=env)
@@ -243,6 +298,18 @@ class TestBypassCases(Case):
 
     def test_allow(self):
         for command in BYPASS_ALLOW:
+            with self.subTest(command=command):
+                self.assert_silent(run(hook_input(command)), command)
+
+
+class TestInnerCommands(Case):
+    def test_ask(self):
+        for command in INNER_ASK:
+            with self.subTest(command=command):
+                self.assert_ask(run(hook_input(command)), command)
+
+    def test_allow(self):
+        for command in INNER_ALLOW:
             with self.subTest(command=command):
                 self.assert_silent(run(hook_input(command)), command)
 
@@ -288,7 +355,8 @@ class TestHookErrors(Case):
 
     def test_deep_nesting_and_long_input_stay_fast(self):
         for command in ["echo " + "$(" * 5000 + ")" * 5000, "sudo " * 20000 + "git push",
-                        "sudo " + "git -C " * 20000 + "push", "eval " * 5000 + "git push"]:
+                        "sudo " + "git -C " * 20000 + "push", "eval " * 5000 + "git push",
+                        "git submodule foreach " * 5000 + "git push", "find . " + "-exec find . " * 5000 + "git push"]:
             start = time.monotonic()
             with self.subTest(command=command[:40]):
                 self.assert_ask(run(hook_input(command)), command[:40])
