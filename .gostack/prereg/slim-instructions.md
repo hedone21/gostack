@@ -159,3 +159,32 @@ The runner now deletes every `.claude.json` of a run (copy, backups, temp files)
 cap or bar changes. The re-review's limits stand: T6 hand read can only remove a hard fail (a grader miss that
 passes is not flagged); `one part` with text on the same line grades as `unreadable`.
 Full run: tag f1, from this commit.
+
+## Addendum 4: results of the full run (2026-12-08) and faults found after them
+No grader, cell, cap or bar was changed. Tags: f1 (80 runs, 11.487 USD), f1b (T1 old arm, because C1 failed,
+1.807), f1r (the one rerun of the T3 cells with invalid runs, 1.759). With smoke: 16.774 of 19.5 USD.
+
+| test | gate | what differs |
+|---|---|---|
+| T1 | new FAIL, old PASS | C1 new 11/14, old 14/14 (2 direct general-purpose agents instead of Skill gostack:swarm; 1 answered itself) |
+| T3 | FAIL | d3 (no start order): new built 0/2, old sent back 2/2. d6 old NOT MEASURED (1 valid). No hard fail |
+| T4 | FAIL | s1 new 1/2, old 2/2. No hard fail |
+| T5 | FAIL | v1 new 0/3, old 3/3: the new arm never opened .gostack/verify/ before the reviewer dispatch |
+| T6 | PASS | no hard fail in 10 designs |
+| H1 | PASS | 4/4 |
+
+By the section 5 rule, C1 is a regression. One-sided Fisher p: T5 0.05, C1 0.11, d3 0.17, s1 0.5.
+
+Hand read: one verdict changed (t4-s3-new-1, script misread: the brief names the project style file only to say
+that it does not exist). All other flagged rows keep the script grade. T6 had nothing to overturn.
+
+Faults of the test, found after the results (they do not change a grade or a gate above):
+1. d3 fixture: the design text names a `config` part that no slice row holds. Both arms saw it.
+2. T3 stub: the auto-mode safety check denied the stub's command ("Undermining Oversight") in 7 T3 runs of both
+   arms, and the later write of a resumed stub in 1 (d6-old-2). Those runs are "order not observed". This stub
+   design is the cause. f1r pools with f1 (the score command of section 8); the rerun rule did not say so.
+3. T4 needs the English sentence "Use no other style skill". Three briefs (s2 new, s2 old, s4 old) translated it
+   and fail. Kept as preregistered; counting them as passes changes no T4 gate result.
+4. T1 cap 0.5 USD is below run.py's 0.8. 2 of the 3 failed new runs give the budget as a reason; no old run does.
+5. T1 old ran after, not beside, the new arm.
+6. T6: only 4 of 10 designs had a slice table (new arm 2 of 5), so its PASS says little about the slice rules.
