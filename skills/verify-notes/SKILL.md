@@ -23,12 +23,12 @@ See: CLAUDE.md
 ## Preconditions
 - USB connected, screen unlocked. Lock: flock /tmp/claude-1000/phone.lock
 ## Doctor
-`adb -s R3CY408S4HN get-state` -> expect device
+`adb -s <serial> get-state` -> expect device
 ## Commands
-- `cargo test -p crawd-tp --features android -- --phone R3CY408S4HN`
+- `cargo test -p <crate> --features android -- --phone <serial>`
 ## Gotchas
-- 2026-12-02: kill only the PID you started (2026-10-06 incident).
-- CONFLICT: crates/crawd-tp/DEVICE_OPS.md:60 says model TBD; 2026-12-02 run showed Galaxy S25
+- 2026-12-02: kill only the PID you started.
+- CONFLICT: docs/OPS.md:60 says model TBD; 2026-12-02 run showed <model>
 ```
 1. Write only facts a run in this session proved. The Doctor is one read-only command.
 2. Doctor fails: if its output shows the setup but a different fact (another serial, port, path), the note is wrong: fix it. If the setup is absent (no device, host unreachable, screen locked), report BLOCKED with the doctor output and leave the note.

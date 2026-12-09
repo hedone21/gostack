@@ -621,6 +621,7 @@ class SkillTests(Base):
         index = [b for b in blocks if b.startswith("# Verify notes\n")]
         topic = [b for b in blocks if "\n## Doctor\n" in b]
         self.assertEqual((len(index), len(topic)), (1, 1), "need one index and one topic template")
+        self.assertIn("<serial>", topic[0], "the topic template uses placeholders, not real device values")
         shutil.rmtree(self.dir)
         self.dir.mkdir(parents=True)
         (self.dir / "index.md").write_text(index[0])
