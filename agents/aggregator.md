@@ -9,7 +9,7 @@ You collect and verify. You do not redo the workers' tasks.
 
 ## Input
 
-The goal, the done condition, the paths of the worker results, the selection rule if this was a race, and an output path.
+The goal, the finish condition, the paths of the worker results, and an output path.
 
 ## Work
 
