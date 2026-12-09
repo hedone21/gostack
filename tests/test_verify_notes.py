@@ -295,12 +295,33 @@ class DoctorTests(Base):
         self.assert_pass(lint(self.dir))
 
 
+class PlaceholderTests(Base):
+    def test_template_placeholder_fails_on_its_line(self):
+        for tok in ("<serial>", "<crate>", "<model>"):
+            with self.subTest(tok=tok):
+                self.reset()
+                self.edit("phone.md", "## Gotchas\n", f"- `run {tok}`\n## Gotchas\n")
+                self.assert_fail(lint(self.dir), "phone.md:10", f"template placeholder {tok}")
+
+    def test_one_fail_per_line_names_each_token_once(self):
+        self.add_gotcha("- " + "<serial>" * 30 + "<crate>")
+        r = lint(self.dir)
+        self.assert_fail(r, "phone.md")
+        self.assertEqual(self.fails(r), ["FAIL: phone.md:12: template placeholder <serial> <crate>: "
+                                         "write the value a run proved, or drop the line"])
+
+    def test_other_angle_tokens_pass(self):
+        self.add_gotcha("- use <abs path>, <date>, <topic>, < serial>, <serials>, <SERIAL>, <model name>")
+        self.assert_pass(lint(self.dir))
+
+
 class SlowLineTests(Base):
     """A crafted long line finishes fast (no regex backtracking) and fails."""
     LINES = {"sudo -S": "sudo -S " * 5000, "a.": "a." * 20000, "echo": "echo " * 8000,
              "token": "token" * 8000, "curl": "curl " * 8000, "echo x | sudo -S": "echo x | sudo -S " * 2000,
              "sk-": "sk-" * 13000, "}": "token: " + "}" * 40000, "See": "See: a" + " " * 40000 + "b",
-             "-SSS": "- -" + "S" * 40000 + "!", "$( open": "$(" * 20000, "( open": "(" * 40000}
+             "-SSS": "- -" + "S" * 40000 + "!", "$( open": "$(" * 20000, "( open": "(" * 40000,
+             "<serial>": "<serial>" * 5000, "< open": "<" * 40000}
 
     def timed_lint(self):
         t = time.monotonic()
@@ -615,13 +636,14 @@ class SkillTests(Base):
         self.assertIn(f"topic {t[0]} lines and {t[1]} chars", body)
         self.assertIn(f"{line} chars a line", body)
 
-    def test_templates_pass_the_lint(self):
+    def test_templates_fail_only_on_placeholders(self):
         _front, body = self.body()
         blocks = re.findall(r"```[^\n]*\n(.*?)```", body, re.S)
         index = [b for b in blocks if b.startswith("# Verify notes\n")]
         topic = [b for b in blocks if "\n## Doctor\n" in b]
         self.assertEqual((len(index), len(topic)), (1, 1), "need one index and one topic template")
-        self.assertIn("<serial>", topic[0], "the topic template uses placeholders, not real device values")
+        want = [(i, t) for i, l in enumerate(topic[0].splitlines(), 1) if (t := re.findall(r"<[a-z]+>", l))]
+        self.assertTrue(want, "the topic template uses placeholders, not real values")
         shutil.rmtree(self.dir)
         self.dir.mkdir(parents=True)
         (self.dir / "index.md").write_text(index[0])
@@ -630,8 +652,10 @@ class SkillTests(Base):
         (self.proj / "CLAUDE.md").write_text("")
         (self.proj / "docs").mkdir(exist_ok=True)
         (self.proj / "docs" / "OPS.md").write_text("")
-        r = lint(self.dir)
-        self.assert_pass(r)
+        self.assertEqual(self.fails(lint(self.dir)), [f"FAIL: phone.md:{i}: template placeholder {' '.join(t)}: "
+                                                      "write the value a run proved, or drop the line" for i, t in want])
+        self.write("phone.md", re.sub(r"<[a-z]+>", "X1", topic[0]))
+        self.assert_pass(lint(self.dir))
 
 
 if __name__ == "__main__":

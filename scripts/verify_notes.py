@@ -27,6 +27,7 @@ LOG_ROW_CAP = 400
 LINE_CAP = 300  # topic and index lines
 STALE_DAYS = 30
 DOCTOR_LINE = re.compile(r"^`[^`]+` -> expect\s+\S")
+TEMPLATE_TOKEN = re.compile(r"<(?:serial|crate|model)>")  # the placeholders of the skill's topic template
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -193,6 +194,9 @@ class Lint:
                 _real, err = self.resolve(see, (self.root,))
                 if err:
                     self.fail(name, i, f"See path: {err}")
+            if toks := TEMPLATE_TOKEN.findall(l):
+                self.fail(name, i, f"template placeholder {' '.join(dict.fromkeys(toks))}: "
+                                   "write the value a run proved, or drop the line")
             if "CONFLICT:" in l:
                 self.hint(name, i, l.strip())
 
