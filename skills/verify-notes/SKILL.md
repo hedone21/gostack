@@ -4,7 +4,7 @@ description: Add or fix a gostack verify note in .gostack/verify/ after a run pr
 ---
 
 # verify-notes
-Notes live in `.gostack/verify/`: `index.md`, one `<topic>.md` per setup, `log.tsv`. Copy these templates (caps: index 30 lines, topic 40 lines, 300 chars a line):
+Notes live in `.gostack/verify/`: `index.md`, one `<topic>.md` per setup, `log.tsv`. Copy these templates (caps: index 30 lines and 1600 chars, topic 40 lines and 2400 chars, 300 chars a line):
 
 ```
 # Verify notes

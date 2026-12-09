@@ -600,6 +600,21 @@ class SkillTests(Base):
         self.assertIn("`Read:`", para)
         self.assertIn("gostack:verify-notes", text)
 
+    def test_skill_states_the_lint_caps(self):
+        _front, body = self.body()
+        src = (ROOT / "scripts" / "verify_notes.py").read_text()
+
+        def cap(name):
+            m = re.search(rf"(?m)^{name} = \((\d+), (\d+)\)", src)
+            self.assertTrue(m, f"{name} not found in verify_notes.py")
+            return m.groups()
+
+        i, t = cap("INDEX_CAP"), cap("TOPIC_CAP")
+        line = re.search(r"(?m)^LINE_CAP = (\d+)", src).group(1)
+        self.assertIn(f"index {i[0]} lines and {i[1]} chars", body)
+        self.assertIn(f"topic {t[0]} lines and {t[1]} chars", body)
+        self.assertIn(f"{line} chars a line", body)
+
     def test_templates_pass_the_lint(self):
         _front, body = self.body()
         blocks = re.findall(r"```[^\n]*\n(.*?)```", body, re.S)
