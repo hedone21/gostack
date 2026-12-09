@@ -132,6 +132,7 @@ PROMISES = [
     (skill("swarm"), "A missing result is a gap, not a pass."),
     (skill("gemini-review"), "Run it once per task."),
     (skill("gemini-review"), "`unreachable` or `not run`: write `n/a: Gemini review - <reason>`."),
+    (skill("gemini-review"), "`usage`: fix the command and run it again."),
     (skill("gemini-review"), "`changed files`: stop and tell the user."),
     (skill("gemini-review"), "`ok, 0 findings`"),
     (skill("gemini-review"), "`ok, <n> findings`"),
