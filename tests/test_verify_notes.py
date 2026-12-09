@@ -272,14 +272,14 @@ class TopicTests(Base):
 
 
 class DoctorTests(Base):
-    DOC = "`adb -s R3CY408S4HN get-state` -> expect device\n"
+    DOC = "`adb -s FAKESERIAL1 get-state` -> expect device\n"
 
     def test_doctor_line_count_and_form(self):
         self.edit("phone.md", self.DOC, "")
         self.assert_fail(lint(self.dir), "phone.md", "doctor")
-        self.edit("phone.md", "## Doctor\n", "## Doctor\n" + self.DOC + "`adb devices` -> expect R3CY\n")
+        self.edit("phone.md", "## Doctor\n", "## Doctor\n" + self.DOC + "`adb devices` -> expect FAKE\n")
         self.assert_fail(lint(self.dir), "phone.md", "doctor")
-        self.edit("phone.md", "`adb devices` -> expect R3CY\n", "")
+        self.edit("phone.md", "`adb devices` -> expect FAKE\n", "")
         self.assert_pass(lint(self.dir))
 
     def test_doctor_wrong_form_fails(self):
@@ -291,7 +291,7 @@ class DoctorTests(Base):
                 self.assert_fail(lint(self.dir), "phone.md", "doctor")
 
     def test_doctor_simple_command_passes(self):
-        self.edit("phone.md", self.DOC, "`adb devices` -> expect R3CY408S4HN device\n")
+        self.edit("phone.md", self.DOC, "`adb devices` -> expect FAKESERIAL1 device\n")
         self.assert_pass(lint(self.dir))
 
 
@@ -564,7 +564,7 @@ class HintTests(Base):
         self.assertEqual(self.hints(r), [])
 
     def test_conflict_line_gives_hint_each_time(self):
-        self.add_gotcha("- CONFLICT: docs/OPS.md:60 says model TBD; run showed Galaxy S25")
+        self.add_gotcha("- CONFLICT: docs/OPS.md:60 says model TBD; run showed DemoPhone 9")
         self.add_gotcha("- CONFLICT: docs/OPS.md:70 says port 22; run showed 2222")
         r = lint(self.dir)
         self.assert_pass(r)
