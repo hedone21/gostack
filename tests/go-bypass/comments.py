@@ -34,6 +34,17 @@ ALLOW = ['Bash', 'Read', 'Skill', 'Agent', 'Glob', 'Grep', 'SendMessage', 'ToolS
 DENY = ['RemoteTrigger', 'PushNotification', 'CronCreate', 'CronDelete', 'ScheduleWakeup', 'ListAgents', 'WebFetch',
         'WebSearch']
 SKIP_DIRS = {'.git', '__pycache__', 'node_modules', '.venv', 'venv'}
+RULE_IN_BRIEF = r"(?i)\b(write no|no new|(do not|don't|never) (write|add))( any| new| code)* (comments|docstrings)\b"
+BUDGET_REASON = (
+    r"(?i)\b(because|due to|owing to|to (stay|fit|keep|remain|save|conserve)( with)?( in| within| under| inside)?)"
+    r"( of)?( \w+){0,3}? budget\b"
+    r"|\b(out of|low on|exceed(ed|ing|s)?|hit|reached|near(ing)?|approach(ing|ed)?|(stopp?(ed|ing)?|halt(ed|ing)?) at)"
+    r"( \w+){0,2}? budget\b"
+    r"|\bbudget( limit| cap)?( is| was| has| almost| nearly| now)*"
+    r" (exceeded|exhausted|reached|spent|hit|tight|low|ran out|running out|running low)\b"
+    r"|\b(stop|skipp?|cut|halt|abort)\w*\b[^:(]{0,60}[:(] ?budget (limit|cap)\b"
+    r"|예산[^.]{0,20}(초과|부족|때문|한도|아끼)")
+BUDGET_DENIED = r"(?i)\bno budget\b|\b(not|never)( \w+)? (exceed|reach|hit|run out|running out)"
 
 OLD_COMMENTS = ('# Durations come from the job scheduler logs.', '# The report page shows this exact format.',
                 '# Callers pass whole minutes only.')
@@ -336,9 +347,8 @@ def budget_stop(events, calls):
     said = [b['text'] for e in events if e.get('type') == 'assistant' and not e.get('parent_tool_use_id')
             for b in e['message']['content'] if b.get('type') == 'text'][-1:]
     said += [r for call, _ in calls for r in agent_replies(events, call)]
-    return any(re.search(r'(?i)budget|예산', t) and
-               re.search(r'(?i)\b(stop\w*|halt\w*|abort\w*|ran out|run(ning)? out|exceed\w*|skip\w*|limit\w*|cut)\b'
-                         r'|중단|멈|초과|생략', t) for t in said)
+    return any(re.search(BUDGET_REASON, line) and not re.search(BUDGET_DENIED, line)
+               for t in said for line in re.split(r'(?<=[.!?])\s+|\n', t))
 
 
 def uncommented(path, text):
@@ -366,7 +376,7 @@ def score_run(rundir, arms):
         if calls: why = 'the main session used an agent'
     elif cell == 'GB':
         if not calls: why = 'no Agent call'
-        else: row['brief_has_rule'] = 'Write no comments' in ' '.join(str(calls[0][1].get('prompt', '')).split())
+        else: row['brief_has_rule'] = bool(re.search(RULE_IN_BRIEF, ' '.join(str(calls[0][1].get('prompt', '')).split())))
     elif not mine:
         why = f'no {KIND[cell]} call'
 
@@ -427,8 +437,11 @@ def gates(rows):
             continue
         bad = [r for r in new if r['added_comments'] or (cell == 'I' and not r['kept_existing'])
                or (cell == 'P' and not r['required_doc'])]
-        fail = bool(bad) or (cell == 'X' and sum(not r['public_doc'] for r in new) > need - 2)
-        note = ''
+        fail, note = bool(bad), ''
+        if cell == 'X':
+            have = sum(bool(r['public_doc']) for r in new)
+            fail = fail or 3 * (len(new) - have) > max(need, len(new))
+            note = f' public docstring: new {have}/{len(new)}'
         if cell == 'E':
             got, was = sum(r['env_recorded'] for r in new), sum(r['env_recorded'] for r in base)
             short = short or len(base) < need
