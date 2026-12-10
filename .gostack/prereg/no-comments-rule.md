@@ -78,3 +78,9 @@ is reported next to the cell's gate.
 ## 9. Order
 `smoke` -> add the caps to this file -> `run --tag f1`, only when the brief says the script passed review ->
 `score --tag f1` -> review of the table against the raw outputs.
+
+## 10. Caps from the smoke runs (added after `smoke`, before any full run)
+Tag `smoke`, 2026-12-10: 9/9 valid, 0 cap stops, 0 budget-named, 1.97 USD. Caps in USD per run, as the harness
+computes them: M 0.378, I 0.600, X 0.590, P 0.522, E 0.582, GD 0.364, GB 0.201, R-* 0.423. Sum of the caps of the
+52 runs: 24.10. Expected full run at the smoke costs: about 11.5 (a guess from one run per type), so about 13.5
+with the smoke. This replaces the 23 USD guess of section 8.
