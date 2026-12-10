@@ -343,6 +343,12 @@ class SlowLineTests(Base):
                     self.assertEqual(r.returncode, 1, r.stdout[-500:])
                     self.assertNotIn("Traceback", r.stderr)
 
+    def test_long_see_line_is_fast(self):
+        self.write("phone.md", self.read("phone.md") + "See: a" + " " * 200000 + "b\n")
+        r, sec = self.timed_lint()
+        self.assertLess(sec, 2.0, "the See path is cut out without backtracking")
+        self.assertEqual(r.returncode, 1, r.stdout[-500:])
+
     def test_line_cap_300_chars_in_topic_and_index(self):
         self.add_gotcha("- " + "a" * 298)
         self.assert_pass(lint(self.dir))

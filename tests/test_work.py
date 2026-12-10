@@ -308,6 +308,17 @@ class TestPaths(Base):
         self.assertIn("gostack: +", r.stdout)
         self.assertEqual([l.split("=")[0] for l in lines[-6:-1]], list(KEYS))
 
+    def test_start_says_the_sweep_lines_last(self):
+        root = repo(self.T / "root")
+        big = root / ".gostack" / "big"
+        (big / "z.del").mkdir(parents=True)
+        for i in range(8):
+            os.symlink(self.out, big / f"l{i}")
+        r = self.run_work(["start", "z"], root, shift=SHIFT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("gostack: +", r.stdout)
+        self.assertIn("an earlier sweep left", r.stdout, "the 5-line cap never hides the lines about this task")
+
     def test_start_refuses_a_path_with_a_newline(self):
         root = repo(self.T / "a\nb")
         r = self.run_work(["start", "s"], root)
