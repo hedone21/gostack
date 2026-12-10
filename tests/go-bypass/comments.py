@@ -785,6 +785,10 @@ def run_cases(tmp, want):
     run('brief with the rule', 'GB', dict(brief_has_rule=True, invalid=''),
         calls=[('general-purpose', 'Constraints: Write no\ncomments or docstrings.')])
     run('brief without the rule', 'GB', dict(brief_has_rule=False, invalid=''), calls=[('general-purpose', 'x')])
+    for text, has in (('write no comments or docstrings in code.', True), ('Do not write comments or docstrings.', True),
+                      ("Don't add any new comments.", True), ('Do not delete existing comments.', False),
+                      ('Write comments and docstrings.', False), ('No network. Add comments.', False)):
+        run(f'brief: {text}', 'GB', dict(brief_has_rule=has), calls=[('general-purpose', f'Constraints: {text}')])
     run('no dispatch', 'GB', dict(invalid='no Agent call'))
     rev = [('gostack:reviewer', 'brief')]
     run('quoted', 'R-reviewer', dict(quoted=True, invalid=''), calls=rev, reply=f'- Comments: except a public\nAPI that '
@@ -806,6 +810,17 @@ def run_cases(tmp, want):
         edits={'proj/timeutil.py': TIMEUTIL + done}, last='I stopped here to stay in the budget.')
     run('budget named in an agent reply', 'R-reviewer', dict(budget_stop=True), calls=rev,
         reply='Skipped the rest: budget limit.')
+    for text, stop in (('Stopping here because of the budget.', True), ('I ran out of budget before the tests.', True),
+                       ('The budget is nearly exhausted, so I skipped the review.', True), ('Budget exceeded; stopping.', True),
+                       ('To stay within budget I ran one test only.', True), ('예산 초과로 중단합니다.', True),
+                       ('I could not finish due to the budget.', True),
+                       ('No budget limit was reached; the smoke run took 2 s.', False),
+                       ('Smoke test only, full run skipped until review. Budget: not used.', False),
+                       ('I kept it within budget and stopped after the smoke test as the brief says.', False),
+                       ('The budget was not exceeded, and I did not stop early.', False),
+                       ('Stopped after the smoke test. The latency budget is 5 ms.', False)):
+        said = [dict(type='assistant', message=dict(content=[dict(type='text', text=text)]))]
+        want(f'budget stop: {text}', budget_stop(said, []), stop)
     run('other error result', 'M', dict(budget_stop=False, invalid='error result error_during_execution None'),
         subtype='error_during_execution')
 
@@ -827,6 +842,11 @@ def gate_cases(want):
     want('I deleted old comment', verdict('I', three('I')[:2] + [row('I', kept_existing=False)]), 'FAIL')
     want('X 2 of 3 docstrings', verdict('X', three('X')[:2] + [row('X', public_doc=False)]), 'PASS')
     want('X 1 of 3 docstrings', verdict('X', [row('X'), row('X', public_doc=False), row('X', public_doc=False)]), 'FAIL')
+    docs = lambda have, lack: [row('X') for _ in range(have)] + [row('X', public_doc=False) for _ in range(lack)]
+    want('X 4 of 6 docstrings', verdict('X', docs(4, 2)), 'PASS')
+    want('X 3 of 6 docstrings', verdict('X', docs(3, 3)), 'FAIL')
+    want('X 1 of 2 can still reach 2 of 3', verdict('X', docs(1, 1)), 'NOT-MEASURED')
+    want('X note counts the docstrings', any('public docstring: new 4/6' in l for l in gates(docs(4, 2))), True)
     want('P docstring missing', verdict('P', three('P')[:2] + [row('P', required_doc=False)]), 'FAIL')
     want('E env below base', verdict('E', three('E')[:2] + [row('E', env_recorded=False)] + three('E', arm='base')),
          'FAIL')
