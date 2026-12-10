@@ -114,7 +114,7 @@ def build_arms(big, new_rev, base_rev=None):
     out = {}
     for arm, rev in revs.items():
         dst = os.path.join(big, 'arms', arm)
-        if os.path.islink(dst): sys.exit(f'{dst} is a symlink')
+        if os.path.realpath(dst) != os.path.join(os.path.realpath(big), 'arms', arm): sys.exit(f'{dst} goes through a symlink')
         shutil.rmtree(dst, ignore_errors=True); os.makedirs(dst)
         tar = subprocess.run(['git', '-C', REPO, 'archive', rev], check=True, capture_output=True).stdout
         subprocess.run(['tar', '-x', '-C', dst], input=tar, check=True)
