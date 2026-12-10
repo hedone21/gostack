@@ -340,6 +340,37 @@ class TestEnd(Base):
         for needle in (".gostack/big/x", "target/scratch/gostack-x", "build-gostack-x"):
             self.assertTrue(any("would delete" in l and needle in l for l in r.stdout.splitlines()), (needle, r.stdout))
 
+    def test_end_never_follows_a_symlink_inside_a_folder(self):
+        p, paths = self.fixture()
+
+        def listed():
+            r = self.run_work(["end", "x"], p)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            return next(l for l in r.stdout.splitlines() if ".gostack/big/x" in l)
+
+        before = listed()
+        write(self.T / "far" / "big.bin", b"\0" * 5000)
+        os.symlink(self.T / "far", paths["big"] / "to-folder")
+        os.symlink(self.T / "far" / "big.bin", paths["big"] / "to-file")
+        self.assertEqual(listed(), before, "a symlink is not entered and its target is not counted")
+
+    def test_end_keeps_only_the_names_that_start_with_summary(self):
+        p, paths = self.fixture()
+        for name in ("scratch.txt", "summar.md", "old-summary.md", "summary-b.csv"):
+            write(paths["notes"] / name, "n")
+        r = self.run_work(["end", "x", "--apply"], p)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sorted(os.listdir(paths["notes"])), ["summary-b.csv", "summary.md"])
+
+    def test_no_command_takes_a_path(self):
+        p, _ = self.fixture()
+        before = snap(p)
+        for args in (["start", "x", str(self.out)], ["end", "x", str(self.out)], ["sweep", str(self.out)]):
+            with self.subTest(args[0]):
+                r = self.run_work(args, p)
+                self.assertEqual(r.returncode, 2, "work.py works from the current folder only: " + r.stdout)
+        self.assertEqual(snap(p), before)
+
     def test_end_refuses_symlinks_all_or_nothing(self):
         def big_link(p, paths):
             shutil.rmtree(paths["big"])

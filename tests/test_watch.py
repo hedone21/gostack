@@ -217,6 +217,12 @@ class TestStartFollow(WatchCase):
         _, _, follow = self.start("echo a; sleep 0.5; exit 3", max="1s")
         self.assertIn("ok: exit=3", self.result(self.sh(follow), 1, "FAIL", rearm=False))
 
+    def test_a_failed_start_job_is_reported_without_a_grace(self):
+        _, _, follow = self.start("exit 3", max="10s")
+        began = time.time()
+        self.result(self.sh(follow), 1, "FAIL")
+        self.assertLess(time.time() - began, 5, "LOG.exit is final when the pid ends, so start sets no grace")
+
     def test_u11_start_does_not_block(self):
         began = time.time()
         pid, _, _ = self.start("sleep 30")
@@ -291,6 +297,19 @@ class TestFollow(WatchCase):
         self.result(r, 5, "RUNNING")
         self.assertLess(time.time() - began, 4)
 
+
+    def test_a_child_that_a_probe_leaves_behind_does_not_hold_the_watcher(self):
+        began = time.time()
+        r = self.watch("follow", "--alive", "false", "--ok", "sleep 3 & exit 0", "--max", "10s")
+        self.result(r, 0, "OK")
+        self.assertLess(time.time() - began, 2.5)
+
+    def test_an_ended_job_stays_ended_when_its_pid_is_reused(self):
+        alive = "echo x >> ticks; test $(wc -l < ticks) -gt 1 && exit 0; exit 1"
+        ok = "test -e once && exit 0; touch once; exit 1"
+        r = self.watch("follow", "--alive", alive, "--ok", ok, "--max", "5s", "--every", "0.1", "--grace", "3s")
+        self.result(r, 0, "OK")
+        self.assertEqual(self.read("ticks"), "x\n", "--alive is not asked again after it answered 1")
 
 class TestUsage(WatchCase):
     def test_u10_usage_errors_start_nothing(self):
