@@ -74,7 +74,7 @@ class TestRepoFlows(unittest.TestCase):
     def test_golden_output_of_the_repo_flows(self):
         r = run()
         self.assertEqual((r.returncode, r.stderr), (0, ""))
-        self.assertEqual(r.stdout, GOLDEN)
+        self.assertEqual(r.stdout, GOLDEN, "A flow edit that changes a list must change GOLDEN in the same commit.")
 
     def test_investigate_draft_is_kept_by_end(self):
         text = (ROOT / "skills" / "go" / "flows" / "investigate.md").read_text()

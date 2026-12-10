@@ -57,12 +57,12 @@ class TestIntentDocs(unittest.TestCase):
     def test_section_1_states_the_intent_check(self):
         s1 = section(text(GO), 1)
         for sentence in SECTION_1:
-            self.assertIn(sentence, s1)
+            self.assertIn(sentence, s1, "A change to the rule must also change SECTION_1.")
 
     def test_section_1_drops_the_first_wording(self):
         s1 = section(text(GO), 1)
         for old in NOT_IN_SECTION_1:
-            self.assertNotIn(old, s1)
+            self.assertNotIn(old, s1, "The first wording of the intent check must not come back.")
 
     def test_section_3_asks_after_the_flow_read(self):
         s3 = section(text(GO), 3)

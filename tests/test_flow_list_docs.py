@@ -8,6 +8,9 @@ NO_TODO = "Do not put the list in a todo or task tool, even if the session has o
 CMD = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/flow_steps.py"'
 
 
+NO_SHELL_TASK = "Task text must never reach a shell: go has one `!` command, a fixed string."
+
+
 def text(rel):
     return (ROOT / rel).read_text()
 
@@ -47,9 +50,9 @@ class TestFlowListDocs(unittest.TestCase):
 
     def test_the_injected_command_never_holds_task_text(self):
         t = text(GO)
-        self.assertEqual(re.findall(r"!`([^`]*)`", t), [CMD])
-        self.assertNotIn("```!", t)
-        self.assertEqual(re.findall(r"\$(?!\{CLAUDE_(?:PLUGIN_ROOT|SKILL_DIR)\})", t), [])
+        self.assertEqual(re.findall(r"!`([^`]*)`", t), [CMD], NO_SHELL_TASK)
+        self.assertNotIn("```!", t, NO_SHELL_TASK)
+        self.assertEqual(re.findall(r"\$(?!\{CLAUDE_(?:PLUGIN_ROOT|SKILL_DIR)\})", t), [], NO_SHELL_TASK)
 
     def test_the_permission_names_only_the_injected_command(self):
         front = text(GO).split("---")[1]
@@ -58,7 +61,7 @@ class TestFlowListDocs(unittest.TestCase):
     def test_no_skill_text_fills_a_todo_tool(self):
         for f in [ROOT / "principle.md", *(ROOT / "skills").rglob("*.md"), *(ROOT / "agents").glob("*.md")]:
             rest = f.read_text().replace(NO_TODO, "")
-            self.assertNotRegex(rest, r"(?i)todo|task ?list|task tool|TaskCreate|TaskUpdate", str(f.relative_to(ROOT)))
+            self.assertNotRegex(rest, r"(?i)todo|task ?list|task tool|TaskCreate|TaskUpdate", f"{f.relative_to(ROOT)}: only the NO_TODO sentence may name a todo or task tool")
 
     def test_the_old_wording_is_gone(self):
         for old in ("If the session has no todo tool", "Copy the flow steps into the todo list verbatim",

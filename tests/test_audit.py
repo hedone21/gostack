@@ -344,11 +344,12 @@ class SkillTests(unittest.TestCase):
         text = (ROOT / "skills" / "audit" / "SKILL.md").read_text()
         self.assertRegex(text, r"(?m)^disable-model-invocation: true$")
         self.assertNotRegex(text, r"allowed-tools: Bash\(python3:\*\)")
-        self.assertNotIn("<<", text)
+        no_splice = "The user argument must never be spliced into a shell command."
+        self.assertNotIn("<<", text, no_splice)
         blocks = re.findall(r"```!\n(.*?)```", text, re.S) + re.findall(r"!`([^`]*)`", text)
         self.assertTrue(blocks)
         for b in blocks:
-            self.assertNotIn("ARGUMENTS", b)
+            self.assertNotIn("ARGUMENTS", b, no_splice)
             self.assertIn('"${CLAUDE_PLUGIN_ROOT}/scripts/audit.py"', b)
         self.assertIn("[0-9a-f-]{4,36}", text)
 
