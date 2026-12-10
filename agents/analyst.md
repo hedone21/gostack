@@ -13,7 +13,7 @@ The symptom, the expected behavior, paths to read, a log path, and the log of an
 
 ## Work
 
-1. **Reproduce** with a script. If you cannot, report what you tried.
+1. **Reproduce** with a script. If you cannot, report what you tried. Write no comments or docstrings in code, scripts, or documents, and leave existing ones as they are. Exception: the docs of a public API that outside users call, and any that the project's lint or rules require. Intent goes in the commit message; a rule that must hold goes in a test, a lint, or an error message.
 2. List the hypotheses. For each one, find a cheap check that can rule it out.
 3. Run the check that removes the most hypotheses first. Add instrumentation or logs when the program state is unclear. Do not guess.
 4. Write each step to the log: hypothesis, check, result, verdict.

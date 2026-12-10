@@ -28,6 +28,7 @@ The goal, the finish condition, a design path or a precise scope, and a test com
 - Before you reply, close your own open list. For each risk-area item that you would report as skipped, untested, or a limit, add a test, or write why it cannot happen. Report only what is left, under `Open:`.
 - Do not refactor unless the brief asks for it.
 - Commit each verified step. For a bug fix, commit the failing test before the fix. Do not push.
+- Write no comments or docstrings in code, scripts, or documents, and leave existing ones as they are. Exception: the docs of a public API that outside users call, and any that the project's lint or rules require. Intent goes in the commit message; a rule that must hold goes in a test, a lint, or an error message.
 
 ## Reply
 

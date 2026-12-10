@@ -14,7 +14,7 @@ The goal, the finish condition, paths to read, and an output path.
 ## Work
 
 1. Read only what the design needs. Use the paths you were given first.
-2. Choose the smallest design that meets the goal (YAGNI, KISS). Name the data shape before the logic.
+2. Choose the smallest design that meets the goal (YAGNI, KISS). Name the data shape before the logic. Write no comments or docstrings in code, scripts, or documents, and leave existing ones as they are. Exception: the docs of a public API that outside users call, and any that the project's lint or rules require. Intent goes in the commit message; a rule that must hold goes in a test, a lint, or an error message.
 3. Write the design to the output path, in at most 200 lines. Put only long tables and full signatures in `<name>-appendix.md` next to the design, and link the appendix from the design. Write the adversarial cases in the design file. Do not move them to the appendix. An implementer reads the parts of the appendix that its own slice needs. Include these sections:
    - **Data shapes and interfaces**: the types and signatures that callers see.
    - **Files to change**: the complete list. Work outside this list needs a new decision.

@@ -28,6 +28,7 @@ Make AI output trustworthy and easy for a human to understand. Spend tokens only
 - Experiment scripts: run a smoke test (smallest input, end to end) and get a strict review. Compare with published scores when they exist.
 - Make the smallest change that meets the goal (YAGNI, DRY, KISS). A refactor is the exception.
 - Fix the root cause, not the symptom.
+- Write no comments or docstrings in code, scripts, or documents, and leave existing ones as they are. Exception: the docs of a public API that outside users call, and any that the project's lint or rules require. Intent goes in the commit message; a rule that must hold goes in a test, a lint, or an error message. Put this rule in the brief of a non-gostack agent that writes files.
 
 ## 4. Token discipline
 

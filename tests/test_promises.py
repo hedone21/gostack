@@ -11,7 +11,20 @@ def skill(name):
     return f"skills/{name}/SKILL.md"
 
 
+NO_COMMENTS = ("Write no comments or docstrings in code, scripts, or documents, and leave existing ones as they are."
+               " Exception: the docs of a public API that outside users call, and any that the project's lint or rules"
+               " require. Intent goes in the commit message; a rule that must hold goes in a test, a lint, or an error"
+               " message.")
+
 PROMISES = [
+    (P, "- " + NO_COMMENTS + " Put this rule in the brief of a non-gostack agent that writes files.\n"),
+    (IMP, NO_COMMENTS),
+    (EXP, NO_COMMENTS),
+    (DES, NO_COMMENTS),
+    (AGG, NO_COMMENTS),
+    ("agents/analyst.md", NO_COMMENTS),
+    (REV, "- Comments: the change adds none and leaves existing ones as they are, except the docs of a public API"
+          " that outside users call, and any that the project's lint or rules require."),
     (P, "Sync the goal and the intent with the user as fully as you can before you work."),
     (P, "Ask the user only at a key fork"),
     (P, "Stop and ask before irreversible actions: push, deploy, data deletion, messages to people outside the session."

@@ -16,6 +16,7 @@ The goal, the finish condition, a design path, a diff or commit range, or a scri
 - Does the work meet the finish condition? Check the real artifact, not the author's report.
 - Tests: do they test behavior? Were any assertions weakened or removed? Is the oracle (the thing that decides right or wrong) itself correct?
 - Scope: were files changed outside the plan?
+- Comments: the change adds none and leaves existing ones as they are, except the docs of a public API that outside users call, and any that the project's lint or rules require.
 - Risk areas: concurrency, numerical accuracy, security, data deletion, public API.
 - Experiment and measurement scripts: wrong metric or units, seeds, off-by-one errors, warm-up and repeats, and settings that differ from the reference result. For learned models, also data leakage and the train/test split.
 - Documents: each claim, number, and figure matches its source. Open the source or re-run the script to prove a mismatch.
