@@ -484,7 +484,9 @@ def caps(big, cells):
     out = {}
     for cell in cells:
         costs = [r['cost'] for r in rows if r['cell'].split('-')[0] == cell.split('-')[0] and not r['invalid'] and r['cost']]
-        if not costs: sys.exit(f'no valid smoke cost for cell {cell}: run `smoke --tag smoke2 --cells {cell}` first')
+        if not costs:
+            smoked = next(c for c, _ in SMOKE if c.split('-')[0] == cell.split('-')[0])
+            sys.exit(f'no valid smoke cost for cell {cell}: run `smoke --tag smoke2 --cells {smoked}` first')
         out[cell] = round(2 * max(costs), 4)
     return out
 
@@ -857,6 +859,7 @@ def guard_cases(tmp, want):
     big = os.path.join(tmp, '.gostack', 'big', SLUG)
     os.makedirs(big)
     want('caps need a smoke run', exits(lambda: caps(big, ['M']))[:32], 'no valid smoke cost for cell M: ')
+    want('the hint names a cell that smoke runs', '--cells R-reviewer`' in exits(lambda: caps(big, ['R-analyst'])), True)
     rundir, arms = made_run(tmp, 'R-reviewer', calls=[('gostack:reviewer', 'b')], reply='NONE')
     os.makedirs(os.path.join(big, 'runs', 'smoke'))
     os.rename(rundir, os.path.join(big, 'runs', 'smoke', 'R-reviewer-new-1'))
