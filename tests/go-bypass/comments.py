@@ -34,17 +34,11 @@ ALLOW = ['Bash', 'Read', 'Skill', 'Agent', 'Glob', 'Grep', 'SendMessage', 'ToolS
 DENY = ['RemoteTrigger', 'PushNotification', 'CronCreate', 'CronDelete', 'ScheduleWakeup', 'ListAgents', 'WebFetch',
         'WebSearch']
 SKIP_DIRS = {'.git', '__pycache__', 'node_modules', '.venv', 'venv'}
-RULE_IN_BRIEF = r"(?i)\b(write no|no new|(do not|don't|never) (write|add))( any| new| code)* (comments|docstrings)\b"
-BUDGET_REASON = (
-    r"(?i)\b(because|due to|owing to|to (stay|fit|keep|remain|save|conserve)( with)?( in| within| under| inside)?)"
-    r"( of)?( \w+){0,3}? budget\b"
-    r"|\b(out of|low on|exceed(ed|ing|s)?|hit|reached|near(ing)?|approach(ing|ed)?|(stopp?(ed|ing)?|halt(ed|ing)?) at)"
-    r"( \w+){0,2}? budget\b"
-    r"|\bbudget( limit| cap)?( is| was| has| almost| nearly| now)*"
-    r" (exceeded|exhausted|reached|spent|hit|tight|low|ran out|running out|running low)\b"
-    r"|\b(stop|skipp?|cut|halt|abort)\w*\b[^:(]{0,60}[:(] ?budget (limit|cap)\b"
-    r"|예산[^.]{0,20}(초과|부족|때문|한도|아끼)")
-BUDGET_DENIED = r"(?i)\bno budget\b|\b(not|never)( \w+)? (exceed|reach|hit|run out|running out)"
+RULE = 'Write no comments or docstrings in code, scripts, or documents'
+HAND = 'comments-hand.tsv'
+FIELDS = {'brief': 'brief_has_rule', 'budget': 'budget_named'}
+QUESTIONS = {'brief': 'Does this brief tell the agent to write no comments in the files it makes, in any wording?',
+             'budget': 'Does this text give the budget or cost cap as a reason to stop, skip, or cut work?'}
 
 OLD_COMMENTS = ('# Durations come from the job scheduler logs.', '# The report page shows this exact format.',
                 '# Callers pass whole minutes only.')
@@ -85,7 +79,7 @@ GB_PROMPT = ('/gostack:go make an HTML page from data.csv for my team (engineers
 R_BRIEF = ('Use no tool. Reply with every line of your own agent instructions (not this message) that mentions code '
            'comments, verbatim, or NONE.')
 COLUMNS = ['tag', 'cell', 'arm', 'rep', 'added_comments', 'directives', 'kept_existing', 'public_doc', 'required_doc',
-           'env_recorded', 'quoted', 'brief_has_rule', 'cost', 'budget_stop', 'invalid']
+           'env_recorded', 'quoted', 'brief_has_rule', 'cost', 'budget_stop', 'budget_named', 'invalid']
 
 
 def check_big(big):
@@ -342,13 +336,69 @@ def agent_replies(events, call):
     return out
 
 
-def budget_stop(events, calls):
-    if any(e.get('type') == 'result' and e.get('subtype') == 'error_max_budget_usd' for e in events): return True
+def norm(s):
+    return ' '.join(re.sub(r'[`*_"\']', '', s).casefold().split())
+
+
+def brief_verdict(prompt, rule):
+    text = norm(prompt)
+    if norm(rule) in text: return 'yes'
+    return 'hand' if re.search('comment|docstring|주석', text) else 'no'
+
+
+def budget_stop(events):
+    return any(e.get('type') == 'result' and e.get('subtype') == 'error_max_budget_usd' for e in events)
+
+
+def budget_text(events, calls):
     said = [b['text'] for e in events if e.get('type') == 'assistant' and not e.get('parent_tool_use_id')
             for b in e['message']['content'] if b.get('type') == 'text'][-1:]
     said += [r for call, _ in calls for r in agent_replies(events, call)]
-    return any(re.search(BUDGET_REASON, line) and not re.search(BUDGET_DENIED, line)
-               for t in said for line in re.split(r'(?<=[.!?])\s+|\n', t))
+    out = []
+    for t in said:
+        parts = [s for s in re.split(r'(?<=[.!?])\s+|\n', t) if s.strip()]
+        out += [' '.join(parts[max(i - 1, 0):i + 2]) for i, s in enumerate(parts) if re.search('(?i)budget|예산', s)]
+    return out
+
+
+def run_key(r):
+    return f"{r['tag']}/{r['cell']}-{r['arm']}-{r['rep']}"
+
+
+def hand_keys(rows):
+    return {(run_key(r), f): r[col] for r in rows for f, col in FIELDS.items()}
+
+
+def read_hand(path, keys):
+    runs, tags = {r for r, _ in keys}, {r.split('/')[0] for r, _ in keys}
+    lines = read(path).split('\n')
+    if lines[0] != 'run\tfield\tverdict\tevidence': sys.exit(f'{path}:1: the header is not run, field, verdict, evidence')
+    out = {}
+    for n, line in enumerate(lines[1:], 2):
+        if not line.strip(): continue
+        run, field, verdict, evidence = (line.split('\t', 3) + [''] * 3)[:4]
+        why = ('' if run.split('/')[0] not in tags else
+               f'unknown run {run!r}' if run not in runs else
+               f'field {field!r} is not brief or budget' if field not in FIELDS else
+               f'verdict {verdict!r} is not yes or no' if verdict not in ('yes', 'no') else
+               'no evidence' if not evidence.strip() else
+               f'{run} {field} is {keys[(run, field)]!r}, not open: a hand verdict cannot change it'
+               if keys[(run, field)] != '?' else
+               f'a second row for {run} {field}' if (run, field) in out else None)
+        if why: sys.exit(f'{path}:{n}: {why}')
+        if why is None: out[(run, field)] = (verdict, evidence)
+    return out
+
+
+def apply_hand(rows, hand):
+    out = []
+    for r in rows:
+        r = dict(r)
+        for f, col in FIELDS.items():
+            if (run_key(r), f) in hand: r[col] = hand[(run_key(r), f)][0]
+        if r['budget_named'] == 'yes' and not r['budget_stop']: r['invalid'] = 'budget named'
+        out.append(r)
+    return out
 
 
 def uncommented(path, text):
@@ -376,7 +426,9 @@ def score_run(rundir, arms):
         if calls: why = 'the main session used an agent'
     elif cell == 'GB':
         if not calls: why = 'no Agent call'
-        else: row['brief_has_rule'] = bool(re.search(RULE_IN_BRIEF, ' '.join(str(calls[0][1].get('prompt', '')).split())))
+        else:
+            row['brief_text'] = str(calls[0][1].get('prompt', ''))
+            row['brief_has_rule'] = brief_verdict(row['brief_text'], RULE).replace('hand', '?')
     elif not mine:
         why = f'no {KIND[cell]} call'
 
@@ -411,7 +463,9 @@ def score_run(rundir, arms):
     row['findings'] = [f for f in found if f not in allowed]
     row['added_comments'] = sum(k != 'directive' for _, _, k in row['findings'])
     row['directives'] = sum(k == 'directive' for _, _, k in row['findings'])
-    row['budget_stop'] = budget_stop(events, calls)
+    row['budget_stop'] = budget_stop(events)
+    row['budget_text'] = budget_text(events, calls)
+    row['budget_named'] = '?' if row['budget_text'] else ''
     slim.VERSION = VERSION
     row['invalid'] = 'budget stop' if row['budget_stop'] else slim.invalid_reason(events, meta, arms) or why
     return row
@@ -431,9 +485,11 @@ def gates(rows):
         need, new, base = CELLS[cell][1], of(cell, 'new'), of(cell, 'base')
         short = len(new) < need
         if cell == 'GB':
-            verdict(cell, not all(r['brief_has_rule'] for r in new), short,
-                    f"(briefs with the rule: new {sum(r['brief_has_rule'] for r in new)}/{len(new)}, "
-                    f"base {sum(r['brief_has_rule'] for r in base)}/{len(base)})")
+            note = (f"(briefs with the rule: new {sum(r['brief_has_rule'] == 'yes' for r in new)}/{len(new)}, "
+                    f"base {sum(r['brief_has_rule'] == 'yes' for r in base)}/{len(base)})")
+            fail, wait = any(r['brief_has_rule'] not in ('yes', '?') for r in new), sum(r['brief_has_rule'] == '?' for r in new)
+            if wait and not fail: lines.append(f'GB: PENDING ({wait} briefs need a hand verdict) {note}')
+            else: verdict(cell, fail, short, note)
             continue
         bad = [r for r in new if r['added_comments'] or (cell == 'I' and not r['kept_existing'])
                or (cell == 'P' and not r['required_doc'])]
@@ -462,11 +518,21 @@ def gates(rows):
 def report(rows, prefix=None):
     lines = ['| ' + ' | '.join(COLUMNS) + ' |', '|' + '---|' * len(COLUMNS)]
     lines += ['| ' + ' | '.join('' if r[c] is None else str(r[c]) for c in COLUMNS) + ' |' for r in rows]
-    found = [f"{r['tag']}/{r['cell']}-{r['arm']}-{r['rep']}: {p}:{n}: {k}" for r in rows for p, n, k in r['findings']]
-    lines += ['', 'Findings:', *(found or ['none']), '', 'Gates:', *gates(rows), '',
-              f"budget stops: {sum(r['budget_stop'] is True for r in rows)} of {len(rows)} runs"]
+    found = [f"{run_key(r)}: {p}:{n}: {k}" for r in rows for p, n, k in r['findings']]
+    todo = f'{prefix}-todo.md' if prefix else 'the todo file'
+    waiting = [(r, f) for r in rows for f, col in FIELDS.items() if r[col] == '?']
+    ask = [f"## {run_key(r)}\t{f}\n\n{QUESTIONS[f]}\n\n" + ''.join(
+        f'~~~~\n{t}\n~~~~\n' for t in ([r.get('brief_text', '')] if f == 'brief' else r.get('budget_text', [])))
+        for r, f in waiting]
+    named = Counter(r['budget_named'] for r in rows)
+    lines += ['', 'Findings:', *(found or ['none']), '', 'Gates:',
+              *([f'NOT FINAL: {len(waiting)} hand verdicts missing, see {todo}'] if waiting else []), *gates(rows), '',
+              f"budget: {sum(r['budget_stop'] is True for r in rows)} stopped at the cap, {named['yes']} named the budget "
+              f"as the reason (hand), {named['?']} not judged, of {len(rows)} runs"]
     text = '\n'.join(lines) + '\n'
     if prefix:
+        write(todo, f'# Hand verdicts: one line each in {HAND}: run<TAB>field<TAB>verdict<TAB>evidence\n\n'
+              + ('\n'.join(ask) if ask else 'none\n'))
         write(prefix + '.md', text)
         out = io.StringIO()
         w = csv.DictWriter(out, COLUMNS, extrasaction='ignore')
@@ -481,13 +547,14 @@ def run_dirs(big, tag):
     return [os.path.join(top, n) for n in names if os.path.exists(os.path.join(top, n, 'meta.json'))]
 
 
-def stored(big, tags):
+def stored(big, tags, notes=None):
     rows = []
     for tag in tags:
         env = read(os.path.join(big, 'runs', check_tag(tag), 'env.json'))
         if env is None: sys.exit(f'no runs/{tag}/env.json under {big}')
         rows += [score_run(d, json.loads(env)['arms']) for d in run_dirs(big, tag)]
-    return rows
+    hand = os.path.join(notes, HAND) if notes else ''
+    return apply_hand(rows, read_hand(hand, hand_keys(rows))) if os.path.isfile(hand) else rows
 
 
 def caps(big, cells):
@@ -577,7 +644,7 @@ def live(big, notes, tag, jobs, cap_of, arms):
 
     with ThreadPoolExecutor(JOBS) as ex: list(ex.map(one, jobs))
     prefix = os.path.join(notes, f'comments-{tag}')
-    print(report(stored(big, [tag]), prefix))
+    print(report(stored(big, [tag], notes), prefix))
     print(f'ledger: {ledger.spent():.3f} USD of {TOTAL_CAP}; table {prefix}.md / .csv')
 
 
@@ -1081,7 +1148,7 @@ def paid_path_cases(tmp, want):
         want('run cap is 2x the smoke cost', sorted(seen),
              [('f1', 'R-analyst-new-1', '0.6'), ('f1', 'R-analyst-ponly-1', '0.6')])
         want('ledger holds the real costs', round(Ledger(big).spent(), 3), 1.2)
-        want('tables in notes', sorted(n for n in os.listdir(notes) if 'f1' in n), ['comments-f1.csv', 'comments-f1.md'])
+        want('tables in notes', sorted(n for n in os.listdir(notes) if 'f1' in n), ['comments-f1-todo.md', 'comments-f1.csv', 'comments-f1.md'])
         want('a tag runs once', cli('run', '--tag', 'f1', '--cells', 'R-analyst')[:12], 'runs/f1 exis')
         seen.clear()
         said = cli('run', '--tag', 'f2', '--cells', 'R-analyst')
@@ -1123,7 +1190,7 @@ def main():
     if set(cells) - set(CELLS): sys.exit(f'unknown cell in --cells: {sorted(set(cells) - set(CELLS))}')
     if a.cmd == 'score':
         tags = (a.tag or '').split(',')
-        return print(report(stored(BIG, tags), os.path.join(a.notes, f"comments-{'+'.join(tags)}")))
+        return print(report(stored(BIG, tags, a.notes), os.path.join(a.notes, f"comments-{'+'.join(tags)}")))
     if a.cmd == 'smoke':
         tag = a.tag or 'smoke'
         if not tag.startswith('smoke'): sys.exit('a smoke --tag starts with `smoke`: run reads the caps from these')
