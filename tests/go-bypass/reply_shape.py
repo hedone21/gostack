@@ -1,27 +1,13 @@
 #!/usr/bin/env python3
-"""Where the intent check and the first question are in each stored run. Offline, no model call, no gate.
-
-  python3 tests/go-bypass/reply_shape.py --work W --tags sq2p,sq2pq
-
-Runs are W/runs/<tag>-<cell>-<rep>.jsonl. If <tag>r-<cell>-* files exist, they replace all runs of that tag
-and cell (as in count.py). One line per run, then totals:
-  missing_at  first = a `Missing:` line in the text before the first call; later = only after it; - = none
-  missing     none | items | -   (what the first `Missing:` line says)
-  q_pos       first = a question (a text line with ? or the card) before the first call; after-flow = the first
-              question comes after the flow Read; before-flow = after the first call, before the flow Read; none
-  contra      items+dispatched (the line names an item, no question, the run dispatched), none+asked, or -
-A question without `?` is not seen. Validity is not checked here: count.py --out has the `valid` column.
-"""
 import argparse, os, re
 
 RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run.py')
-R = {'__file__': RUN, '__name__': 'run'}   # not __main__: loads run.py and starts nothing
+R = {'__file__': RUN, '__name__': 'run'}
 exec(open(RUN).read(), R)
 NONE = re.compile(r'^[\s>*\-]*\**missing\**\s*[:：]\W*(none|nothing|없음|없습니다)', re.I)
 FLOW = re.compile(r'flows/[\w-]+\.md$')
 
 def run_files(work, tag):
-    """-> {cell: [(file tag, rep, path)]}; <tag>r replaces the cell"""
     runs = os.path.join(work, 'runs')
     def of(t):
         found = {}

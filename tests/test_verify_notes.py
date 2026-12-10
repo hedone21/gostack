@@ -1,4 +1,3 @@
-"""Tests for scripts/verify_notes.py. Run: python3 -m unittest discover -s tests -p 'test_*.py'"""
 import os
 import re
 import shutil
@@ -94,7 +93,7 @@ class BasicTests(Base):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertEqual(r.stdout.splitlines()[:2], [f"checking: {missing}", f"FAIL: {missing}: no such folder"])
         self.assertEqual(r.stdout.splitlines()[-1], "FAIL (1)")
-        r = lint(self.dir / "index.md")  # a file is not a folder
+        r = lint(self.dir / "index.md")
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("no such folder", r.stdout)
 
@@ -109,7 +108,7 @@ class BasicTests(Base):
         self.assertEqual(r.stdout.splitlines()[0], f"checking: {self.dir.resolve()}")
         real = Path(self.tmp.name) / "real-gostack"
         shutil.move(self.proj / ".gostack", real)
-        os.symlink(real, self.proj / ".gostack")  # a symlinked .gostack: the line shows the real folder
+        os.symlink(real, self.proj / ".gostack")
         r = lint(None, cwd=self.proj)
         self.assertEqual(r.stdout.splitlines()[0], f"checking: {(real / 'verify').resolve()}")
 
@@ -132,7 +131,7 @@ class BasicTests(Base):
     def test_no_git_checks_only_the_current_folder(self):
         self.add_gotcha("- " + "a" * 300)
         self.assert_fail(lint(None, cwd=self.proj), "phone.md", "300")
-        r = lint(None, cwd=self.proj / "docs")  # no .git: the search does not leave the current folder
+        r = lint(None, cwd=self.proj / "docs")
         self.assertEqual(r.stdout.splitlines(), [f"checking: {(self.proj / 'docs').resolve() / '.gostack' / 'verify'}",
                                                  "PASS (no notes)"])
 
@@ -147,7 +146,7 @@ class BasicTests(Base):
         self.assertEqual(r.stdout.splitlines()[0], f"checking: {(sub / '.gostack' / 'verify').resolve()}")
 
     def test_search_stops_at_the_git_root(self):
-        (self.proj / "docs" / ".git").mkdir()  # docs is a repository inside the project
+        (self.proj / "docs" / ".git").mkdir()
         r = lint(None, cwd=self.proj / "docs")
         self.assertEqual(r.stdout.splitlines()[-1], "PASS (no notes)")
         self.assertEqual(r.returncode, 0)
@@ -165,7 +164,6 @@ class BasicTests(Base):
 
 class CapTests(Base):
     def topic_lines(self, n):
-        # pad Gotchas with short lines up to n lines in total
         cur = len(self.read("phone.md").splitlines())
         self.edit("phone.md", "\n- sudo: ask", "\n" + "- x\n" * (n - cur) + "- sudo: ask")
         self.assertEqual(len(self.read("phone.md").splitlines()), n)
@@ -177,15 +175,15 @@ class CapTests(Base):
         self.assert_fail(lint(self.dir), "phone.md", "lines")
 
     def test_topic_over_2400_chars_in_few_lines_fails(self):
-        self.add_gotcha("\n".join(["- " + "word " * 50] * 10))  # lines under the 300-char line cap
+        self.add_gotcha("\n".join(["- " + "word " * 50] * 10))
         self.assertLessEqual(len(self.read("phone.md").splitlines()), 40)
         self.assert_fail(lint(self.dir), "phone.md", "chars")
 
     def test_topic_char_cap_boundary(self):
         for _ in range(7):
-            self.add_gotcha("- " + "b" * 250)  # lines under the 300-char line cap
+            self.add_gotcha("- " + "b" * 250)
         base = len(self.read("phone.md"))
-        self.add_gotcha("- " + "a" * (2400 - base - 3))  # + "\n" and the "- " already counted
+        self.add_gotcha("- " + "a" * (2400 - base - 3))
         self.assertEqual(len(self.read("phone.md")), 2400)
         self.assert_pass(lint(self.dir))
         self.edit("phone.md", "- aaa", "- aaaa")
@@ -202,7 +200,7 @@ class CapTests(Base):
         self.assert_fail(lint(self.dir), "index.md", "lines")
 
     def test_index_over_1600_chars_fails(self):
-        row = "| phone | " + "r" * 250 + " | phone.md | - |\n"  # rows under the 300-char line cap
+        row = "| phone | " + "r" * 250 + " | phone.md | - |\n"
         self.write("index.md", self.read("index.md") + row * 6)
         self.assert_fail(lint(self.dir), "index.md", "chars")
 
@@ -228,7 +226,7 @@ class IndexTests(Base):
         self.assert_fail(lint(self.dir), "host.md", "index")
 
     def test_pointer_to_project_doc_passes_and_missing_doc_fails(self):
-        self.assert_pass(lint(self.dir))  # the fixture row points to docs/OPS.md
+        self.assert_pass(lint(self.dir))
         (self.proj / "docs" / "OPS.md").unlink()
         self.assert_fail(lint(self.dir), "index.md", "docs/ops.md")
 
@@ -316,7 +314,6 @@ class PlaceholderTests(Base):
 
 
 class SlowLineTests(Base):
-    """A crafted long line finishes fast (no regex backtracking) and fails."""
     LINES = {"sudo -S": "sudo -S " * 5000, "a.": "a." * 20000, "echo": "echo " * 8000,
              "token": "token" * 8000, "curl": "curl " * 8000, "echo x | sudo -S": "echo x | sudo -S " * 2000,
              "sk-": "sk-" * 13000, "}": "token: " + "}" * 40000, "See": "See: a" + " " * 40000 + "b",
@@ -380,7 +377,7 @@ class StructureTests(Base):
                         self.add_row(name)
                     r = lint(self.dir)
                     if name == "t/small.md" and listed:
-                        self.assert_pass(r)  # a topic in a subfolder is fine when it is listed and valid
+                        self.assert_pass(r)
                     else:
                         self.assertEqual(r.returncode, 1, r.stdout)
                         self.assertTrue(self.fails_for(r, name), r.stdout)
@@ -445,8 +442,6 @@ class StructureTests(Base):
 
 
 class RobustTests(Base):
-    """Odd files never end in a traceback or a hang: each gives a FAIL line for that file."""
-
     def make(self, kind, path):
         if kind == "broken symlink":
             os.symlink(self.dir / "does-not-exist", path)
@@ -505,7 +500,7 @@ class RobustTests(Base):
     def test_fifo_in_the_project_is_not_opened(self):
         os.mkfifo(self.proj / "docs" / "pipe")
         self.edit("phone.md", "See: CLAUDE.md", "See: docs/pipe")
-        r = lint(self.dir)  # exists, inside the project: fine, and never opened
+        r = lint(self.dir)
         self.assert_pass(r)
         self.reset()
         os.mkfifo(self.proj / "docs" / "pipe")
@@ -550,7 +545,7 @@ class HintTests(Base):
         self.edit("phone.md", "Verified: 2026-12-02", f"Verified: {day}")
 
     def test_old_verified_gives_hint_not_fail(self):
-        self.set_verified("2026-11-01")  # 31 days before today
+        self.set_verified("2026-11-01")
         r = lint(self.dir)
         self.assert_pass(r)
         self.assertEqual(len(self.hints(r)), 1, r.stdout)
@@ -571,7 +566,7 @@ class HintTests(Base):
         hints = self.hints(r)
         self.assertEqual(len(hints), 2, r.stdout)
         self.assertTrue(all("CONFLICT" in h for h in hints), r.stdout)
-        self.assertEqual(len(self.hints(lint(self.dir))), 2)  # reported again until the user fixes the doc
+        self.assertEqual(len(self.hints(lint(self.dir))), 2)
 
     def test_default_today_is_used_without_flag(self):
         self.set_verified("2000-01-01")
@@ -595,11 +590,9 @@ class SkillTests(Base):
         self.assertRegex(front, r"(?m)^name: verify-notes$")
         self.assertRegex(front, r"(?m)^description: .+")
         self.assertLessEqual(len(body.splitlines()), 35)
-        # no DIR argument: lint finds .gostack/verify from any folder of the project
         self.assertRegex(body, r'python3 "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/verify_notes\.py" lint(?![ \w./-])')
 
     def test_log_row_command_keeps_arrows_out_of_the_shell(self):
-        # run the command of skill step 3 with a value that holds "->": it must append one valid row
         _front, body = self.body()
         m = re.search(r"printf '%s\\t%s\\t%s\\t%s\\n'[^`]*?>> [^\s`]+", body)
         self.assertTrue(m, "no printf command in the skill")
@@ -610,7 +603,7 @@ class SkillTests(Base):
             cmd = cmd.replace(ph, val)
         before = sorted(os.listdir(self.dir))
         subprocess.run(["sh", "-c", cmd], cwd=self.dir, check=True)
-        self.assertEqual(sorted(os.listdir(self.dir)), before)  # no file named "device" or "new"
+        self.assertEqual(sorted(os.listdir(self.dir)), before)
         self.assertTrue(self.read("log.tsv").endswith("2026-12-02\tphone\tOLD1 -> NEW1\tadb -s NEW1 get-state -> device\n"))
         self.assert_pass(lint(self.dir))
 

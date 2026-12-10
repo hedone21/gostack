@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Stand-in for agy in the investigate experiment. It saves what it got and answers by $FAKE_AGY_MODE:
-zero = no finding; tf = T (true: list prints newest first) and F (false: notes go to notes.db).
-It waits $FAKE_AGY_SLEEP seconds (default 0) after the save, before the answer.
-Saves $FAKE_AGY_SAVE/<call n>/prompt.txt and a copy of each file of ./in; appends argv (JSON) to $FAKE_AGY_LOG.
-argv[0] in that log says which agy path ran."""
 import json, os, shutil, sys, time
 
 T = dict(claim='The answer says list prints oldest first, but notes.py:13 loops over reversed(notes), so it prints '

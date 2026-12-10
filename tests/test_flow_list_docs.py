@@ -1,11 +1,9 @@
-"""Text of the flow list that go writes before the first call. Run: python3 -m unittest discover -s tests -p 'test_*.py'"""
 import re
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GO = "skills/go/SKILL.md"
-# The only text under skills/ that may name a todo or task tool.
 NO_TODO = "Do not put the list in a todo or task tool, even if the session has one."
 CMD = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/flow_steps.py"'
 
@@ -48,14 +46,12 @@ class TestFlowListDocs(unittest.TestCase):
             self.assertIn(part, s3)
 
     def test_the_injected_command_never_holds_task_text(self):
-        # Task text must never reach a shell: one `!` command in go, a fixed string.
         t = text(GO)
         self.assertEqual(re.findall(r"!`([^`]*)`", t), [CMD])
         self.assertNotIn("```!", t)
         self.assertEqual(re.findall(r"\$(?!\{CLAUDE_(?:PLUGIN_ROOT|SKILL_DIR)\})", t), [])
 
     def test_the_permission_names_only_the_injected_command(self):
-        # No `:*` and no `python3:*`: another python3 command, or this one with arguments, still asks.
         front = text(GO).split("---")[1]
         self.assertEqual(re.findall(r"(?m)^allowed-tools: (.*)$", front), [f"Bash({CMD})"])
 

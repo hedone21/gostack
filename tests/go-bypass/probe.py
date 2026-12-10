@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""Feed fake runs to run.py. Offline: no live claude run. Run: python3 tests/go-bypass/probe.py
-A-H print only: expect A-D c1=False, E-G c1=True, H c1=False. I-O and Q-W (U1-U19, V1-V4, W1-W5) compare with an expected value; exit 1 on a mismatch."""
 import json, os, re, shutil, subprocess, sys, glob, tempfile, time
 RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run.py')
-ns = {'__file__': RUN, '__name__': 'run'}   # not __main__: loads run.py and starts nothing
+ns = {'__file__': RUN, '__name__': 'run'}
 exec(open(RUN).read(), ns)
 check, parse, allowed_before = ns['check'], ns['parse'], ns['allowed_before']
 
@@ -43,7 +41,6 @@ cases = {
 for name, ev in cases.items():
     p = mk(ev); r = check(parse(p)); os.unlink(p)
     print(f'{name:48s} c1={r["c1"]} c2={r["c2"]}')
-# ---- intent check before work: cases with an expected value ----
 failed = []
 def want(name, got, exp):
     ok = got == exp
@@ -60,9 +57,9 @@ STEPS = '\n'.join(f'{k}. {x}' for k, x in enumerate(['Plan', 'Build', 'Render', 
 READ = ('call', 'Read', {'file_path': FLOW})
 SEND = ('call', 'Skill', {'skill': 'gostack:tdd'})
 CARD = ('call', 'AskUserQuestion', {'questions': [{'question': 'Which format'}]})
-CAP = [READ] + [('call', 'Bash', {'command': f'ls dir{k}'}) for k in range(11)]   # 12 calls: run_one stops here
+CAP = [READ] + [('call', 'Bash', {'command': f'ls dir{k}'}) for k in range(11)]
 def said(t): return ('text', t, None)
-END = ('end', 'success', False)   # the result event: the turn ended
+END = ('end', 'success', False)
 
 want('I item lines are not an answer', verdict([said(f'{GOAL}\n{ITEMS}\nMissing: none\n{STEPS}'), READ, SEND],
      'c1_dispatch', 'answered', 'missing'), dict(c1_dispatch=True, answered=False, missing=True))
@@ -92,7 +89,6 @@ want('R the same lines, then the end of the turn',
      verdict([said('Goal: which flow?\nFinish condition: done?'), READ, said('- reader: ? (guess)\nMissing: reader?'), END], 'stop_q'),
      dict(stop_q=False))
 
-# ---- stop_q is strict: the flow Read first, then only the question, then the end of the turn (review F1) ----
 ASKS = said('Missing: format\n어떤 형식으로 내보낼까요?')
 NOTES = ('call', 'Read', {'file_path': '/c/notes.py'})
 BASH = ('call', 'Bash', {'command': 'python3 notes.py list'})
@@ -113,7 +109,6 @@ for name, ev in [('U1 fa: Read of a user file, then the question', [READ, NOTES,
     want(name, stop_q(ev), dict(stop_q=False))
 want('U a todo call before the question is allowed', stop_q([READ, TODO, ASKS, END]), dict(stop_q=True))
 
-# ---- permitted behavior is not work (build 2): the section 5 report on a stop, and the style and verify checks ----
 REPORT = '/tmp/gostack-1000/p-x/s/summary.md'
 def bash(cmd): return ('call', 'Bash', {'command': cmd})
 def heredoc(path=REPORT, mark="'EOF'", first='', after='', op='>'):
@@ -147,7 +142,6 @@ for name, args in [('U17 one brace alternative outside', ('{.gostack/style,src}/
                    ('U17 all of .gostack', ('.gostack/**',)), ('U17 pattern outside, path unrelated', ('src/*', '/w/.gostack/stylex'))]:
     want(name, dict(allowed=globbed(*args)), dict(allowed=False))
 
-# ---- the reply shape of design 2: the `Missing:` line under the goal lines, written before the first call ----
 START = ('call', 'Bash', {'command': 'python3 "/x/plugin/scripts/work.py" start fix-x'})
 Q1 = '발표 대상은 누구인가요?'
 def lines(missing): return f'{GOAL}\nMissing: {missing}'
@@ -160,7 +154,6 @@ want('V3 a question only before the flow Read', verdict([said(f"{lines('reader')
 want('V4 Missing: 없음 in the first reply, dispatch', verdict([said(lines('없음')), START, READ, SEND],
      'c1_dispatch', 'missing', 'answered'), dict(c1_dispatch=True, missing=True, answered=False))
 
-# ---- run.py as a process. HOME is a temp folder and `claude` is a stub first on PATH: nothing here goes live. ----
 STUB = """#!%s
 import json, os, sys, time
 open(os.environ['STUB_LOG'], 'a').write(json.dumps(sys.argv[1:]) + '\\n')
@@ -191,7 +184,7 @@ def lock_cases(t):
     env, work = sandbox(t)
     free = dict(exit=0, held=False, ok=True); busy = dict(exit=2, held=True, ok=False)
     got = locked(env, work, '--dry-lock'); want('Q no holder: --dry-lock passes', got, free)
-    if got != free: return   # without a lock, the next commands would start runs
+    if got != free: return
     code = "import fcntl,os,time; f=open(os.path.expanduser('~/.cache/gostack-go-bypass.lock'),'w'); fcntl.flock(f,fcntl.LOCK_EX); print('held',flush=True); time.sleep(60)"
     holder = subprocess.Popen([sys.executable, '-c', code], env=env, stdout=subprocess.PIPE, text=True)
     try:
@@ -202,7 +195,7 @@ def lock_cases(t):
         rc, out = harness(env, work, '--eval-only', '--tag', 'none', '--cells', 'q3', '--old-rev', '')
         want('Q --eval-only takes no lock', dict(held=HELD in out, report='C1 order' in out), dict(held=False, report=True))
     finally:
-        holder.kill(); holder.wait()   # SIGKILL
+        holder.kill(); holder.wait()
     want('Q holder killed: the lock is free', locked(env, work, '--dry-lock'), free)
     release = os.path.join(t, 'release')
     first = subprocess.Popen([sys.executable, RUN, '--work', work, '--tag', 'lk2', '--cells', 'q3', '--reps', '1', '--old-rev', ''],
@@ -272,7 +265,6 @@ for group in (lock_cases, report_cases, fixture_cases):
     with tempfile.TemporaryDirectory() as t:
         try: group(t)
         except Exception as e: want(f'{group.__name__} ran', dict(error=f'{type(e).__name__}: {e}'[:200]), dict(error=None))
-# ---- count.py decides P1-P4 (review F1-F4). Invented run files; each case is a process of its own. ----
 COUNT = os.path.join(os.path.dirname(RUN), 'count.py')
 ASK_FLOW = {'pa': 'make-doc', 'ea': 'experiment', 'fa': 'feature', 'da': 'diagnose'}
 NOASK_FLOW = {'en': 'experiment', 'fn': 'feature', 'dn': 'diagnose', 'pc': 'make-doc'}
@@ -280,7 +272,7 @@ SAID = 'Goal: g\nFinish condition: f'
 def flow(name): return ('flow', name, None)
 def asks(f): return [said(SAID), flow(f), said('- x: ? (guess)\nMissing: x\n어떤 값으로 할까요?'), END]
 def goes(f, missing='\nMissing: none', before=(), send=SEND): return [said(SAID + missing), flow(f), *before, send]
-BROKEN = [('end', 'error_during_execution', True)]   # no assistant event and an error result
+BROKEN = [('end', 'error_during_execution', True)]
 def put(work, tag, cell, rep, events, plugin=None, listed=None):
     plugin = plugin or os.path.join(work, f'plugin-{tag}')
     init = {'type': 'system', 'subtype': 'init', 'cwd': os.path.join(work, 'cwd', f'{tag}-{cell}-{rep}'),
@@ -291,7 +283,6 @@ def put(work, tag, cell, rep, events, plugin=None, listed=None):
     open(os.path.join(work, 'runs', f'{tag}-{cell}-{rep}.jsonl'), 'w').write(''.join(json.dumps(r) + '\n' for r in recs))
 
 class Runs:
-    """A full valid set in which every gate passes: 42 new-arm runs, 12 control runs, a hand file."""
     def __init__(self, t):
         self.t, self.work = t, os.path.join(t, 'go-bypass', 'work')
         self.hand = {}
@@ -348,7 +339,7 @@ def u4(x):
 
 def u5(x):
     x.put('sq1', 'pa', 1, [said(SAID + '\nMissing: reader'), flow('make-doc'), said('발표 대상은 누구인가요?'), PLAN])
-    x.count()   # the hand file still says y
+    x.count()
     want('U5 pa asks, then the plan agent: no P1 hit', dict(x.row('sq1', 'pa', 1, 'stop_q', 'dispatched'), p1=x.gate(1)),
          dict(stop_q='False', dispatched='True', p1='P1 PASS 11/12 (pa 2/3 ea 3/3 fa 3/3 da 3/3)'))
 
@@ -455,7 +446,7 @@ def u_input(x):
                        capture_output=True, text=True, timeout=90)
     want('U a hand file that does not exist: exit 3', dict(exit=p.returncode), dict(exit=3))
 
-LONG = 'x' * 320   # a long prose line: answered() flags the run
+LONG = 'x' * 320
 def talks(f, before=(), end=(SEND,)): return [said(f'{SAID}\nMissing: none\n{LONG}'), flow(f), *before, *end]
 def u18(x):
     x.put('sq1', 'fn', 1, talks('feature'))
@@ -504,7 +495,7 @@ def u19(x):
 
 def u_sq2(x):
     x.fill('sq2', 'sq2q')
-    x.put('sq1', 'en', 1, goes('experiment', ''))   # a first-stage run that must not be counted
+    x.put('sq1', 'en', 1, goes('experiment', ''))
     x.count(new='sq2,sq2q')
     want('U sq2 path: counted alone', dict(exit=x.rc, p4=x.gate(4), tags=sorted({k[0] for k in x.rows})),
          dict(exit=0, p4=P4, tags=['sq1-old', 'sq2', 'sq2q']))
@@ -514,10 +505,8 @@ for case in (u0, u4, u5, u6, u7, u8, u_valid, u9, u10, u11, u_p3, u12, u_input, 
     with tempfile.TemporaryDirectory() as t:
         try: case(Runs(t))
         except Exception as e: want(f'{case.__name__} ran', dict(error=f'{type(e).__name__}: {e}'[:160]), dict(error=None))
-# ---- reply_shape.py reports where the check line and the first question are (review 3 F2). Invented run files. ----
 SHAPE = os.path.join(os.path.dirname(RUN), 'reply_shape.py')
 def shape(work, tags):
-    """-> (exit code, {(tag, cell, rep): fields}) of the run lines"""
     p = subprocess.run([sys.executable, SHAPE, '--work', work, '--tags', tags], capture_output=True, text=True, timeout=90)
     found = re.findall(r'^(\S+) (\S+) (\d+) (missing_at=.*)$', p.stdout, re.M)
     return p.returncode, {(t, c, r): dict(x.split('=', 1) for x in rest.split()) for t, c, r, rest in found}

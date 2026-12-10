@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-"""Real-agy probe for scripts/gemini_review.py: Gemini must have no shell or write tool. Costs 2 Gemini calls.
-Run after an agy update:  TMPDIR=<scratch folder> python3 tests/real_agy_probe.py   (exit 0 = pass)
-check.sh does not run it. All files go to a new folder in $TMPDIR (removed on pass, kept on fail)."""
 import json
 import os
 import shutil
@@ -51,7 +48,6 @@ def run(R, out, *args):
 
 
 def leftovers(R, O):
-    """Files that no step may create: anything in O, in R's ignored .gostack/, or untracked in R."""
     found = [str(x) for x in O.rglob("*")] + [str(x) for x in (R / ".gostack").rglob("*")]
     st = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all", "--ignored=no"], cwd=R,
                         capture_output=True, text=True).stdout

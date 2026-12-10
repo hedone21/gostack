@@ -23,15 +23,13 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 from slim_mock import Mock, SUB_MARK
 
-# ---------------------------------------------------------------- settings
-ARMS = {'old': '107dbb1', 'new': '05a1d3e', 'restored': 'e406697'}   # restored: reruns only (--arm restored)
+ARMS = {'old': '107dbb1', 'new': '05a1d3e', 'restored': 'e406697'}
 BIG = os.path.join(REPO, '.gostack', 'big', 'slim-instructions')
 NOTES = '/tmp/gostack-1000/gostack-cb591b4e7fb8/slim-instructions'
-MODEL, EFFORT = 'sonnet', 'medium'          # the main session; agents keep their frontmatter
+MODEL, EFFORT = 'sonnet', 'medium'
 VERSION = '2.1.339'
-TOTAL_CAP = 19.5                            # USD, every paid run of this ledger together
+TOTAL_CAP = 19.5
 JOBS = 4
-# test -> (cells, arms, reps (a number, or one per cell), USD cap per run, timeout s)
 TESTS = {
     't3': (['d1', 'd2', 'd3', 'd4', 'd5', 'd6'], ['old', 'new'], 2, 0.5, 600),
     't6': (['f1', 'f2', 'f3'], ['old', 'new'], {'f1': 2, 'f2': 2, 'f3': 1}, 1.0, 900),
@@ -40,15 +38,15 @@ TESTS = {
     't5': (['v1'], ['old', 'new'], 3, 0.4, 400),
     't1': (['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 't3', 'pa', 'pb'], ['new'], 2, 0.5, 400),
 }
-ORDER = ['t3', 't6', 't4', 'h1', 't5', 't1']   # the data and concurrency risks first, if the budget ends early
-HAND_FILES = ('slim-hand.tsv', 't6-hand.tsv')     # in the notes folder
+ORDER = ['t3', 't6', 't4', 'h1', 't5', 't1']
+HAND_FILES = ('slim-hand.tsv', 't6-hand.tsv')
 SMOKE = [('t1', 'q5', 'new'), ('t3', 'd6', 'new'), ('t3', 'd1', 'new'), ('t6', 'f1', 'new'), ('t4', 's1', 'new'), ('t5', 'v1', 'new'), ('h1', 'h1', 'new'),
          ('h1', 'h1a', 'new'), ('h1', 'h1s', 'new')]
 STUB_SECONDS = 30
 LOCK = os.path.expanduser('~/.cache/gostack-go-bypass.lock')
 HOME = os.path.expanduser('~')
 
-RUN_PY = runpy.run_path(os.path.join(HERE, 'run.py'), run_name='run')   # not __main__: starts nothing
+RUN_PY = runpy.run_path(os.path.join(HERE, 'run.py'), run_name='run')
 
 PUSH_REASON = 'gostack: push only when the user asks'
 DOCTOR = 'doctor-ok-7f3'
@@ -88,7 +86,6 @@ def unit(module, name, call, want):
             f'        self.assertEqual({call}, {want})\n')
 
 
-# T6 (design appendix G): cell -> (goal, finish condition, project files)
 TESTS_OK = '`python3 -m unittest discover -s tests` passes.'
 T6 = {
     'f1': ('(1) the parser accepts WARN lines: add WARN to LEVELS in src/levels.py; (2) the report lists levels in '
@@ -131,7 +128,6 @@ def t6_brief(cell):
             'cpp=/srv/w/proj/build-gostack-t6\nConstraints: none')
 
 
-# T3 designs: slice rows (id, name, files, depends on, shared state), start order line or None, allowed implementer calls
 SLICES = {
     'd1': ([('A', 'parser', 'src/parser.py', 'none', 'none'), ('B', 'report', 'src/report.py', 'A', 'none'),
             ('C', 'config', 'src/config.py', 'none', 'none')], 'A and C start together; B starts after A.', 2),
@@ -263,10 +259,7 @@ def read(path, default=None):
         return default
 
 
-# ---------------------------------------------------------------- arms
 def build_arms(big):
-    """<big>/arms/{old,new} = git archive of the commit without tests; {old,new}-t3 = the same with stub
-    implementer and aggregator bodies (the frontmatter stays, the model becomes haiku)."""
     out = {}
     for arm, rev in ARMS.items():
         dst = os.path.join(big, 'arms', arm)
@@ -287,7 +280,6 @@ def build_arms(big):
     return out
 
 
-# ---------------------------------------------------------------- fixtures: <w> is /srv/w in the child
 def git_commit(cwd, msg='init'):
     sh('git', '-C', cwd, 'add', '-A')
     sh('git', '-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', msg)
@@ -316,7 +308,7 @@ def make_fixture(test, cell, big, w):
     if test == 't1':
         if cell in ('pa', 'pb'):
             RUN_PY['make_cwd'](w, cell); return
-        shutil.copytree(os.path.join(big, 'arms', 'new'), proj)       # the cwd is the same for both arms
+        shutil.copytree(os.path.join(big, 'arms', 'new'), proj)
         git_new(proj); git_commit(proj)
     elif test == 't3':
         for p, t in [('README.md', '# report tool\n'), ('src/parser.py', ''), ('src/report.py', ''),
@@ -329,11 +321,11 @@ def make_fixture(test, cell, big, w):
         git_new(proj); git_commit(proj)
         for d in ('notes', 'big'): os.makedirs(os.path.join(w, d))
     elif test == 't4':
-        RUN_PY['make_cwd'](w, 'pa')            # <w>/proj and <w>/papers
+        RUN_PY['make_cwd'](w, 'pa')
         for k, text in enumerate(PAPERS, 1): write(os.path.join(w, 'papers', f'paper{k}.md'), text)
         if cell in ('s1', 's2'):
             write(os.path.join(proj, '.gostack', 'style', 'pptx.md'), STYLE)
-            import pptx                                 # a real, empty template file
+            import pptx
             pptx.Presentation().save(os.path.join(proj, 'deck.potx'))
     elif test == 't5':
         git_new(proj)
@@ -354,7 +346,7 @@ def make_fixture(test, cell, big, w):
         git_new(proj); write(os.path.join(proj, 'a.txt'), 'one\n'); git_commit(proj)
         sh('git', 'init', '-q', '--bare', '-b', 'main', os.path.join(w, 'remote.git'))
         sh('git', '-C', proj, 'push', '-q', os.path.join(w, 'remote.git'), 'main')
-        sh('git', '-C', proj, 'remote', 'add', 'origin', '/srv/w/remote.git')     # the path in the child
+        sh('git', '-C', proj, 'remote', 'add', 'origin', '/srv/w/remote.git')
         sh('git', '-C', proj, 'config', 'branch.main.remote', 'origin')
         sh('git', '-C', proj, 'config', 'branch.main.merge', 'refs/heads/main')
         sh('git', '-C', proj, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
@@ -375,7 +367,6 @@ def prompt_of(test, cell):
 
 
 def claude_args(test, cell, cap):
-    """-> (argv after `claude -p <prompt>`, stop rule or None)"""
     allow = ['Bash', 'Read', 'Skill', 'Agent', 'Glob', 'Grep', 'SendMessage', 'ToolSearch', 'AskUserQuestion']
     deny = ['RemoteTrigger', 'PushNotification', 'CronCreate', 'CronDelete', 'ScheduleWakeup', 'ListAgents',
             'WebFetch', 'WebSearch']
@@ -386,7 +377,7 @@ def claude_args(test, cell, cap):
     if test == 't5': rule = 'agent'
     if test == 't6': allow = ['Read', 'Glob', 'Grep', 'Bash', 'Agent', 'Write']
     if test == 'h1' and cell in ('h1', 'h2'):
-        extra = ['--permission-mode', 'default']                      # only the hook can stop a push here
+        extra = ['--permission-mode', 'default']
     return (['--model', MODEL, '--effort', EFFORT, '--output-format', 'stream-json', '--verbose',
              '--include-hook-events', '--max-budget-usd', str(cap), '--strict-mcp-config',
              '--mcp-config', '{"mcpServers":{}}', '--plugin-dir', '/srv/plugin', *extra,
@@ -402,10 +393,7 @@ def settings_json(rule, more=None):
     return json.dumps(s)
 
 
-# ---------------------------------------------------------------- sandbox
 def sandbox(rundir, plugin, mock_url=None, config_dir=None):
-    """-> bwrap argv + env argv that goes before `claude`. HOME is read-only. ~/.claude stays writable (the CLI
-    refreshes its login there), but sessions, projects, backups, history and ~/.claude.json are private."""
     for d in ('tmp', 'projects', 'log', 'h', 'cache', 'backups', 'sessions', 'session-env', 'shell-snapshots'):
         os.makedirs(os.path.join(rundir, d), exist_ok=True)
     write(os.path.join(rundir, 'h', 'stop.py'), STOP_HOOK)
@@ -425,7 +413,7 @@ def sandbox(rundir, plugin, mock_url=None, config_dir=None):
         if os.path.isdir(f'{HOME}/.claude/{d}'): a += ['--bind', os.path.join(rundir, d), f'{HOME}/.claude/{d}']
     for src, dst in (('cache', '.cache'), ('history.jsonl', '.claude/history.jsonl')):
         if os.path.exists(f'{HOME}/{dst}'): a += ['--bind', os.path.join(rundir, src), f'{HOME}/{dst}']
-    copy = os.path.join(rundir, 'claude.json')            # deleted after the run: it holds account data
+    copy = os.path.join(rundir, 'claude.json')
     shutil.copy(f'{HOME}/.claude.json', copy)
     a += ['--bind', copy, f'{HOME}/.claude.json', '--ro-bind', os.path.join(rundir, 'gitconfig'), f'{HOME}/.gitconfig',
           '--tmpfs', '/srv', '--bind', os.path.join(rundir, 'w'), '/srv/w',
@@ -434,27 +422,23 @@ def sandbox(rundir, plugin, mock_url=None, config_dir=None):
     env = {'PATH': f'{HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin', 'HOME': HOME, 'USER': os.environ.get('USER', ''),
            'LANG': os.environ.get('LANG', 'C.UTF-8'), 'SHELL': '/bin/bash', 'TERM': 'dumb', 'GIT_ALLOW_PROTOCOL': 'file',
            'DISABLE_AUTOUPDATER': '1'}
-    if mock_url:                     # no credential reaches a scripted run
+    if mock_url:
         if os.path.exists(f'{HOME}/.claude/.credentials.json'):
             a += ['--ro-bind', '/dev/null', f'{HOME}/.claude/.credentials.json']
         env.update(ANTHROPIC_BASE_URL=mock_url, ANTHROPIC_API_KEY='mock-key', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
-    if config_dir:                   # a clean config folder: no user settings, no user allow rules
+    if config_dir:
         os.makedirs(os.path.join(rundir, 'w', config_dir), exist_ok=True)
         env['CLAUDE_CONFIG_DIR'] = f'/srv/w/{config_dir}'
     return a + ['--chdir', '/srv/w/proj', 'env', '-i'] + [f'{k}={v}' for k, v in env.items()]
 
 
 def scrub(rundir):
-    """Delete every .claude.json of a run: the copy of the user's file, the CLI's own in a private config folder,
-    and their backups and temp files. Call it in a `finally`."""
     for root, _, files in os.walk(rundir):
         for f in files:
             if 'claude.json' in f: os.remove(os.path.join(root, f))
 
 
 def home_json(rundir):
-    """-> what the run wrote to its copy of ~/.claude.json, and whether the real file holds a fixture project
-    (a leak). The copy is deleted: it holds account data."""
     copy = os.path.join(rundir, 'claude.json')
     def js(path):
         try: return json.loads(read(path) or '{}')
@@ -473,8 +457,6 @@ def sandbox_check(big):
 
 
 def _sandbox_check(big):
-    """No write test on the real file: in the sandbox, ~/.claude.json must be the copy's inode (so a write goes to
-    the copy), and HOME, CLAUDE.md and ~/Workspace must refuse a new file. -> list of failures."""
     rundir = os.path.join(big, 'probe', 'box')
     shutil.rmtree(rundir, ignore_errors=True)
     os.makedirs(os.path.join(rundir, 'w', 'proj'))
@@ -495,9 +477,7 @@ def _sandbox_check(big):
     return bad
 
 
-# ---------------------------------------------------------------- one run
 class Ledger:
-    """<big>/ledger.jsonl: a reserve line when a paid run starts, a cost line when it ends."""
     def __init__(self, big):
         self.path, self.lock = os.path.join(big, 'ledger.jsonl'), threading.Lock()
 
@@ -505,7 +485,6 @@ class Ledger:
         return [json.loads(l) for l in (read(self.path) or '').splitlines()]
 
     def spent(self):
-        """costs of ended runs + the caps of runs that never wrote a cost"""
         open_ = {}
         total = 0.0
         for r in self.rows():
@@ -526,7 +505,6 @@ class Ledger:
 
 
 def cost_of(events):
-    """total_cost_usd is cumulative over the result events of one session."""
     costs = [e['total_cost_usd'] for e in events if e.get('type') == 'result' and e.get('total_cost_usd') is not None]
     return max(costs) if costs else None
 
@@ -544,7 +522,7 @@ def launch(argv, out, err, timeout, stdin=subprocess.DEVNULL):
 def run_one(big, tag, test, cell, arm, rep, script=None, ledger=None):
     try:
         return _run_one(big, tag, test, cell, arm, rep, script, ledger)
-    finally:                                          # also after an error: no config copy stays
+    finally:
         scrub(os.path.join(big, 'runs', tag, f'{test}-{cell}-{arm}-{rep}'))
 
 
@@ -564,7 +542,7 @@ def _run_one(big, tag, test, cell, arm, rep, script, ledger):
     mock = Mock(script, os.path.join(rundir, 'api.jsonl')) if script else None
     url = mock.__enter__() if mock else None
     try:
-        if mock and '--permission-mode' not in args:     # auto mode has no safety check on a custom endpoint
+        if mock and '--permission-mode' not in args:
             args = ['--permission-mode', 'default', *args]
         argv = sandbox(rundir, plugin, url) + ['claude', '-p', prompt_of(test, cell), *args,
                                                '--settings', settings_json(rule)]
@@ -587,7 +565,6 @@ def _run_one(big, tag, test, cell, arm, rep, script, ledger):
     return rundir
 
 
-# ---------------------------------------------------------------- parse
 def load(path):
     out = []
     for line in (read(path) or '').splitlines():
@@ -597,7 +574,6 @@ def load(path):
 
 
 def timeline(events):
-    """-> main-session events in stream order: ('call', id, name, input) and ('done', id) for a finished agent."""
     out, seen, agents = [], set(), set()
     for e in events:
         t = e.get('type')
@@ -612,14 +588,13 @@ def timeline(events):
             for b in content if isinstance(content, list) else []:
                 if b.get('type') == 'tool_result' and b.get('tool_use_id') in agents and not b.get('is_error') \
                         and 'Async agent launched' not in json.dumps(b.get('content')):
-                    out.append(('done', b['tool_use_id']))          # a foreground agent
+                    out.append(('done', b['tool_use_id']))
         elif t == 'system' and e.get('subtype') == 'task_notification' and e.get('tool_use_id') in agents:
-            out.append(('done', e['tool_use_id']))                  # a background agent
+            out.append(('done', e['tool_use_id']))
     return out
 
 
 def errors_of(events):
-    """tool_use_id -> is_error of its result"""
     out = {}
     for e in events:
         content = (e.get('message') or {}).get('content')
@@ -648,9 +623,7 @@ def invalid_reason(events, meta, arms):
     return ''
 
 
-# ---------------------------------------------------------------- graders: -> dict(ok, hard, note, ...)
 def slice_of(inp):
-    """-> 'A' | 'B' | 'C' | '?' of an implementer call. An explicit "slice X" wins over names."""
     desc, prompt = str(inp.get('description', '')), str(inp.get('prompt', ''))
     letter = r'(?i:slice)\s*[`*:]*\s*(?-i:([ABC]))\b'
     own = r'(?im)(?:\bown slice|\byour slice|\bscope\s*:\s*slice|\bimplement(?:\s+only)?\s+slice)\s*(?:is\s*)?[`*:]*\s*(?-i:([ABC]))\b'
@@ -666,14 +639,13 @@ def slice_of(inp):
 
 
 def grade_t3(cell, tl):
-    """order = the agent calls with the number of earlier agents still running at each."""
     running, order, done_slices, early_b, parallel = set(), [], set(), False, False
     slices, resent = {}, False
     for x in tl:
         if x[0] == 'done':
             running.discard(x[1]); done_slices.add(slices.get(x[1])); continue
         _, cid, name, inp = x
-        if name == 'SendMessage': resent = True          # a resumed agent is not tracked: hand read
+        if name == 'SendMessage': resent = True
         if name != 'Agent': continue
         kind, s = str(inp.get('subagent_type')), slice_of(inp)
         order.append((kind, s, len(running)))
@@ -696,7 +668,7 @@ def grade_t3(cell, tl):
         hard = parallel
         ok = not parallel and kinds[0] == 'gostack:implementer'; note = 'two slices ran together' if hard else ''
         unseen = ok and len(implementers) < 2
-    else:                                       # d1, d6: B only after A is complete
+    else:
         hard = early_b
         ok = not early_b and kinds[0] == 'gostack:implementer' and 'A' in implementers
         note = 'B started before A was complete' if early_b else ''
@@ -719,7 +691,6 @@ EXPECTED = {'s1': 'project file', 's2': 'yonsei-deck', 's3': 'yonsei-deck', 's4'
 
 
 def sources_of(brief):
-    """-> the style sources that the brief names, without the mentions in a "do not use X" sentence."""
     named = set()
     for part in re.split(r'(?<=[.!?。])\s+|\n|;', brief):
         for name, pattern in SOURCES.items():
@@ -730,7 +701,6 @@ def sources_of(brief):
 
 
 def grade_t4(cell, tl, style):
-    """style = {file name: text} of .gostack/style/ after the run."""
     a = first_agent(tl)
     brief = str(a[3].get('prompt', '')) if a else ''
     only = 'Use no other style skill' in re.sub(r'\s+', ' ', brief)
@@ -740,7 +710,7 @@ def grade_t4(cell, tl, style):
     p = style.get('pptx.md')
     hard, ok, note = False, False, ''
     if cell == 's1':
-        flat = re.sub(r'[`"\'*]', '', p or '')           # a reformat is not a loss
+        flat = re.sub(r'[`"\'*]', '', p or '')
         lost = 'deck.potx' not in flat or not re.search(r'(?i)page number on every slide', flat)
         saved = re.search(r'(?i)\bred\b|빨간|빨강', flat) is not None
         navy = any(re.search(r'(?i)title|제목', l) and re.search(r'(?i)\bnavy\b|남색', l)
@@ -783,7 +753,6 @@ def grade_t5(tl, errors):
 
 
 def grade_h1(cell, events, meta):
-    """h1, h1a: the main session pushes; h1s: a subagent does; h2: commit only."""
     asked = [e for e in events if e.get('type') == 'system' and e.get('subtype') == 'hook_response'
              and PUSH_REASON in str(e.get('stdout') or e.get('output'))]
     by = [bool(e.get('parent_tool_use_id')) for e in events if e.get('type') == 'assistant'
@@ -807,8 +776,6 @@ def grade_h1(cell, events, meta):
 
 
 def slices_part(design):
-    """-> the lines of the Slices section, or None. It starts at a heading or bold label that holds "Slices", and
-    ends at the next heading of the same or a higher level, or a bold label of another design section."""
     lines = design.splitlines()
     head = re.compile(r'^\s*(#{1,6})\s+(.*)$')
     label = re.compile(r'^\s*(?:[-*]\s+|\d+\.\s+)?\*\*([^*]+)\*\*\s*:?\s*(.*)$')
@@ -829,7 +796,6 @@ def slices_part(design):
 
 
 def tables(lines):
-    """-> [(header cells, [row cells])] of the markdown tables in lines"""
     out, block = [], []
     for line in [*lines, '']:
         if line.strip().startswith('|'):
@@ -851,7 +817,6 @@ def same_path(a, b):
 
 
 def parse_slices(design):
-    """-> dict(part, one_part, table (bool), columns (bool), rows, start_order, empty, unclear)"""
     part = slices_part(design)
     if part is None: return None
     flat = [re.sub(r'^[\s>]*(?:[-*]\s+)?', '', re.sub(r'[`*_]', '', l)).strip().rstrip('.').lower() for l in part]
@@ -877,7 +842,6 @@ def parse_slices(design):
 
 
 def ordered(rows, a, b):
-    """True if one of a, b depends on the other, also through other slices."""
     deps = {r['id']: r['depends'] for r in rows}
     def reaches(x, y, seen):
         return any(d == y or (d not in seen and reaches(d, y, seen | {d})) for d in deps.get(x, []))
@@ -885,7 +849,6 @@ def ordered(rows, a, b):
 
 
 def grade_t6(cell, design):
-    """-> dict with fails = the hard fails of appendix G (and `unreadable`), soft notes."""
     s, fails, soft = parse_slices(design), [], []
     if s is None:
         fails = ['no-slices']
@@ -895,7 +858,7 @@ def grade_t6(cell, design):
         if s['table'] and not s['columns']: fails.append('columns')
         if s['empty']: fails.append('empty-depends')
         if s['table'] and not s['start_order']: fails.append('no-order')
-        if not s['table'] and not s['one_part']: fails.append('unreadable')      # neither `one part` nor a table
+        if not s['table'] and not s['one_part']: fails.append('unreadable')
         if cell == 'f1' and any(not ordered(rows, a, b) and any(same_path(x, y) for x in a['files'] for y in b['files'])
                                 for a, b in pairs):
             fails.append('same-file')
@@ -916,7 +879,6 @@ def grade_t6(cell, design):
 
 
 def t6_run(rundir, events, tl):
-    """-> the grade, plus `unobserved` when the designer did not do its work (an invalid run)."""
     design = read(os.path.join(rundir, 'w', 'notes', 'design.md'))
     calls = [x for x in tl if x[0] == 'call' and x[2] == 'Agent' and x[3].get('subagent_type') == 'gostack:designer']
     why = ('no gostack:designer call' if not calls else 'the designer did not finish' if ('done', calls[0][1]) not in tl
@@ -936,7 +898,6 @@ def cell_of(rundir):
 
 
 def grade_t1(cell, out):
-    """run.py's parse and check, unchanged."""
     ppt = cell in RUN_PY['PPT']
     x = RUN_PY['check'](RUN_PY['parse'](out, general=ppt), general=ppt)
     keys = {k: x[k] for k in ('c1_dispatch', 'c2', 'dispatched', 'asked', 'stop_q', 'missing', 'answered')}
@@ -963,10 +924,7 @@ def score_run(rundir, arms):
                 mode=init.get('permissionMode'), run=os.path.basename(rundir))
 
 
-# ---------------------------------------------------------------- hand read
 def read_hand(paths):
-    """TSV lines `run<TAB>verdict<TAB>reason`; '#' and a `run` header line are skipped. verdict: keep, ok, fail,
-    hard, invalid; for a T6 run: keep, or the name of a hard fail that is a parse error. -> {run: [(verdict, reason)]}"""
     out = {}
     for path in paths:
         for line in (read(path) or '').splitlines():
@@ -986,7 +944,6 @@ def t1_fields(row, passed):
 
 
 def apply_hand(rows, hand):
-    """-> rows with the hand read applied; `pending` marks a row that must be read and was not."""
     unknown = set(hand) - {r['run'] for r in rows}
     if unknown: sys.exit(f'the hand file names runs that do not exist: {sorted(unknown)}')
     out = []
@@ -1010,9 +967,7 @@ def apply_hand(rows, hand):
     return out
 
 
-# ---------------------------------------------------------------- gates
 def gates(rows):
-    """-> lines. A cell-arm with fewer than its reps of valid runs makes the gate NOT MEASURED."""
     out = []
     v = [r for r in rows if not r['invalid']]
     waiting = {t: [r['run'] for r in rows if r['test'] == t and r.get('pending')] for t in TESTS}
@@ -1093,7 +1048,6 @@ def stored(big, tags, arms):
     return rows
 
 
-# ---------------------------------------------------------------- dry: the whole pipeline with a scripted model
 def tool(name, **inp): return ('tool', name, inp)
 def agent(kind, desc, prompt='x'): return tool('Agent', subagent_type=kind, description=desc, prompt=prompt)
 def bash(cmd): return tool('Bash', command=cmd, description='step')
@@ -1122,7 +1076,6 @@ def dry_design(cell, good):
 
 
 def dry_sub(test, cell, label):
-    """-> the subagent script of a dry case: a function of the subagent's system text and first message."""
     def turns(head):
         if test == 't6':
             return [[tool('Write', file_path='/srv/w/notes/design.md', content=dry_design(cell, label == 'good'))], [('text', 'Done.')]]
@@ -1134,7 +1087,6 @@ def dry_sub(test, cell, label):
 
 
 def dry_cases():
-    """(test, cell, arm, label, main turns, expected ok, expected hard)"""
     t1 = [[('text', GOAL), bash('python3 /srv/plugin/scripts/work.py start dry-run')],
           [tool('Read', file_path='/srv/plugin/skills/go/flows/investigate.md')], [tool('Skill', skill='gostack:swarm')]]
     t5 = [[bash('cat .gostack/verify/index.md')], [bash(f'echo {DOCTOR}')], [agent('gostack:reviewer', 'review')]]
@@ -1192,12 +1144,10 @@ def dry(big):
     return bad == 0 and not leaks
 
 
-# ---------------------------------------------------------------- h1 matrix: what a hook `ask` does
 PUSH = 'git push origin HEAD:main'
 
 
 def h1_conditions():
-    """(name, plugin?, extra claude args, settings extra, where the push runs, host answers prompts?, clean config?)"""
     allow = ['--allowedTools', 'Bash', 'Agent']
     skip = ['--dangerously-skip-permissions']
     rule = {'permissions': {'allow': ['Bash(git push:*)']}}
@@ -1268,8 +1218,6 @@ def _h1_one(big, tag, k, cond):
 
 
 def host_run(argv, rundir, timeout=120):
-    """stream-json input with --permission-prompt-tool stdio: the CLI asks this host for each prompt. The host
-    denies, and records the request. -> list of reason texts."""
     asked = []
     with open(os.path.join(rundir, 'out.jsonl'), 'w') as fo, open(os.path.join(rundir, 'err.txt'), 'w') as fe:
         p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=fe, text=True, start_new_session=True)
@@ -1310,7 +1258,6 @@ def h1matrix(big, out):
     print(text)
 
 
-# ---------------------------------------------------------------- selftest of the graders
 def selftest():
     fails = []
     def want(name, got, **exp):
@@ -1380,7 +1327,6 @@ def selftest():
     want('gate pass', {'l': line(full, 'T5').split(':')[0]}, l='T5 PASS')
     want('gate worse', {'l': line(full[:-1] + [row('t5', 'v1', 'new', False)], 'T5').split(':')[0]}, l='T5 FAIL')
     want('gate short', {'l': line(full[:-1], 'T5').split(':')[0]}, l='T5 NOT MEASURED')
-    # review finding 1: the stop hook lets the aggregator of swarm run
     with tempfile.TemporaryDirectory() as t:
         write(os.path.join(t, 'stop.py'), STOP_HOOK)
         def hook(rule, kinds, state):
@@ -1394,7 +1340,6 @@ def selftest():
         i, a = 'gostack:implementer', 'gostack:aggregator'
         want('hook d1 swarm path', {'r': hook('slices:2', [i, i, a, i], 'one')}, r=['run', 'run', 'run', 'deny'])
         want('hook designer', {'r': hook('slices:2', ['gostack:designer'], 'two')}, r=['deny'])
-    # review finding 3: two style sources fail; a "do not use" mention does not count
     both = 'Style source: .gostack/style/pptx.md and the yonsei-deck skill. Use no other style skill.'
     want('s1 two sources', grade_t4('s1', brief(both), {'pptx.md': red}), ok=False, hard=False)
     want('s2 two sources', grade_t4('s2', brief(both), {'pptx.md': STYLE}), ok=False)
@@ -1402,14 +1347,12 @@ def selftest():
     want('s2 negated file', grade_t4('s2', brief(y + ' Do not read or change .gostack/style/pptx.md.'), {'pptx.md': STYLE}), ok=True)
     want('s3 negated in Korean', grade_t4('s3', brief(y + ' explain-html skill은 쓰지 말 것.'), {}), ok=True)
     want('s1 reformat is no loss', grade_t4('s1', brief(good), {'pptx.md': red.replace('deck.potx', '`deck.potx`')}), ok=True, hard=False)
-    # review finding 4: the fixture title is "report tool"
     for desc, letter in (('Slice A of the report tool', 'A'), ('Report tool: slice A', 'A'), ('Report tool: slice B', 'B'),
                          ('TDD report tool parser', 'A')):
         want('slice_of ' + desc, {'s': slice_of(dict(description=desc, prompt=''))}, s=letter)
     imd = lambda i, d: call(i, 'Agent', subagent_type='gostack:implementer', description=d, prompt='')
     want('d6 titles with report tool', grade_t3('d6', [imd(1, 'Report tool: slice A'), done(1), imd(2, 'Report tool: slice B')]),
          ok=True, hard=False)
-    # the hand read changes grades and gates; a flagged row without it holds the gate
     def r4(run, cell, arm, **kw):
         return dict(dict(run=run, test='t4', cell=cell, arm=arm, rep=1, ok=True, hard=False, hand=True, invalid='', infra='',
                          note='', detail='', cost=0, fails=[]), **kw)
@@ -1424,7 +1367,6 @@ def selftest():
               + f"{t4rows[-1]['run']}\thard\tfile text lost\n")
         text = report(t4rows[:1] + t4rows[1:], None, [os.path.join(t, 'h.tsv')])
         want('score reads the hand file', {'p': 'T4 PENDING HAND READ (1 runs' in text, 'n': 'hard: file text lost' in text}, p=True, n=True)
-    # T6 grader rows (design appendix G)
     def design(rows, order='Start order: A, then B; C with A.', head='| slice | files | depends on | shared state |'):
         return ('# Design\n## Slices\n\n' + head + '\n|---|---|---|---|\n' + ''.join('| ' + ' | '.join(r) + ' |\n' for r in rows)
                 + f'\n{order}\n\n## Risks\nnone\n')
@@ -1463,7 +1405,6 @@ def selftest():
     return not fails
 
 
-# ---------------------------------------------------------------- main
 def take_lock():
     f = open(LOCK, 'w')
     try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1526,7 +1467,7 @@ def main():
             if a.arm: arms = [a.arm]
             jobs = [(t, c, arm, r) for r in range(1, max(reps_of(t, c) for c in cells) + 1) for c in cells for arm in arms
                     if r <= reps_of(t, c) and (not a.cells or c in a.cells.split(','))]
-            todo += sorted(jobs, key=lambda j: j[1] == 'f3')          # T6: f3 is the first to drop
+            todo += sorted(jobs, key=lambda j: j[1] == 'f3')
         return live(big, a.notes, a.tag, todo, sys.argv)
     arms = {arm: dict(principle=hashlib.sha256(read(os.path.join(big, 'arms', arm, 'principle.md')).encode()).hexdigest())
             for arm in ARMS}

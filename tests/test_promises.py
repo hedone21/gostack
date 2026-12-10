@@ -1,9 +1,3 @@
-"""Pin: core promises and script-read formats stay in the file that loads them.
-
-Run: python3 -m unittest discover -s tests -p 'test_*.py'
-A row holds when one of its strings is in the file. A second string is the approved new wording of the same rule.
-The step list format is pinned by GOLDEN in test_flow_steps.py.
-"""
 import unittest
 from pathlib import Path
 
@@ -18,7 +12,6 @@ def skill(name):
 
 
 PROMISES = [
-    # principle.md: main session
     (P, "Sync the goal and the intent with the user as fully as you can before you work."),
     (P, "Ask the user only at a key fork"),
     (P, "Stop and ask before irreversible actions: push, deploy, data deletion, messages to people outside the session."
@@ -45,7 +38,6 @@ PROMISES = [
     (P, "Push only when the user asks."),
     (P, "Say what you skipped and what failed."),
     (P, "watch it with the `gostack:watch` skill in the same turn."),
-    # go: goal sync, flow, dispatch, report
     (GO, "as a `Goal:` line and a `Finish condition:` line."),
     (GO, "`Missing: <items>` or `Missing: none`"),
     (GO, "Your own default does not fill a missing item."),
@@ -72,7 +64,6 @@ PROMISES = [
     (GO, "Write the report to `<notes>/summary.md`."),
     (GO, "do not run `end`"),
     (GO, "Do not delete these folders yourself."),
-    # flows
     (FLOW + "diagnose.md", "For a bug, the repro is the first failing test."),
     (FLOW + "experiment.md", "gostack deletes raw data in <big> at the end of each task"),
     (FLOW + "experiment.md", "Commit it before the first result of this experiment is read."),
@@ -116,7 +107,6 @@ PROMISES = [
     (FLOW + "feature.md", "The main session creates the branches."),
     (FLOW + "feature.md", "send the design back to the designer once.", "goes back to the designer once"),
     (FLOW + "feature.md", "report to the user."),
-    # skills
     (skill("review"), "send the output to the agent that made the work, as a FAIL"),
     (skill("review"), "The change touches a risk area: concurrency, numerical accuracy, security, data deletion, public API."),
     (skill("review"), "FAIL: follow the failure steps in principle.md section 4."),
@@ -147,7 +137,6 @@ PROMISES = [
     (skill("verify-notes"), "Do not edit CLAUDE.md."),
     (skill("audit"), "`^[0-9a-f-]{4,36}$`"),
     (skill("audit"), "Any other argument: do not run anything."),
-    # agents: they do not see principle.md, so each file holds its own promises
     (DES, "You design. You do not write production code."),
     (DES, "list the adversarial cases as concrete tests"),
     (DES, "`one part`"),
@@ -180,7 +169,6 @@ PROMISES = [
     (AGG, "A result without the evidence its brief asked for is a gap, not a pass."),
     (AGG, "Do not settle a conflict by majority vote."),
     ("agents/analyst.md", "You find the cause. You do not fix it."),
-    # script output that replaces instruction text (go no longer needs to repeat it)
     ("scripts/work.py", "A repo inside big is deleted with it"),
     ("scripts/work.py", "notes keeps only the files named summary*"),
 ]

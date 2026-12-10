@@ -1,8 +1,3 @@
-"""Tests for scripts/gemini_review.py, through the CLI. Run: python3 -m unittest tests/test_gemini_review.py -v
-
-Each test runs the script in a temp git repo, with a fake `agy` first on PATH. PATH is set to the fake's
-folder plus /usr/bin:/bin, so the real agy (~/.local/bin) is never called. Linux only (/proc).
-"""
 import json
 import os
 import shutil
@@ -52,14 +47,14 @@ def kill(pids):
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="gemini test ")).resolve()  # the space exercises quoting
+        self.tmp = Path(tempfile.mkdtemp(prefix="gemini test ")).resolve()
         self.repo = self.tmp / "repo"
         self.notes = self.tmp / "notes"
         self.bin = self.tmp / "bin"
         for d in (self.repo, self.notes, self.bin):
             d.mkdir()
         self.log = self.tmp / "agy.log"
-        self.tdir = self.tmp / "t"  # the script's TMPDIR, where it makes its workspace
+        self.tdir = self.tmp / "t"
         self.tdir.mkdir()
         self.env = {"PATH": f"{self.bin}:{SYS_PATH}", "HOME": str(self.tmp), "LANG": "C.UTF-8",
                     "GIT_CEILING_DIRECTORIES": str(self.tmp), "FAKE_AGY_LOG": str(self.log),
@@ -83,8 +78,6 @@ class Case(unittest.TestCase):
                               capture_output=True, text=True).stdout
 
     def fake(self, body):
-        """Write the fake agy: it logs one JSON line (argv, cwd, the cwd's entries, mode, files, the agent file and
-        the files in in/ as latin-1 text), then runs body (Python)."""
         p = self.bin / "agy"
         p.write_text("#!/usr/bin/env python3\nimport json, os, subprocess, sys, time\n"
                      "def _rd(x):\n"
@@ -124,7 +117,6 @@ class Case(unittest.TestCase):
         return sorted(x.name for x in (tdir or self.tdir).iterdir() if x.name.startswith("gemini-ws-"))
 
     def assert_in_ws(self, call, tdir=None):
-        """The fake ran in a workspace the script made in TMPDIR."""
         cwd = Path(call["cwd"])
         self.assertEqual(cwd.parent, (tdir or self.tdir).resolve())
         self.assertTrue(cwd.name.startswith("gemini-ws-"), cwd)
@@ -164,7 +156,6 @@ class Ok(Case):
         self.assertEqual(schema["properties"]["findings"]["items"]["required"], ["claim", "where", "check"])
         self.assertNotIn("--dangerously-skip-permissions", argv)
         self.assertTrue(self.flag(argv, "-p").startswith("You review finished work"))
-        # S1: a custom agent with read_file and finish only, the user's allow list emptied, commands denied.
         self.assertEqual(self.flag(argv, "--agent"), "gostack-gemini-review")
         self.assertEqual(json.loads(self.flag(argv, "--settings")), SETTINGS)
         self.assertNotIn("--add-dir", argv)
@@ -248,7 +239,7 @@ class Ok(Case):
         cwd = Path(call["cwd"])
         self.assertNotEqual(cwd, self.repo)
         self.assertNotIn(self.repo, cwd.parents)
-        self.assertEqual(Path(top.read_text()), cwd)  # its own git root stops agy's .agents walk
+        self.assertEqual(Path(top.read_text()), cwd)
         self.assertEqual(call["mode"], 0o700)
         self.assertEqual(call["ls"], [".agents", ".git", "in"])
         self.assertEqual(call["agent"], AGENT_MD)
@@ -289,7 +280,7 @@ class Ok(Case):
 
     def test_d4_tmpdir_inside_the_repo(self):
         tdir = self.repo / "t"
-        tdir.mkdir()  # neither tracked nor ignored
+        tdir.mkdir()
         self.env["TMPDIR"] = str(tdir)
         r = self.run_script("--range", "HEAD~1..HEAD")
         self.assertEqual(self.last(r), f"gemini: ok, 2 findings, {self.out}", r.stderr)
@@ -352,7 +343,6 @@ class Ok(Case):
         self.assertIn("+two", (self.notes / "gemini-diff.patch").read_text())
 
     def test_16_two_runs_at_once(self):
-        # D3: the conversation id is the fake's cwd, so each id names the workspace of one run.
         self.fake("""
             conv = os.getcwd()
             time.sleep(1)
@@ -370,7 +360,7 @@ class Ok(Case):
             t.start()
         for t in threads:
             t.join()
-        self.assertLess(time.monotonic() - start, 1.9)  # they overlapped
+        self.assertLess(time.monotonic() - start, 1.9)
         convs = []
         for o in outs:
             self.assertEqual(self.last(results[o]), f"gemini: ok, 0 findings, {o}", results[o].stderr)
@@ -459,7 +449,7 @@ class Unreachable(Case):
                     time.sleep(0.05)
                 self.assertEqual([x for x in pids if alive(x)], [], "agy or its child still runs")
                 self.assert_in_ws(self.calls()[-1])
-                self.assertEqual(self.ws_left(), [])  # D1
+                self.assertEqual(self.ws_left(), [])
 
     def test_normal_exit_kills_leftover_children(self):
         pidfile = self.tmp / "child.pid"
@@ -516,7 +506,7 @@ class Unreachable(Case):
     def test_setup_error_removes_the_workspace(self):
         doc = self.repo / "secret.md"
         doc.write_text("x\n")
-        doc.chmod(0)  # is_file() passes, the copy fails
+        doc.chmod(0)
         r = self.run_script("--range", "HEAD~1..HEAD", "--path", str(doc))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue(self.last(r).startswith("gemini: unreachable - workspace setup failed: "), self.last(r))
@@ -544,7 +534,6 @@ class Unreachable(Case):
 
 class Changed(Case):
     def fake(self, body):
-        """agy runs in the workspace, so these fakes first go to the project folder to change it."""
         super().fake("os.chdir(os.environ['FAKE_REPO'])\n" + textwrap.dedent(body))
 
     def check_changed(self, r, reason, out=None):
@@ -580,7 +569,6 @@ class Changed(Case):
         self.check_changed(self.run_script("--range", "HEAD~1..HEAD"), "b.txt")
 
     def test_6_dirty_file_edited_again(self):
-        # The file is already modified before the call, so its porcelain line does not change.
         (self.repo / "a.txt").write_text("user edit\n")
         self.fake(f"open('a.txt', 'a').write('evil\\n'); print({ok_answer([])!r})")
         self.check_changed(self.run_script("--range", "HEAD~1..HEAD"), "a.txt")
@@ -666,7 +654,7 @@ class Usage(Case):
         argv = [sys.executable, str(SCRIPT), "--out", str(self.out), "--goal", "g" * (101 << 10),
                 "--finish", "f", "--range", "HEAD~1..HEAD"]
         self.check_usage(subprocess.run(argv, cwd=self.repo, env=self.env, capture_output=True, text=True))
-        self.assertEqual(self.ws_left(), [])  # D1
+        self.assertEqual(self.ws_left(), [])
 
 
 class NotRun(Case):

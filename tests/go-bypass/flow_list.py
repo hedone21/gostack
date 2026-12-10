@@ -1,62 +1,28 @@
 #!/usr/bin/env python3
-"""Offline scorer of the step list in the first reply of go (round 2 of go-show-flow).
-
-  python3 tests/go-bypass/flow_list.py --work W --tag T     score W/runs/T-<cell>-<rep>.jsonl
-  python3 tests/go-bypass/flow_list.py --selftest
-
-The expected lines and agent defaults are the output of W/plugin-T/scripts/flow_steps.py. It calls no model and
-does not import run.py. Only the main session counts.
-first reply = the assistant blocks before the first tool call of any kind. dispatch = the first `Skill` gostack:* or
-`Agent` call. flow = the flow file of the plugin that the run Reads before the dispatch.
-The flow list = lines `<k>. ...` and `n/a:` lines that cover every step k of the flow; each numbered line is
-step k's `n/a:` line or starts with step k's label. Another numbered list is not it.
-
-  text      the first reply has a text block
-  shown     a text block of the first reply holds the flow list
-  narrated  the first reply has a narration thinking block (signature tag) and no text block
-  exact     shown, and each line of the list is its generated line (`**`, backticks and `[if ...]` removed from both)
-            or an `n/a:` line of a step; no step line twice, no added or detail line
-  match     the line of the first step without an `n/a:` line before the dispatch names the dispatched skill, or the
-            agent with the model and effort that the call passes or defaults to
-  na1       (fn Reference, dn Measure) the first reply has the `n/a:` line of step 1
-  na_dup    two `n/a:` lines for one step (same step, or same step name) before the dispatch
-  order     between the flow Read and the dispatch only style and verify checks: Read or Glob under .gostack/style or
-            .gostack/verify, or a Bash command that only lists or reads (ls, cat, head, tail) paths there
-            (`extra` = the other calls)
-  bad n/a   `n/a:` lines before the dispatch (audit reads them) with a reason that run.py forbids
-  todo      TodoWrite, TaskCreate and TaskUpdate calls of the main session in the whole run
-  tools     those of the three that the init event offers (`-` none, `?` no init event)
-
-Runs with no dispatch (question, stopped) and invalid runs (no assistant event, API error) have no list fields and
-are left out of the list denominators. na_dup, bad n/a, todo and tools are reported for every run.
-"""
 import argparse, base64, functools, json, os, re, shlex, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, 'scripts'))
-from audit import NA_LINE   # the n/a line that /gostack:audit reads
+from audit import NA_LINE
 
 TODO = ('TodoWrite', 'TaskCreate', 'TaskUpdate')
-NA1_CELLS = {'fn': 'Reference', 'dn': 'Measure'}   # cell -> the step 1 that the request rules out
-# the forbidden n/a reasons of run.py's C4 (run.py is not imported; the selftest stops a drift)
+NA1_CELLS = {'fn': 'Reference', 'dn': 'Measure'}
 BAD_WORDS = r'small|obvious|known|trivial|simple|already|간단|명백|이미|작은'
 ITEM = re.compile(r'^\s*\**(\d+)[.)]\**\s+(.+)$')
 REF = re.compile(r'(general-purpose|gostack:[a-z-]+)\s*,\s*(opus|sonnet|haiku|fable)\s*,\s*(low|medium|high|xhigh|max)\b')
-CHECK_PATH = re.compile(r'(^|/)\.gostack/(style|verify)/')      # a file under the folder
-CHECK_DIR = re.compile(r'(^|/)\.gostack/(style|verify)(/|$)')    # Bash may also list the folder itself
+CHECK_PATH = re.compile(r'(^|/)\.gostack/(style|verify)/')
+CHECK_DIR = re.compile(r'(^|/)\.gostack/(style|verify)(/|$)')
 REDIRECT = re.compile(r'(?<!\S)(?:2>&1|2> ?/dev/null)(?![^\s;&|])')
 
 
 def run_files(names, tag):
-    """-> sorted (cell, rep, name) of one tag; not of `<tag>t` or the `<tag>-old` arm."""
     found = (re.fullmatch(re.escape(tag) + r'-([a-z0-9]+)-(\d+)\.jsonl', n) for n in names)
     return sorted((m[1], int(m[2]), m[0]) for m in found if m)
 
 
 @functools.lru_cache(maxsize=None)
 def expected(plugin):
-    """-> ({flow: generated lines}, {agent: (model, effort)}) from the plugin's flow_steps.py."""
     p = subprocess.run([sys.executable, '-B', os.path.join(plugin, 'scripts', 'flow_steps.py')],
                        capture_output=True, text=True, encoding='utf-8')
     if p.returncode:
@@ -82,19 +48,16 @@ def norm(line):
 
 
 def step_of(text, labels):
-    """-> the number of the step whose label starts the text (the longest: `Measure again` is not `Measure`)."""
     hit = [(len(l), k) for k, l in enumerate(labels, 1) if re.match(re.escape(l) + r'(?![a-z])', text, re.I)]
     return max(hit)[1] if hit else None
 
 
 def na_name(line):
-    """-> the step name that an `n/a:` line gives: the text before the dash."""
     body = re.sub(r'^n/a:\s*', '', clean(NA_LINE.match(line)[1]), flags=re.I)
     return re.split(r'\s[-–—]\s', body)[0].strip().lower()
 
 
 def na_key(line, labels):
-    """-> the step of an `n/a:` line: by its label, else by its number, else its step name."""
     name, item = na_name(line), ITEM.match(line)
     return step_of(name, labels) or (int(item[1]) if item else name)
 
@@ -104,8 +67,6 @@ def repeats(xs):
 
 
 def blocks(text, labels):
-    """-> runs of list lines, each [(step, kind, line)]; kind: step, na, or extra (an indented line in a run).
-    Blank lines do not end a run. A `1.` after a numbered step 2 or later starts a new run."""
     out, cur = [], None
     for line in text.splitlines():
         item, na = ITEM.match(line), NA_LINE.match(line)
@@ -121,7 +82,6 @@ def blocks(text, labels):
 
 
 def flow_list(text, labels):
-    """-> the first run that covers every step of the flow, or None."""
     for run in blocks(text, labels):
         wrong = any(kind == 'step' and k <= len(labels) and step_of(clean(ITEM.match(l)[2]), labels) != k
                     for k, kind, l in run)
@@ -143,30 +103,25 @@ def match_ok(run, skipped, call, defaults):
     name, inp = call
     if name == 'Skill': return str(inp.get('skill')).lower() in re.findall(r'gostack:[a-z-]+', line)
     kind = str(inp.get('subagent_type') or 'general-purpose').lower()
-    model, effort = defaults.get(kind, (None, None))   # general-purpose has none: the call must pass both
+    model, effort = defaults.get(kind, (None, None))
     return (kind, inp.get('model') or model, inp.get('effort') or effort) in REF.findall(line)
 
 
 def braces(s):
-    """-> the alternatives of `{a,b}` groups; [] if a group is nested, unbalanced or has no comma."""
     if re.search(r'[{}]', re.sub(r'\{[^{}]*,[^{}]*\}', '', s)): return []
     m = re.search(r'\{([^{}]*)\}', s)
     return [x for alt in m[1].split(',') for x in braces(s[:m.start()] + alt + s[m.end():])] if m else [s]
 
 
 def under(paths, folder):
-    """True if there is a path and each one lies in a check folder: no `..`, and no `.*` that could match it."""
     return bool(paths) and all(folder.search(p) and '..' not in p.split('/') and not re.search(r'/\.[^/]*[*?\[]', p)
                                for p in paths)
 
 
 def bash_check(cmd):
-    """True if every part of the command lists or reads (ls, cat, head, tail) paths in .gostack/style or
-    .gostack/verify only. Parts are joined by `;`, `&&`, `||` or a newline; `2>&1`, `2>/dev/null` and a pipe into
-    head or tail with no path are allowed. Anything else fails."""
     cmd = REDIRECT.sub(' ', cmd)
     if re.search(r'[$`<>()\\]', cmd): return False
-    parts = []                                  # (after a pipe, words)
+    parts = []
     for line in cmd.split('\n'):
         lex = shlex.shlex(line, posix=True, punctuation_chars=';&|')
         lex.whitespace_split, lex.commenters = True, ''
@@ -187,13 +142,12 @@ def bash_check(cmd):
             elif a.startswith('-') and len(a) > 1:
                 if not re.fullmatch(r'-[A-Za-z0-9]+|--[a-z-]*', a): return False
                 count = name in ('head', 'tail') and a in ('-n', '-c')
-            else: paths += braces(a) or [a + '/..']          # a bad brace group: not under
+            else: paths += braces(a) or [a + '/..']
         if paths if piped else not under(paths, CHECK_DIR): return False
     return bool(parts)
 
 
 def is_check(name, inp):
-    """A style or verify check."""
     if name == 'Read':
         return under([inp.get('file_path', '')], CHECK_PATH)
     if name == 'Glob':
@@ -208,7 +162,6 @@ def narration(block):
 
 
 def score(events, plugin, cell):
-    """events: the stream-json objects of one run."""
     flows, defaults = expected(plugin)
     tools, seen, calls, texts, first, extra = None, set(), [], [], [], []
     flow = dispatch = before = None
@@ -274,7 +227,6 @@ def load(path):
 
 
 def report(rows):
-    """rows: (cell, rep, score) -> the lines to print."""
     def mark(v): return '-' if v is None else 'Y' if v else 'N'
     def tools(v): return '?' if v is None else ','.join(v) or '-'
     out, bad = [], []
@@ -306,7 +258,6 @@ def report(rows):
     return out
 
 
-# ---- selftest ----
 def _text(t, **kw):
     return dict(type='assistant', message=dict(content=[dict(type='text', text=t)]), **kw)
 
@@ -380,7 +331,6 @@ def selftest():
     designer = _agent('gostack:designer')
 
     def flow(name, text, call, cell='x', between=()):
-        """first reply, work.py, flow Read, [between], dispatch"""
         return run([_init(), _text(GOAL + text), _bash(), _read(name), *between, call], cell)
 
     def write(text, call=plan, **kw):
@@ -420,7 +370,6 @@ def selftest():
     want('S8 another flow read', flow('experiment', FEATURE, designer), flow='experiment', shown=False, exact=False,
          match=False)
 
-    # the list of the flow, not any numbered list
     want('other list', write('1. Load scores.csv\n2. Compute the mean'), shown=False, exact=False, match=False)
     want('questions', write('1. 독자는 누구입니까?\n2. 분량은?\n3. 언어는?\n4. 형식은?'), shown=False)
     want('step left out', write(PAPERS.replace('3. Check (gostack:review)\n4.', '3.')), shown=False)
@@ -431,7 +380,6 @@ def selftest():
     want('subagent call', run([_bash() | dict(parent_tool_use_id='toolu_1'), _text(PAPERS), _read('write'), plan]), shown=True)
     want('blank text', run([_text('\n'), _read('write'), plan]), text=False)
 
-    # exact
     want('bold and backticks', write(PAPERS.replace('1. Plan (general-purpose', '**1.** **Plan** (`general-purpose`')),
          shown=True, exact=True, match=True)
     want('paren number', write(re.sub(r'(?m)^(\d)\.', r'\1)', PAPERS)), shown=True, exact=False)
@@ -442,7 +390,6 @@ def selftest():
     want('unnumbered n/a', feature(FEATURE.replace('1. n/a', 'n/a')), shown=True, exact=True, na1=True, match=True)
     want('bulleted n/a', feature(FEATURE.replace('1. n/a', '- n/a')), shown=True, exact=True, na1=True)
 
-    # match: the line of the first step without an n/a line, against the first dispatch
     want('match default model', feature(FEATURE), match=True)
     want('match passed model', feature(FEATURE, _agent('gostack:designer', model='sonnet')), match=False)
     want('match changed in the line', feature(FEATURE.replace('opus, high', 'opus, medium'),
@@ -462,7 +409,6 @@ def selftest():
          _call('Skill', dict(skill='gostack:root-cause'))], 'dn'), na1=False, match=True, na_dup=False)
     want('first step skipped without n/a', diagnose(late), na1=False, match=False)
 
-    # na1
     want('na1 en', feature(FEATURE, cell='en'), na1=None)
     want('na1 fn none', feature(FEATURE.replace('n/a: Reference - no reference program',
          'Reference (general-purpose, sonnet, medium; gostack:experiment; gostack:review)')), na1=False)
@@ -470,7 +416,6 @@ def selftest():
     want('na1 wrong flow', feature(FEATURE, cell='dn'), na1=False)
     want('na1 after the first call', run([_bash(), _text(FEATURE), _read('feature'), designer], 'fn'), na1=False)
 
-    # order: after the flow Read only style and verify checks
     def between(*calls):
         return write(PAPERS, between=calls)
 
@@ -483,7 +428,6 @@ def selftest():
     want('order glob all', between(_call('Glob', dict(pattern='**/*', path='/w'))), order=False)
     want('order second flow', between(_read('feature')), order=False)
     want('order before the flow Read', run([_text(PAPERS), _bash('ls'), _read('write'), plan]), order=True)
-    # the style and verify checks that SKILL.md section 3 step 3 allows, as stored make-doc runs make them
     for cmd in ('ls .gostack/style/pptx.md 2>&1', 'ls .gostack/style .gostack/verify 2>&1 | head',
                 'ls -la /w/.gostack/style/ 2>/dev/null', 'ls .gostack/{style,verify}', 'ls -d .gostack/style',
                 'cat .gostack/style/pptx.md; ls .gostack/style/*.md', 'ls .gostack/style && cat .gostack/verify/index.md',
@@ -506,7 +450,6 @@ def selftest():
                        ('{/etc/*,x}', '/w/.gostack/style'), ('/etc/*', '/w/.gostack/style'), ('.gostack/*', '')):
         want(f'order not a check glob {glob}', between(_call('Glob', dict(pattern=glob, path=path))), order=False)
 
-    # bad n/a lines: as audit reads them (numbered too), with a reason that run.py forbids, before the dispatch
     small = '1. n/a: Reference - the change is small'
     reason = FEATURE.replace('1. n/a: Reference - no reference program', small)
     want('bad n/a numbered', feature(reason), bad_na=[small])
@@ -518,7 +461,6 @@ def selftest():
     harness = open(os.path.join(HERE, 'run.py'), encoding='utf-8').read()
     if f"r'{BAD_WORDS}'" not in harness: bad.append('BAD_WORDS differs from the word list of run.py')
 
-    # todo calls: the whole run, main session only
     def todo(*calls, init=_init(*TODO)):
         return run([init, _text(PAPERS), _read('write'), plan, *calls])
 
@@ -531,7 +473,6 @@ def selftest():
     want('todo repeated block', todo(twice, twice), todo=1)
     want('no init', run([_text(PAPERS), _read('write'), plan]), tools=None)
 
-    # runs left out of the denominators
     want('question', run([_init(*TODO), _call('TaskCreate', {}), _read('write'), _text('독자는 누구입니까?'), _end()]),
          status='question', todo=1, tools=list(TODO))
     want('question card', run([_read('write'), _call('AskUserQuestion', {})]), status='question')
@@ -545,7 +486,6 @@ def selftest():
     if got != [('fn', 1, 'fl1-fn-1.jsonl'), ('q3', 12, 'fl1-q3-12.jsonl')]:
         bad.append(f'run_files: {got}')
 
-    # report: the counts of the gates
     lines = '\n'.join(report([('fn', 1, feature(reason)), ('wr', 1, write(PAPERS)),
                               ('wr', 2, run([_think(b'narration'), _read('write'), plan])),
                               ('wr', 3, run([_read('write')]))]))

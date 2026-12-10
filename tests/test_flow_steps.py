@@ -1,4 +1,3 @@
-"""Tests for scripts/flow_steps.py. Run: python3 -m unittest discover -s tests -p 'test_*.py'"""
 import re
 import shutil
 import subprocess
@@ -10,7 +9,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "flow_steps.py"
 
-# A flow edit that changes a list must change this pin in the same commit.
 GOLDEN = """\
 diagnose.md
 1. Measure (gostack:experiment; gostack:review) [if the problem is a measured number]
@@ -79,7 +77,6 @@ class TestRepoFlows(unittest.TestCase):
         self.assertEqual(r.stdout, GOLDEN)
 
     def test_investigate_draft_is_kept_by_end(self):
-        # `work.py end` keeps only the files in <notes> named summary*.
         text = (ROOT / "skills" / "go" / "flows" / "investigate.md").read_text()
         steps = dict(re.findall(r"^(\d+)\. (.*)$", text, re.M))
         path = re.search(r"`(<notes>/[^`]+)`", steps["3"])

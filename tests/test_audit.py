@@ -1,4 +1,3 @@
-"""Tests for scripts/audit.py. Run: python3 -m unittest discover -s tests -p 'test_*.py'"""
 import importlib.util
 import json
 import os
@@ -41,14 +40,12 @@ def msg(n, mid, text="x", model=SUB, stop="end_turn", out=1, inp=1):
 
 
 def write_session(folder, sid, main, agents=(), extra_lines=()):
-    """agents: (name, agentType or None, description, records)"""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{sid}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in main))
     sub = folder / sid / "subagents"
     for i, (name, typ, desc, recs) in enumerate(agents):
         sub.mkdir(parents=True, exist_ok=True)
-        # make start order follow the list order
         recs = [dict(r, timestamp=f"2026-12-02T06:{i:02d}:00.000Z") if j == 0 else r for j, r in enumerate(recs)]
         (sub / f"agent-{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
         if typ:
@@ -66,7 +63,6 @@ class DataTests(unittest.TestCase):
         return sum(c[key] for (role, _m), c in self.audit.tokens.items() if role == "main")
 
     def test_split_message_counted_once(self):
-        # m1 (two records, one message) + m2 + m3 + m4
         self.assertEqual(self.main_total("input"), 2 + 3 + 1 + 4)
         self.assertEqual(self.main_total("output"), 10 + 7 + 4 + 6)
         self.assertEqual(self.main_total("cache_read"), 1000 + 20 + 5 + 7)
@@ -77,8 +73,8 @@ class DataTests(unittest.TestCase):
         self.assertNotIn("from brief", " ".join(self.audit.skipped))
 
     def test_cache_write_split(self):
-        self.assertEqual(self.main_total("cache_write_1h"), 100)  # m1 only
-        self.assertEqual(self.main_total("cache_write_5m"), 50)   # m2, no cache_creation dict
+        self.assertEqual(self.main_total("cache_write_1h"), 100)
+        self.assertEqual(self.main_total("cache_write_5m"), 50)
 
     def test_advisor_tokens_separate(self):
         adv = self.audit.tokens[("advisor", "claude-fable-5-2")]
@@ -157,7 +153,6 @@ class DataTests(unittest.TestCase):
         self.assertTrue(head[0].startswith("gostack audit  11111111  2026-12-02 04:00 UTC"), head[0])
 
     def test_cache_write_sums_all_iterations(self):
-        # an advisor call in the middle: the top-level dict holds the first iteration only
         u = {"input_tokens": 1, "output_tokens": 1, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 300,
              "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 100},
              "iterations": [{"type": "message", "cache_creation_input_tokens": 100},
@@ -323,7 +318,6 @@ class FindTests(unittest.TestCase):
         self.assertIn("pass a session id or a .jsonl path", r.stdout)
 
     def test_argument_from_stdin(self):
-        # the skill passes the user's argument on stdin, so the shell never parses it
         env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.root))
         f = self.put(self.root / "projects" / "-p", S1_ID + ".jsonl")
         ok = subprocess.run([sys.executable, str(SCRIPT), "-"], input="11111111\n", capture_output=True,
@@ -335,7 +329,7 @@ class FindTests(unittest.TestCase):
         self.assertFalse((self.cwd / "pwned").exists())
         empty = subprocess.run([sys.executable, str(SCRIPT), "-"], input="\n", capture_output=True,
                                text=True, cwd=self.cwd, env=env)
-        self.assertEqual(empty.returncode, 1)  # no transcript in the project folder
+        self.assertEqual(empty.returncode, 1)
         self.assertTrue(f.exists())
 
 
@@ -350,8 +344,6 @@ class SkillTests(unittest.TestCase):
         text = (ROOT / "skills" / "audit" / "SKILL.md").read_text()
         self.assertRegex(text, r"(?m)^disable-model-invocation: true$")
         self.assertNotRegex(text, r"allowed-tools: Bash\(python3:\*\)")
-        # the user argument must never be spliced into a shell command: no heredoc, and
-        # $ARGUMENTS only in prose outside the `!` block
         self.assertNotIn("<<", text)
         blocks = re.findall(r"```!\n(.*?)```", text, re.S) + re.findall(r"!`([^`]*)`", text)
         self.assertTrue(blocks)

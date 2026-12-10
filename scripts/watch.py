@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Report the end of a job that keeps running after the command that started it returns.
-
-  watch.py start --max D [--stall D] [--every S] LOG -- CMD [ARG...]
-  watch.py follow --alive CMD --ok CMD --max D [--progress CMD [--stall D]] [--every S] [--grace D]
-
-start runs CMD detached, with its output in LOG and its exit code in LOG.exit, and prints the follow line.
-follow probes a job until it can say OK, FAIL, STALL, LOST, or RUNNING. It never parents or stops the job.
-D and S are <number>[s|m|h]. Design: .gostack/exp-notify/design.md. Standard library only.
-"""
 import argparse
 import os
 import re
@@ -36,7 +27,6 @@ class Parser(argparse.ArgumentParser):
 
 
 def duration(text):
-    """Check a duration and keep its text, which the follow line and the state lines repeat."""
     if not re.fullmatch(r"\d+(\.\d+)?[smh]?", text):
         raise argparse.ArgumentTypeError(f"bad duration {text!r}")
     return text
@@ -60,8 +50,6 @@ def tail(text):
 
 
 def probe(cmd, limit):
-    """Run a probe. Return (0 or 1, stdout, ""), or (None, "", reason) on a probe error."""
-    # Files, not pipes: a child that the probe leaves behind cannot hold the watcher.
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
             code = subprocess.run(["/bin/sh", "-c", cmd], stdin=subprocess.DEVNULL, stdout=out, stderr=err,
@@ -84,7 +72,6 @@ def follow(a, again):
 
     def ask(cmd):
         nonlocal error
-        # No probe runs far past the deadline.
         left = limit - (time.monotonic() - began)
         code, out, reason = probe(cmd, min(PROBE_SECONDS, max(left, 1)))
         error = reason or error
@@ -94,15 +81,15 @@ def follow(a, again):
     limit, every, grace = seconds(a.max), seconds(a.every), seconds(a.grace)
     began = changed = time.monotonic()
     ended = False
-    failing = None  # since when --ok has answered 1 without a break
-    failed = None  # output of the last --ok that answered 1
-    seen = None  # last answer of --progress
+    failing = None
+    failed = None
+    seen = None
     errors = 0
     while True:
         error = ""
         if not ended:
             alive, _ = ask(a.alive)
-            ended = alive == 1  # sticky: a reused pid cannot undo it
+            ended = alive == 1
         if ended:
             code, out = ask(a.ok)
             now = time.monotonic()
@@ -111,7 +98,7 @@ def follow(a, again):
             if code == 1:
                 failing = failing or now
                 failed = tail(out)
-                if now - failing >= grace:  # the end record may come after the pid is gone
+                if now - failing >= grace:
                     return report("FAIL", f"after {span(now - began)}; ok: {failed}")
             else:
                 failing = None
@@ -127,12 +114,12 @@ def follow(a, again):
         errors = errors + 1 if error else 0
         now = time.monotonic()
         over = now - began >= limit
-        if over and failed is not None:  # the deadline ends the grace
+        if over and failed is not None:
             return report("FAIL", f"after {span(now - began)}; ok: {failed}")
         if errors == LOST_TICKS:
             return report("LOST", f"probe failed {LOST_TICKS} times: {error}")
         if over:
-            if ended:  # never RUNNING
+            if ended:
                 return report("LOST", f"job ended, no answer from --ok by {a.max}: {error}")
             last = f"; last progress {span(now - changed)} ago" if a.progress else ""
             return report("RUNNING", f"after {a.max}{last}")
@@ -142,7 +129,6 @@ def follow(a, again):
 def start(a, command):
     log = os.path.abspath(a.log)
     record = log + ".exit"
-    # An old file could hold an old end record.
     if os.path.lexists(record):
         usage(f"{record} exists")
     try:
@@ -152,7 +138,6 @@ def start(a, command):
     pid = subprocess.Popen([sys.executable, SELF, "_run", log, "--", *command], start_new_session=True,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
     ok = f'c=$(cat {shlex.quote(record)} 2>/dev/null); echo "exit=${{c:-none}}"; test "$c" = 0'
-    # The runner writes LOG.exit before its pid ends, so no grace.
     args = [SELF, "follow", "--alive", f"kill -0 {pid}", "--ok", ok, "--progress", f"wc -c < {shlex.quote(log)}",
             "--grace", "0"]
     for name, value in (("--stall", a.stall), ("--max", a.max), ("--every", a.every)):
@@ -163,7 +148,6 @@ def start(a, command):
 
 
 def run(log, command):
-    """The runner that start leaves behind: run CMD, forward a stop signal to its group, record its exit code."""
     child = None
     early = []
 
@@ -174,13 +158,12 @@ def run(log, command):
         try:
             os.killpg(child.pid, sig)
         except OSError:
-            pass  # the group is gone
+            pass
 
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, forward)
     with open(log, "ab") as out:
         try:
-            # preexec_fn, not process_group=: that needs Python 3.11. A buffered Python job would look stalled.
             child = subprocess.Popen(command, stdout=out, stderr=out, preexec_fn=os.setpgrp,
                                      env={**os.environ, "PYTHONUNBUFFERED": "1"})
         except OSError as e:
@@ -197,7 +180,7 @@ def run(log, command):
 
 
 def main(argv):
-    if argv[:1] == ["_run"]:  # internal: _run LOG -- CMD...
+    if argv[:1] == ["_run"]:
         return run(argv[1], argv[3:])
     parser = Parser(prog="watch.py", allow_abbrev=False)
     modes = parser.add_subparsers(dest="mode", required=True)

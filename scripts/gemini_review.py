@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""Final review of a go task by Gemini 4 Neon through the agy CLI. Standard library only.
-
-  gemini_review.py --out FILE --goal TEXT --finish TEXT [--range A..B] [--path FILE]... [--timeout 960]
-
-One of --range / --path is required. Run from the project folder. Writes FILE (JSON) and prints one last line:
-  gemini: ok, <n> findings, <out>   exit 0
-  gemini: unreachable - <reason>    exit 0
-  gemini: not run - <reason>        exit 0
-  gemini: changed files - <paths>   exit 1   (the project changed during the call)
-  gemini: usage - <reason>          exit 2
-agy runs as a custom agent whose only tools are read_file and finish, in a throwaway folder that holds copies of the
-inputs; the script also checks that no project file changed during the call (git-ignored and outside files are not
-checked).
-"""
+"""Final review of a go task by Gemini 4 Neon through the agy CLI. Standard library only."""
 import argparse
 import hashlib
 import json
@@ -25,7 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-MODEL = "gemini-4-neon-high"  # the one place to change the model
+MODEL = "gemini-4-neon-high"
 MAX_DIFF = 1 << 20
 MAX_PROMPT = 100 << 10
 SCHEMA = {"type": "object", "required": ["findings"], "properties": {"findings": {"type": "array", "items": {
@@ -91,7 +78,6 @@ def resolve_range(spec, cwd):
 
 
 def write_file(path, data):
-    """Write bytes atomically: a temp file in the same folder, then os.replace (a symlink is replaced, not followed)."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
         with os.fdopen(fd, "wb") as f:
@@ -123,7 +109,6 @@ def sha256(path):
 
 
 def porcelain_paths(raw):
-    """Paths named by `git status --porcelain=v1 -z` (a rename adds its source path)."""
     paths, items, i = [], raw.split(b"\0"), 0
     while i < len(items):
         item = items[i]
@@ -139,7 +124,6 @@ def porcelain_paths(raw):
 
 
 def snapshot(cwd, paths):
-    """(HEAD or "", porcelain bytes or b"", {path: sha256}) for the --path files and every file git calls dirty."""
     head, status, hashes = "", b"", {}
     if git(["rev-parse", "--is-inside-work-tree"], cwd, check=False).returncode == 0:
         r = git(["rev-parse", "--verify", "--quiet", "HEAD"], cwd, check=False)
@@ -154,7 +138,6 @@ def snapshot(cwd, paths):
 
 
 def changed(before, after, cwd):
-    """Paths that differ between two snapshots, sorted; "HEAD" if HEAD moved and the diff names no path."""
     found = set()
     hb, ha = before[2], after[2]
     found |= {p for p in hb.keys() | ha.keys() if hb.get(p, "absent") != ha.get(p, "absent")}
@@ -170,8 +153,6 @@ def changed(before, after, cwd):
 
 
 def make_workspace(files):
-    """(W, [(copy, original)]): a new private folder in TMPDIR with its own git root (it stops agy's search for
-    .agents), the agent file, and a copy of each input in W/in. On any error W is removed and the error raised."""
     w = Path(tempfile.mkdtemp(prefix="gemini-ws-")).resolve()
     try:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -194,7 +175,6 @@ def make_workspace(files):
 
 
 def build_prompt(goal, finish, pairs, diff=None):
-    """diff: the --range text when the first pair is the diff."""
     files = "\n".join(f"{c} (diff of {diff})" if diff and i == 0 else f"{c} (copy of {o})"
                       for i, (c, o) in enumerate(pairs))
     prompt = PROMPT.format(goal=goal, finish=finish, files=files)
@@ -224,7 +204,6 @@ def kill_group(pgid):
 
 
 def call_agy(argv, cwd, timeout):
-    """("ok", stdout) or ("unreachable", reason). On any exit (timeout, signal, error), kill agy's process group."""
     try:
         p = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, start_new_session=True)
@@ -236,7 +215,7 @@ def call_agy(argv, cwd, timeout):
         kill_group(p.pid)
         try:
             p.communicate(timeout=5)
-        except subprocess.TimeoutExpired:  # a process outside the group still holds the pipes
+        except subprocess.TimeoutExpired:
             pass
         p.wait()
         return "unreachable", f"timeout after {timeout} s"
@@ -261,7 +240,6 @@ def call_agy(argv, cwd, timeout):
 
 
 def parse(stdout_text):
-    """(findings, conversation_id) from agy's JSON output. Raises BadOutput."""
     try:
         doc = json.loads(stdout_text)
         resp = json.loads(doc["response"])

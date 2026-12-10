@@ -1,11 +1,9 @@
-"""Text wiring of the intent check before work. Run: python3 -m unittest discover -s tests -p 'test_*.py'"""
 import re
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GO = "skills/go/SKILL.md"
-# T1: the rule sentences and strings of section 1. A change to the rule must also change these lines.
 SECTION_1 = [
     "Under them, write the intent check as one line: `Missing: <items>` or `Missing: none`.",
     "Check the items in the flow's row of the table.",
@@ -21,7 +19,6 @@ SECTION_1 = [
     "AskUserQuestion",
     "at most 3 questions",
 ]
-# T1b: parts of the first wording that must not come back. `a file`: a file is no source of a given value.
 NOT_IN_SECTION_1 = [
     "(given | file <path> | guess)",
     "After you read the flow, check the intent",
@@ -29,7 +26,6 @@ NOT_IN_SECTION_1 = [
     "and for the finish condition",
     "a file",
 ]
-# T2: section 3. The first three come in this order.
 STEP_1 = ("1. In your first reply, before any tool call, write the `Goal:`, `Finish condition:`, and `Missing:` lines "
           "(section 1). If nothing is missing, write the step list under them. Then run the command of section 2.")
 STEP_2 = "2. Read the flow file"
@@ -49,7 +45,6 @@ def section(md, number):
 
 
 def table_rows():
-    """-> {flow file name: cells} of the flow table in section 3."""
     rows = {}
     for line in section(text(GO), 3).splitlines():
         m = re.search(r"\$\{CLAUDE_SKILL_DIR\}/flows/([\w-]+\.md)", line)

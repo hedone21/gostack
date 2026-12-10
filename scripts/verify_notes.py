@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Lint the verify notes of a project.
-
-Usage: python3 verify_notes.py lint [DIR] [--today YYYY-MM-DD]
-  DIR: the notes folder. Default: the nearest .gostack/verify from the current folder up to the
-  nearest folder with a .git; with no .git, only the current folder. The project root is DIR/../..
-Prints `checking: <folder>` first, then `FAIL: <file>:<line>: <reason>` and `HINT: <text>` lines, then `PASS` or `FAIL (<n>)`.
-Exit 0 when there is no FAIL (hints are allowed), else 1.
-"""
 import argparse
 import os
 import re
@@ -24,10 +16,10 @@ SECTIONS = ["Preconditions", "Doctor", "Commands", "Gotchas"]
 INDEX_CAP = (30, 1600)
 TOPIC_CAP = (40, 2400)
 LOG_ROW_CAP = 400
-LINE_CAP = 300  # topic and index lines
+LINE_CAP = 300
 STALE_DAYS = 30
 DOCTOR_LINE = re.compile(r"^`[^`]+` -> expect\s+\S")
-TEMPLATE_TOKEN = re.compile(r"<(?:serial|crate|model)>")  # the placeholders of the skill's topic template
+TEMPLATE_TOKEN = re.compile(r"<(?:serial|crate|model)>")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -48,7 +40,7 @@ class Lint:
         self.today = today
         self.out = []
         self.fails = 0
-        self.texts = {}  # name in the folder -> text, or None after a FAIL
+        self.texts = {}
 
     def fail(self, file, line, reason):
         self.out.append(f"FAIL: {file}:{line}: {reason}")
@@ -58,7 +50,6 @@ class Lint:
         self.out.append(f"HINT: {file}:{line}: {text}")
 
     def read(self, name):
-        """The text of a regular file in the folder, or None after a FAIL. Never opens a FIFO or a symlink."""
         if name not in self.texts:
             text = None
             try:
@@ -72,7 +63,6 @@ class Lint:
         return self.texts[name]
 
     def names(self):
-        """Every entry under the folder. Symlinked folders and folders named *.md are entries, not entered."""
         out = []
 
         def onerror(e):
@@ -93,7 +83,6 @@ class Lint:
             return str(path)
 
     def resolve(self, f, bases):
-        """(real path, None) of the first existing f under bases, or (None, reason). Must be inside the project."""
         try:
             for base in bases:
                 cand = os.path.join(base, f)
@@ -189,7 +178,7 @@ class Lint:
         if "Doctor" in names:
             self.doctor(name, lines, heads)
         for i, l in enumerate(lines, 1):
-            see = l[4:].strip() if l.startswith("See:") else ""  # no regex: linear on a long line
+            see = l[4:].strip() if l.startswith("See:") else ""
             if see:
                 _real, err = self.resolve(see, (self.root,))
                 if err:
@@ -225,8 +214,6 @@ class Lint:
 
 
 def find_notes(start):
-    """The nearest .gostack/verify from start up to the nearest folder with a .git (the project root).
-    With no .git above start, only start itself. Returns (folder, found)."""
     d = Path(start).resolve()
     chain = [d, *d.parents]
     root = next((c for c in chain if (c / ".git").exists()), d)
@@ -248,7 +235,6 @@ def main(argv=None):
         today = real_date(a.today)
         if today is None:
             ap.error("--today must be a real YYYY-MM-DD date")
-    # a file name may hold bytes that are not UTF-8: print them escaped, never a traceback
     sys.stdout.reconfigure(errors="backslashreplace")
     if a.dir is None:
         folder, found = find_notes(Path.cwd())

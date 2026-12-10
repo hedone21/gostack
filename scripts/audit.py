@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Report tokens per role, skipped flow steps, and review verdicts for one Claude Code session.
-
-Usage: python3 audit.py [SESSION]
-  SESSION: a .jsonl path, a session id or id prefix, or "-" (read it from one line of stdin).
-  Default: the newest transcript of the project in the current directory.
-"""
 import glob
 import json
 import os
@@ -19,12 +13,11 @@ TOKEN_KEYS = ("input", "cache_write_5m", "cache_write_1h", "cache_read", "output
 GOSTACK_ROLES = ("gostack:designer", "gostack:implementer", "gostack:experimenter",
                  "gostack:analyst", "gostack:reviewer", "gostack:aggregator")
 HINT = "(pass a session id or a .jsonl path)"
-# A skipped step is a line that starts with `n/a:` (after list markers) and is not the placeholder.
 NA_LINE = re.compile(r"^(?:\s|[-*+>`]|\d+[.)]|\[[ xX]\])*(n/a:\s*(?!<)\S.*)$", re.I)
 
 
 class AuditError(Exception):
-    """The message is shown to the user."""
+    pass
 
 
 @dataclass
@@ -46,7 +39,6 @@ class Audit:
 
 
 def slug(cwd):
-    """Claude Code names the folder with path.replace(/[^a-zA-Z0-9]/g, "-") (UTF-16 units)."""
     return "".join(c if c.isascii() and c.isalnum() else "-" * (len(c.encode("utf-16-le")) // 2) for c in cwd)
 
 
@@ -55,7 +47,6 @@ def _project_folder(cwd, root):
     folder = Path(root) / "projects" / name
     if folder.is_dir() or len(name) <= 200:
         return folder
-    # Names longer than 200 characters are cut and end with a hash. Match by the cwd field instead.
     for cand in sorted((Path(root) / "projects").glob(glob.escape(name[:200]) + "*")):
         for f in cand.glob("*.jsonl"):
             try:
@@ -114,7 +105,7 @@ def read_jsonl(path):
             try:
                 rec = json.loads(line)
             except ValueError:
-                continue  # a line still being written
+                continue
             if isinstance(rec, dict):
                 out.append(rec)
     return out
@@ -131,10 +122,9 @@ def usage_tokens(u):
     c["input"] = _n(u.get("input_tokens"))
     c["cache_read"] = _n(u.get("cache_read_input_tokens"))
     c["output"] = _n(u.get("output_tokens"))
-    total = _n(u.get("cache_creation_input_tokens"))  # sums all iterations
+    total = _n(u.get("cache_creation_input_tokens"))
     cc = u.get("cache_creation")
     if isinstance(cc, dict):
-        # the dict holds the first iteration only; the rest of the total is counted as 5m
         c["cache_write_5m"] = _n(cc.get("ephemeral_5m_input_tokens"))
         c["cache_write_1h"] = _n(cc.get("ephemeral_1h_input_tokens"))
         c["cache_write_5m"] += max(0, total - c["cache_write_5m"] - c["cache_write_1h"])
@@ -149,7 +139,6 @@ def _msg(rec):
 
 
 def add_usage(acc, role, records, seen=None):
-    """seen: message ids already counted (shared across files, so copies in forks count once)."""
     seen = set() if seen is None else seen
     for rec in records:
         if rec.get("type") != "assistant":
@@ -188,7 +177,7 @@ def subagents(main):
         except (OSError, ValueError):
             pass
         out.append((meta, read_jsonl(p)))
-    out.sort(key=lambda mr: _first_ts(mr[1]))  # stable: ties keep path order
+    out.sort(key=lambda mr: _first_ts(mr[1]))
     return out
 
 
@@ -299,7 +288,6 @@ def collect(main):
     add_usage(acc, "main", recs, seen)
     agents["main"] += 1
     reviews = []
-    # fork files repeat their parent's messages, so count forks last: the parent owns the copies
     for meta, srecs in sorted(subagents(main), key=lambda mr: mr[0].get("agentType") == "fork"):
         role = meta.get("agentType") or "unknown"
         add_usage(acc, role, srecs, seen)
@@ -347,7 +335,7 @@ def render(a):
     def tot(r):
         return sum(sum(c.values()) for c in roles[r].values())
 
-    rows = []  # (label, n, models, Counter)
+    rows = []
 
     def row(role):
         ms = roles[role]
@@ -418,7 +406,7 @@ def main(argv=None):
         if len(argv) > 1:
             raise AuditError(f"too many arguments {HINT}")
         arg = argv[0] if argv else None
-        if arg == "-":  # the skill passes the user's text on stdin, so no shell parses it
+        if arg == "-":
             arg = sys.stdin.readline().strip() or None
         path = find_transcript(arg, os.getcwd(), config_dir())
         print(render(collect(path)))

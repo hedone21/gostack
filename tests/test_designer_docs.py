@@ -1,4 +1,3 @@
-"""Text wiring of the design rules: dependencies per slice, start order, length cap. Run: python3 -m unittest discover -s tests -p 'test_*.py'"""
 import re
 import unittest
 from pathlib import Path
@@ -16,7 +15,6 @@ def slices_item(md):
     return m.group(0)
 
 
-# R3: the rule blocks are pinned line by line. A change to a rule must also change these lines.
 BUILD_LINES = [
     '- One part: the `gostack:tdd` skill. Golden tests come first.',
     '- Independent slices in the design: the `gostack:swarm` skill with one `gostack:implementer` per slice. The aggregator integrates the code.',
@@ -100,7 +98,6 @@ class TestDesignerDocs(unittest.TestCase):
         self.assertIn("report to the user", build)
 
     def test_one_part_design_needs_no_start_order(self):
-        # R1: a one-part design has no start order. The flow must not send it back.
         build = build_section()
         self.assertIn("A design with the single line `one part` has no start order.", build)
         self.assertIn("Build a one-part design with the `gostack:tdd` skill directly.", build)
@@ -108,7 +105,6 @@ class TestDesignerDocs(unittest.TestCase):
         self.assertNotIn("If the design has no start order", build)
 
     def test_design_with_slices_still_returns_a_missing_start_order_once(self):
-        # R1: the send-back rule stays for a design with slices.
         build = build_section()
         self.assertIn(
             "If a design with slices has no start order, send the design back to the designer once. "
@@ -117,7 +113,6 @@ class TestDesignerDocs(unittest.TestCase):
         )
 
     def test_required_sentences_are_exact(self):
-        # R3: check full sentences, not single words.
         item = slices_item(text("agents/designer.md"))
         for s in (
             "A slice is independent only if it depends on none, changes no file that another slice changes, and shares no state.",
@@ -135,7 +130,6 @@ class TestDesignerDocs(unittest.TestCase):
         )
 
     def test_no_text_cancels_the_start_order(self):
-        # R3: block other words for "skip the start order" or "start all slices".
         feature = text("skills/go/flows/feature.md")
         designer = text("agents/designer.md")
         build = build_section()
@@ -150,7 +144,6 @@ class TestDesignerDocs(unittest.TestCase):
                 self.assertNotIn(bad, md, f"{rel}: {bad}")
 
     def test_rule_blocks_are_pinned(self):
-        # R3: a new sentence in a rule block fails, whatever the words.
         build = [l.strip() for l in build_section().splitlines() if l.strip()]
         self.assertEqual(build, BUILD_LINES)
         designer = text("agents/designer.md")

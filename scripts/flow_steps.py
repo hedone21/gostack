@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Print the step list of every go flow, for the go skill, which injects the output when it loads.
-
-  python3 scripts/flow_steps.py [ROOT]     ROOT = plugin root (default: the parent of this folder)
-
-Line: `<n>. <Label> (<who>; <who>) [if ...]`. The label is the text before the first `:` of a step.
-who: `gostack:<skill>`, `gostack:<role>, <model>, <effort>` (agent file), or `general-purpose, <model>, <effort>`
-(the flow's `model:` and `effort:`). In a sentence, refs after `Do not` or `without` are not who.
-Exit 1 if a step has no label (1-4 words, no backtick).
-"""
 import os
 import re
 import sys
@@ -22,7 +13,6 @@ def read(*path):
 
 
 def agents(root):
-    """{role: "model, effort"} from the frontmatter of agents/*.md."""
     out = {}
     for name in sorted(os.listdir(os.path.join(root, "agents"))):
         if name.endswith(".md"):
@@ -33,7 +23,6 @@ def agents(root):
 
 
 def steps(flow):
-    """[(number, text)]: a step is a `<n>. ` line at column 0 and the lines up to the next step."""
     out = []
     for line in flow.splitlines():
         m = STEP.match(line)

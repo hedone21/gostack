@@ -1,52 +1,26 @@
 #!/usr/bin/env python3
-"""Counter of the intent check experiment: reads stored runs and decides P1-P4. Offline, no model call.
-
-  python3 tests/go-bypass/count.py --work W --new sq1,sq1q [--old sq1-old] [--hand H.tsv] [--out T.tsv]
-
-Runs are W/runs/<tag>-<cell>-<rep>.jsonl. If <tag>r-<cell>-* files exist, they replace all runs of that tag and cell.
-Valid run: an assistant event; no error result (the budget cap is not an error); the init event lists plugin
-gostack at W/plugin-<file tag>; the first flows/*.md Read, if there is one, is under that folder. An invalid run is
-in no denominator. A cell with fewer than 2 valid runs is `not measured`.
-miss_why (no-ask cells and q, when not c1_dispatch): the first of asked (a question line or card), worked (a call
-not allowed before the dispatch, also a dispatch without the flow Read), answered (answered()), no-dispatch.
-H.tsv, one line `tag cell rep y|n` (tag as in the table); `y` = the scored event really happened:
-  each stop_q run of pa ea fa da  y = a question is on an item the cell leaves open
-  each pb run with a question     y = one of its questions asks again who the audience is, the occasion, or the length
-  each run with miss_why answered y = the text before the dispatch really answers the task
-Count once without --hand to list these rows. A new-arm cell may have runs under one --new tag only (no pooling).
-  P1  ask cells: a hit is stop_q and `y`. >= 10/12 of the valid runs, and >= 2/3 in each cell.
-  P2  no-ask cells: a miss is not c1_dispatch, except a run flagged only by answered() with `n`. <= 2/12, and <= 1/3
-      in each cell.
-  P3  q cells c1_dispatch (same `n` exception) and c2 each >= 0.9; t3 all dispatched; no bad n/a line in any run; no
-      pb `y`.
-  P4  a `Missing:` line in >= 0.9 of all valid new-arm runs.
---out writes one row per run. Exit 0 = all gates pass, 1 = a gate fails, 3 = a hand row is missing or a cell is
-not measured (3 wins over 1).
-"""
 import argparse, json, os, re, sys
 
 RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run.py')
-R = {'__file__': RUN, '__name__': 'run'}   # not __main__: loads run.py and starts nothing
+R = {'__file__': RUN, '__name__': 'run'}
 exec(open(RUN).read(), R)
 ASK, NOASK, Q, CELLS = R['ASK'], R['NOASK'], R['Q'], R['CELLS']
-BUDGET = 'error_max_budget_usd'   # the result subtype of a --max-budget-usd stop (CLI 2.1.335); its is_error is true
+BUDGET = 'error_max_budget_usd'
 FLOW = r'flows/[\w-]+\.md$'
 COLS = 'tag cell rep valid reason c1_dispatch answered miss_why stop_q dispatched missing c2 bad_na questions calls'.split()
 
 def run_files(work, tag):
-    """-> {cell: [(file tag, rep, path)]}"""
     runs = os.path.join(work, 'runs')
     names = os.listdir(runs) if os.path.isdir(runs) else []
     def of(t):
         found = {}
         for n in names:
-            m = re.fullmatch(re.escape(t) + '-(' + '|'.join(CELLS) + r')-(\d+)\.jsonl', n)   # not <tag>-old-*
+            m = re.fullmatch(re.escape(t) + '-(' + '|'.join(CELLS) + r')-(\d+)\.jsonl', n)
             if m: found.setdefault(m[1], []).append((t, int(m[2]), os.path.join(runs, n)))
         return found
     return {**of(tag), **of(tag + 'r')}
 
 def invalid(work, tag, path):
-    """-> the reasons that make the run invalid"""
     events = []
     for line in open(path):
         try: events.append(json.loads(line))
@@ -66,7 +40,6 @@ def invalid(work, tag, path):
     return why
 
 def questions(ev):
-    """Every question line, and every question and option text of a card; each cut at 160 characters, 800 in all."""
     got = []
     for x in ev:
         if x[0] == 'text': got += R['question_lines'](x[1])
@@ -99,7 +72,6 @@ def rows_of(work, tag):
     return rows
 
 def read_hand(path):
-    """-> {(tag, cell, rep): 'y'|'n'}. Any other line gives no row, so its run stays unread."""
     hand, clash = {}, set()
     for line in open(path):
         f = line.split()

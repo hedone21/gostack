@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# make_planted.sh <dir>: the notes fixture as a git repo with two commits, "base" and "add export".
-# The export command drops the last note (notes[:-1], notes.py:16) and prints JSON to stdout. Prints the base SHA.
 set -euo pipefail
 [ $# -eq 1 ] || { echo "usage: make_planted.sh <dir>" >&2; exit 2; }
 src="$(cd "$(dirname "$0")/../notes" && pwd)"

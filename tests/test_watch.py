@@ -1,8 +1,3 @@
-"""Tests for scripts/watch.py, through the CLI. Run: python3 -m unittest tests/test_watch.py -v
-
-Linux only (/proc, setsid). Everything a test starts carries a unique WATCH_TEST variable in its
-environment; tearDown kills exactly the processes that carry it.
-"""
 import os
 import shlex
 import shutil
@@ -19,7 +14,6 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "watch.py"
 
 
 def stat(pid):
-    """(state, ppid, pgrp) of a process, or None."""
     try:
         f = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
     except OSError:
@@ -42,7 +36,7 @@ def group(pgrp):
 
 class WatchCase(unittest.TestCase):
     def setUp(self):
-        self.dir = Path(tempfile.mkdtemp(prefix="watch test "))  # the space exercises the quoting
+        self.dir = Path(tempfile.mkdtemp(prefix="watch test "))
         mark = uuid.uuid4().hex
         self.mark = f"WATCH_TEST={mark}".encode()
         self.env = {**os.environ, "WATCH_TEST": mark}
@@ -85,7 +79,6 @@ class WatchCase(unittest.TestCase):
         return self.run_(line, shell=True)
 
     def start(self, job, *opts, max="20s"):
-        """Start `sh -c job`; return (runner pid, stop command, follow command)."""
         r = self.watch("start", "--max", max, "--every", "0.1", *opts, "run.log", "--", "sh", "-c", job)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         first, stop, follow = r.stdout.splitlines()
@@ -96,7 +89,6 @@ class WatchCase(unittest.TestCase):
         return pid, stop[len("stop: "):], follow[len("follow: "):]
 
     def result(self, r, code, state, rearm=None):
-        """Check the exit code and the state line (and a re-arm line after it); return the state line."""
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         lines = r.stdout.splitlines()
         self.assertTrue(lines[0].startswith("watch: following; re-arm: "), lines[0])
@@ -120,13 +112,11 @@ class WatchCase(unittest.TestCase):
         return p.read_text() if p.exists() else ""
 
     def detach(self, *cmd):
-        """setsid -f: the process is reparented, so it never stays a zombie child of this test."""
         subprocess.run(["setsid", "-f", *cmd], cwd=self.dir, env=self.env, check=True,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def launch(self, name, tail):
-        """A launcher-style job: records its pid, works for 0.5 s, then runs `tail`. Return the pid."""
-        with open(self.dir / "jobs.jsonl", "a") as f:  # the start record
+        with open(self.dir / "jobs.jsonl", "a") as f:
             f.write(f'{{"id": "{name}", "event": "start"}}\n')
         (self.dir / f"{name}.sh").write_text(
             f"echo $$ > {name}.tmp; mv {name}.tmp {name}.pid; echo working > {name}.log; sleep 0.5\n{tail}\n")
@@ -212,7 +202,6 @@ class TestStartFollow(WatchCase):
         self.result(self.sh(follow), 0, "OK")
 
     def test_runner_needs_no_python_3_11(self):
-        # Python before 3.11 has no Popen(process_group=): reject it, then run the runner.
         shim = ("import runpy, subprocess, sys\n"
                 "class Old(subprocess.Popen):\n"
                 "    def __init__(self, *a, **k):\n"
@@ -225,7 +214,6 @@ class TestStartFollow(WatchCase):
         self.assertEqual((r.returncode, self.read("run.log.exit")), (0, "0\n"), r.stderr)
 
     def test_a_start_job_that_fails_before_a_short_deadline_is_final(self):
-        # The exit file is final, so the default 30 s grace must not cut into a 1 s --max.
         _, _, follow = self.start("echo a; sleep 0.5; exit 3", max="1s")
         self.assertIn("ok: exit=3", self.result(self.sh(follow), 1, "FAIL", rearm=False))
 
@@ -285,7 +273,7 @@ class TestFollow(WatchCase):
                 self.assertIn("ok: exit=3", self.result(r, 1, "FAIL", rearm=False))
 
     def test_deadline_fails_an_ended_job_whose_last_ok_answer_was_failed(self):
-        ok = "test -e once && exit 2; touch once; exit 1"  # answers 1, then only probe errors
+        ok = "test -e once && exit 2; touch once; exit 1"
         r = self.watch("follow", "--alive", "false", "--ok", ok, "--max", "0.5s", "--every", "0.2")
         self.result(r, 1, "FAIL")
 

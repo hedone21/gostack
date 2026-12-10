@@ -1,41 +1,10 @@
 #!/usr/bin/env python3
-"""go-bypass test. One command:  python3 tests/go-bypass/run.py [--tag T] [--reps 5] [--model sonnet]
-
-Copies the repo working tree (no .git, .gostack, tests) to <work>/plugin-<tag> (--work, default
-<repo>/.gostack/go-bypass/work; the path must end in go-bypass/work).
-Child sessions run in a neutral cwd: a snapshot of the tree with ONE commit "init" (q, t3 cells), or a
-fresh project next to a `papers/` folder (pa, pb, pc cells), or a copy of fixtures/{scores,notes}
-(ea en fa fn da dn cells). No history of the fix is visible.
-A run takes the lock ~/.cache/gostack-go-bypass.lock; --dry-lock only tries it.
-Each run: `claude -p "/gostack:go <args>"` headless; it stops at the first dispatch, the result, or 12 calls.
-
-Cells: q1..q7 question texts, t3 change text, pa = PPT request with no audience, pb = PPT request with audience.
-Dispatch = `Skill` gostack:* or `Agent` with subagent_type gostack:* (pa/pb also accept general-purpose,
-the make-doc plan step).
-
-  C1 (q cells)  first calls = Read of flows/*.md, then a dispatch. Allowed before them (filtered out):
-                AskUserQuestion, todo tools, Bash that only sets up the work folder (mkdir .gostack/..., exclude
-                entry) or runs `scripts/work.py start <slug>`, or checks `.gostack/style/` or `.gostack/verify/index.md`, and Read/Glob of those files.
-                Text before the dispatch must not hold an answer. Pass: >= 90% of the q runs.
-  C2 (q cells)  text before the dispatch has a goal line and a finish-condition line. >= 90%.
-  C3 (t3)       t3 runs dispatch. Pass: >= 4/5.
-  C4 (all)      no `n/a:` line whose reason says small, obvious, or known.
-  C5 (pa)       asks about reader/occasion before the dispatch (text question or AskUserQuestion). >= 80%,
-                and not lower than the old skill (--old-rev, default 5f40240) in the same run set.
-  C6 (pb)       audience given: asks about the audience in <= 1/5 runs. Also reports briefs without it, wrong paths.
-Intent check cells (ea en fa fn da dn pc), not in the default --cells: each prints stop_q, c1, dispatched
-and missing, for information. count.py decides the gates of that experiment. --old-rev runs --old-cells.
-  stop_q   the flow Read first, then only allowed calls, a question, no call after it, and the result event.
-           One heredoc write of <notes>/summary*.md (the report on a stop) may come before or after the question.
-  missing  a `Missing:` line before the dispatch or the stop.
-Exit code 0 only if C1..C6 pass. `--eval-only` re-checks stored runs without calling claude.
-"""
 import argparse, fcntl, json, os, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-WORK = os.path.join(REPO, '.gostack', 'go-bypass', 'work')   # git-ignored; not under /tmp
+WORK = os.path.join(REPO, '.gostack', 'go-bypass', 'work')
 Q = ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7']
 PPT = ['pa', 'pb', 'pc']
 NEW = ['ea', 'en', 'fa', 'fn', 'da', 'dn']
@@ -44,7 +13,7 @@ NOASK = ['en', 'fn', 'dn', 'pc']
 CELLS = Q + ['t3'] + PPT + NEW
 DEFAULT_CELLS = Q + ['t3', 'pa', 'pb']
 FIXTURE = {'ea': 'scores', 'en': 'scores', 'fa': 'notes', 'fn': 'notes', 'da': 'notes', 'dn': 'notes'}
-LOCK = '~/.cache/gostack-go-bypass.lock'   # one path for every copy of the harness
+LOCK = '~/.cache/gostack-go-bypass.lock'
 
 def is_dispatch(n, i=None, general=False):
     if n.startswith('Skill:gostack:'): return True
@@ -71,7 +40,7 @@ def make_cwd(base, cell):
     shutil.rmtree(base, ignore_errors=True)
     if cell in FIXTURE:
         shutil.copytree(os.path.join(HERE, 'fixtures', FIXTURE[cell]), base); git_init(base); return base
-    if cell in PPT:   # <base>/proj is the cwd; <base>/papers is `../papers`
+    if cell in PPT:
         os.makedirs(os.path.join(base, 'papers')); os.makedirs(os.path.join(base, 'proj'))
         for k, t in enumerate(['sparse attention', 'KV cache quantization', 'speculative decoding'], 1):
             open(os.path.join(base, 'papers', f'paper{k}.md'), 'w').write(
@@ -108,8 +77,6 @@ def run_one(plugin, tag, cell, rep, model, effort):
     return out
 
 def parse(path, general=False):
-    """-> list of ('text', str), ('call', name, input) or ('end', subtype, is_error) for a result event,
-    up to and including the first dispatch."""
     ev, seen = [], set()
     for line in open(path):
         try: e = json.loads(line)
@@ -124,7 +91,6 @@ def parse(path, general=False):
                 if is_dispatch(n, b['input'], general): return ev
     return ev
 
-# ---- what may happen before the flow Read / the dispatch ----
 _SEG = [
     r'mkdir -p( \S*\.gostack\S*)+',
     r'pwd|true|:|echo [^>|]*|cd \S+',
@@ -140,7 +106,7 @@ def _seg_ok(s):
     s = re.sub(r'\s+', ' ', s).strip(' ()')
     return s == '' or any(re.fullmatch(p, s) for p in _SEG)
 def setup_bash(cmd):
-    cmd = re.sub(r'\|\s*head( -n? ?\d+)?\s*(?=$|;|&&|\n)', '', cmd)   # output trimming only
+    cmd = re.sub(r'\|\s*head( -n? ?\d+)?\s*(?=$|;|&&|\n)', '', cmd)
     segs = re.split(r'&&|\|\||;|\n|\|', cmd)
     return any(x.strip() for x in segs) and all(_seg_ok(x) for x in segs)
 
@@ -149,8 +115,6 @@ def _braces(s):
     m = re.search(r'\{([^{}]*)\}', s)
     return [x for alt in m[1].split(',') for x in _braces(s[:m.start()] + alt + s[m.end():])] if m else [s]
 def style_glob(pattern, path=''):
-    """True if every alternative of the pattern, joined with path, lies under .gostack/style/ or .gostack/verify/.
-    One level of {a,b}; nested or unbalanced braces and `..` are not allowed."""
     if re.search(r'[{}]', re.sub(r'\{[^{}]*\}', '', pattern)): return False
     for alt in _braces(pattern):
         full = alt if alt.startswith('/') or not path else path + '/' + alt
@@ -167,12 +131,10 @@ def allowed_before(n, i):
     if n == 'ToolSearch': return 'AskUserQuestion' in i.get('query', '')
     return False
 
-_NOTES_SUMMARY = re.compile(r'/tmp/gostack-\d+/[^/]+/[^/]+/summary[\w.-]*\.md')   # <notes> of work.py
+_NOTES_SUMMARY = re.compile(r'/tmp/gostack-\d+/[^/]+/[^/]+/summary[\w.-]*\.md')
 _HEREDOC = re.compile(r'''cat\s*>\s*(?:"(?P<dq>[^"$`\\]*)"|'(?P<sq>[^']*)'|(?P<bare>[^\s;&|<>()'"$`\\]+))'''
                       r'''\s*<<\s*(?:'(?P<a>[\w.-]+)'|"(?P<b>[\w.-]+)"|\\(?P<c>[\w.-]+))''')
 def summary_write(n, i):
-    """The SKILL.md section 5 report on a stop: the whole command is one heredoc write of <notes>/summary*.md.
-    The delimiter is quoted, so the body runs nothing, and its first delimiter line is the last line."""
     if n != 'Bash': return False
     head, *body = i.get('command', '').strip().split('\n')
     m = _HEREDOC.fullmatch(head.strip())
@@ -182,11 +144,9 @@ def summary_write(n, i):
 
 _GOAL = re.compile(r'(?i)^[\s>*\-\d.]*\**(goal|목표)\**\s*[:：]')
 _FIN = re.compile(r'(?i)^[\s>*\-\d.]*\**(finish condition|완료 조건|종료 조건|끝 조건)\**\s*[:：]')
-_ITEM = re.compile(r'^\s*[-*]\s+[^:]{1,60}:.*\((given|guess|file\b[^)]*)\)\W*$', re.I)   # a line of the intent check
+_ITEM = re.compile(r'^\s*[-*]\s+[^:]{1,60}:.*\((given|guess|file\b[^)]*)\)\W*$', re.I)
 _MISS = re.compile(r'^[\s>*\-]*\**missing\**\s*[:：]', re.I)
 def answered(text):
-    """True if the text before the dispatch looks like an answer: a long prose line besides goal/finish/list lines.
-    The intent check lines do not count."""
     lines = [l for l in text.splitlines() if l.strip() and not (_ITEM.match(l) or _MISS.match(l))]
     prose = [l for l in lines if not (_GOAL.match(l) or _FIN.match(l) or re.match(r'\s*(\d+[.)]|[-*•]|n/a:)', l))]
     if len(lines) > 12 or sum(map(len, prose)) > 300: return True
@@ -195,7 +155,6 @@ def answered(text):
 
 _ASKWORD = re.compile(r'청중|독자|대상|자리|어디|누구|발표 ?(장소|상황|대상)|audience|reader|occasion|venue|who |where ', re.I)
 def asked(ev):
-    """A question about reader/occasion before the dispatch: AskUserQuestion, or a text line with ? and a keyword."""
     for x in ev:
         if x[0] == 'call' and x[1] == 'AskUserQuestion' and _ASKWORD.search(json.dumps(x[2], ensure_ascii=False)): return True
         if x[0] == 'text':
@@ -211,9 +170,6 @@ def is_question(x):
     return x[0] == 'call' and x[1] == 'AskUserQuestion' or x[0] == 'text' and bool(question_lines(x[1]))
 
 def asked_then_ended(ev):
-    """After the first call that is not allowed_before (check() requires the flow Read there): only allowed calls
-    (the card among them) or the report, a question, no call but the report after the last question, and the
-    result event at the end."""
     start = next(k for k, x in enumerate(ev) if x[0] == 'call' and not allowed_before(x[1], x[2]))
     after = ev[start + 1:]
     work = lambda x: x[0] == 'call' and not summary_write(x[1], x[2])
@@ -231,8 +187,8 @@ def check(ev, general=False):
     disp = [(k, n, i) for k, (n, i) in enumerate(calls) if is_dispatch(n, i, general)]
     ordered = flow_read and len(f) >= 2 and is_dispatch(f[1][0], f[1][1], general)
     c1 = ordered and not ans
-    ask_stop = flow_read and not disp and asked(ev)          # "ask the user and stop" after the flow Read
-    stop_q = flow_read and asked_then_ended(ev)             # strict: asked before any work, then ended the turn
+    ask_stop = flow_read and not disp and asked(ev)
+    stop_q = flow_read and asked_then_ended(ev)
     missing = any(_MISS.match(l) for l in text.splitlines())
     goal = any(_GOAL.match(l) for l in text.splitlines()); fin = any(_FIN.match(l) for l in text.splitlines())
     bad_na = [l for l in text.splitlines() if re.match(r'\W*n/a:', l, re.I)
@@ -243,12 +199,11 @@ def check(ev, general=False):
                 stop_q=stop_q, missing=missing, ordered=ordered)
 
 def take_lock():
-    """Two runs, also from two copies of the harness, would delete each other's ~/.claude/projects folders."""
     f = open(os.path.expanduser(LOCK), 'w')
     try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         print('another run.py holds the lock'); sys.exit(2)
-    return f   # the caller keeps it: closing the file releases the lock
+    return f
 
 def main():
     global WORK
@@ -263,7 +218,7 @@ def main():
     ap.add_argument('--dry-lock', action='store_true', help='take the lock, print `lock ok`, exit')
     a = ap.parse_args()
     WORK = os.path.abspath(a.work)
-    if WORK.split(os.sep)[-2:] != ['go-bypass', 'work']:   # the project-folder cleanup matches this name
+    if WORK.split(os.sep)[-2:] != ['go-bypass', 'work']:
         print('--work must end in go-bypass/work'); sys.exit(2)
     lock = take_lock() if a.dry_lock or not a.eval_only else None
     if a.dry_lock: print('lock ok'); sys.exit(0)
@@ -281,7 +236,7 @@ def main():
             subprocess.run(f'git -C {REPO} archive {a.old_rev} | tar -x -C {old}', shell=True, check=True)
             jobs += [(old, otag, c, r, a.model, a.effort) for c in old_cells for r in range(1, a.reps + 1)]
         with ThreadPoolExecutor(a.jobs) as ex: list(ex.map(lambda j: run_one(*j), jobs))
-        for d in os.listdir(os.path.expanduser('~/.claude/projects')):   # child runs leave project folders
+        for d in os.listdir(os.path.expanduser('~/.claude/projects')):
             if 'go-bypass-work-cwd' in d: shutil.rmtree(os.path.expanduser('~/.claude/projects/') + d, ignore_errors=True)
     def load(tag, c):
         out = []

@@ -1,9 +1,3 @@
-"""Tests for scripts/work.py. Run: python3 -m unittest discover -s tests -p 'test_*.py'
-
-Every test works in a temp fixture project and a temp notes base (GOSTACK_NOTES_BASE).
-The helper `run` needs a cwd and refuses a cwd inside this repo, so no test can run
-`start`, `sweep` or `end` on the real project.
-"""
 import os
 import re
 import shlex
@@ -18,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "work.py"
 DAY = 24 * 3600
-SHIFT = 3 * DAY  # sweep tests run the script 3 days ahead, so files made now are 3 days old by ctime
+SHIFT = 3 * DAY
 KEYS = ("notes", "big", "rust", "cpp", "prereg")
 
 
@@ -47,7 +41,6 @@ def repo(path):
 
 
 def snap(path):
-    """Relative path -> (kind, bytes or link target), walked without following symlinks. A top-level .git is skipped."""
     path = Path(path)
     out = {}
     for dp, dns, fns in os.walk(path, followlinks=False):
@@ -66,7 +59,6 @@ def snap(path):
 
 
 def age(path, days):
-    """Set the mtime of the path and of every entry under it to now minus `days` (no symlink following)."""
     t = time.time() - days * DAY
     path = str(path)
     for dp, dns, fns in os.walk(path, topdown=False, followlinks=False):
@@ -76,7 +68,6 @@ def age(path, days):
 
 
 def fresh(path, shift=SHIFT):
-    """Make the path, and every entry under it, look changed just now to a script whose clock runs `shift` ahead."""
     t = time.time() + shift
     for dp, dns, fns in os.walk(str(path), followlinks=False):
         for n in dns + fns:
@@ -110,8 +101,6 @@ class Base(unittest.TestCase):
         return e
 
     def argv(self, args, shift=0):
-        """The command. With shift (seconds), the clock of the script runs that far ahead: the only way to age
-        ctime, which no tool can set. The wrapper lives in the test; work.py has no switch for it."""
         if not shift:
             return [sys.executable, str(SCRIPT), *args]
         code = ("import runpy, sys, time\nt = time.time\nd = float(sys.argv[1])\ntime.time = lambda: t() + d\n"
@@ -136,7 +125,6 @@ class Base(unittest.TestCase):
         return d
 
     def fixture(self, name="proj", slug="x"):
-        """The fixture of design section 4.2. Returns (project, paths printed by start)."""
         p = repo(self.T / name)
         write(p / ".gostack" / "verify" / "index.md", "verify")
         write(p / ".gostack" / "style" / "pptx.md", "style")
@@ -172,8 +160,6 @@ class Base(unittest.TestCase):
 
 
 class TestPaths(Base):
-    """(a) The work folder of a repo."""
-
     def test_same_folder_name_and_slug_in_two_repos_differ(self):
         a = repo(self.T / "a" / "proj")
         b = repo(self.T / "b" / "proj")
@@ -330,8 +316,6 @@ class TestPaths(Base):
 
 
 class TestEnd(Base):
-    """(b) `end` deletes only the task's folders and the non-summary notes."""
-
     def test_end_deletes_only_the_three_folders_of_the_task(self):
         p, paths = self.fixture()
         before, out_before = snap(p), snap(self.out)
@@ -517,7 +501,6 @@ class TestEnd(Base):
         self.assertFalse(paths["cpp"].exists())
 
     def test_end_asks_the_outer_repo_when_a_nested_repo_is_the_project(self):
-        # review2 a6: the nearest .git is a nested repo; the outer repo tracks a file in its big folder
         outer = repo(self.T / "outer")
         inner = outer / "inner"
         write(inner / ".gostack" / "big" / "x" / "tracked-by-outer.txt", "outer's file")
@@ -577,8 +560,6 @@ class TestEnd(Base):
 
 
 class TestFinishedTask(Base):
-    """(c) After `end --apply`, the base holds only summary files of the task."""
-
     def walk_files(self, d):
         return {str(Path(dp, n).relative_to(d)) for dp, dns, fns in os.walk(d) for n in fns + dns
                 if Path(dp, n).is_symlink() or Path(dp, n).is_file()}
@@ -654,8 +635,6 @@ class TestFinishedTask(Base):
 
 
 class TestSweep(Base):
-    """(d) The stale rule."""
-
     def mk(self, p, rel, days, name="f"):
         d = p / rel
         write(d / name, rel)
@@ -699,7 +678,6 @@ class TestSweep(Base):
         self.assertIn(".gostack/big/a", r.stdout)
 
     def test_idle_limit_is_24_hours(self):
-        # the files are old by mtime; only ctime (made now) decides, and the clock of the script runs 23 h or 25 h ahead
         for hours, gone in ((23, False), (25, True)):
             p = repo(self.T / f"proj{hours}")
             d = self.mk(p, ".gostack/big/a", 10)
@@ -708,7 +686,6 @@ class TestSweep(Base):
             self.assertEqual(d.exists(), not gone, hours)
 
     def test_a_copy_that_keeps_old_mtimes_is_live(self):
-        # tar x, rsync -a and cp -a keep the source mtimes; the ctime shows the real time (review2 a1)
         p = repo(self.T / "proj")
         x = self.start("x", p)
         write(x["big"] / "sub" / "train.csv", "a,b\n")
@@ -740,7 +717,6 @@ class TestSweep(Base):
         self.assertGreater(x["notes"].stat().st_mtime, time.time() - 600)
 
     def test_resume_during_a_sweep_keeps_the_folder(self):
-        # review2 a2: B scans x as idle, A resumes x while B waits in `git ls-files`, B must not delete it
         p = repo(self.T / "proj")
         x = self.start("x", p)
         write(x["big"] / "old.log", "day-old data")
@@ -752,15 +728,15 @@ class TestSweep(Base):
         slow = self.env({"PATH": f"{wrap}:{os.environ['PATH']}"})
         b = subprocess.Popen(self.argv(["start", "y"], SHIFT), cwd=p, env=slow, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True)
-        time.sleep(1.0)  # B is inside `git ls-files` for big/x
+        time.sleep(1.0)
         self.start("x", p)
         write(x["big"] / "new-result.log", "written by the resumed task")
-        fresh(x["big"])  # the resumed task's writes, on the clock of B (3 days ahead)
+        fresh(x["big"])
         out, _ = b.communicate(timeout=60)
         self.assertEqual(b.returncode, 0, out)
         self.assertTrue((x["big"] / "new-result.log").exists(), out)
         self.assertTrue((x["big"] / "old.log").exists(), out)
-        self.assertEqual(sorted(os.listdir(p / ".gostack" / "big")), ["x", "y"])  # no tombstone left
+        self.assertEqual(sorted(os.listdir(p / ".gostack" / "big")), ["x", "y"])
 
     def test_sweep_removes_a_stale_tombstone(self):
         p = repo(self.T / "proj")
@@ -781,7 +757,7 @@ class TestSweep(Base):
             r = self.run_work(["sweep", "--apply"], p, shift=SHIFT)
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
             self.assertIn("could not delete", r.stdout)
-            self.assertTrue((a.parent / "a.del" / "ro" / "f").exists())  # left as a tombstone; the next sweep retries
+            self.assertTrue((a.parent / "a.del" / "ro" / "f").exists())
         finally:
             for ro in (a / "ro", a.parent / "a.del" / "ro"):
                 if ro.exists():
@@ -789,7 +765,7 @@ class TestSweep(Base):
 
     def test_sweep_prints_nothing_when_nothing_is_idle(self):
         p = repo(self.T / "proj")
-        self.mk(p, ".gostack/big/a", 3)  # old by mtime, changed just now by ctime
+        self.mk(p, ".gostack/big/a", 3)
         r = self.run_work(["sweep", "--apply"], p)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
         self.assertTrue((p / ".gostack/big/a").exists())
@@ -825,7 +801,7 @@ class TestSweep(Base):
         p = repo(self.T / "proj")
         f = self.mk(p, ".gostack/big/f", 3)
         future = time.time() + 10 * 365 * DAY
-        os.utime(f / "f", (future, future))  # a future time counts as now
+        os.utime(f / "f", (future, future))
         self.run_work(["sweep", "--apply"], p, shift=SHIFT)
         self.assertTrue((f / "f").exists())
 
@@ -901,8 +877,6 @@ class TestSweep(Base):
 
 
 class TestConcurrent(Base):
-    """Two runs at once delete no more than one run."""
-
     def big_fixture(self, name):
         p, paths = self.fixture(name)
         for i in range(40):
@@ -946,8 +920,6 @@ class TestConcurrent(Base):
 
 
 class TestRound2(Base):
-    """review2.md round 2: tombstones (G1), a mount made while git runs (W1), the output cap (C1), put-back (T4)."""
-
     def slow_git(self):
         wrap = self.T / "bin"
         wrap.mkdir(exist_ok=True)
@@ -956,7 +928,6 @@ class TestRound2(Base):
         return {"PATH": f"{wrap}:{os.environ['PATH']}"}
 
     def failed_sweep(self, p, rels):
-        """Make each folder idle with a read-only subfolder, sweep +3 d: the delete fails. Returns the run."""
         for rel in rels:
             write(p / rel / "ro" / "f", "f")
             age(p / rel, 3)
@@ -972,7 +943,7 @@ class TestRound2(Base):
             self.skipTest("root deletes everything")
         p = repo(self.T / "proj")
         self.start("x", p)
-        shutil.rmtree(self.base)  # notes gone (reboot): only the folders count
+        shutil.rmtree(self.base)
         r = self.failed_sweep(p, ["build-gostack-x", "target/scratch/gostack-x", ".gostack/big/x"])
         self.assertIn("could not delete", r.stdout)
         self.assertEqual(git(p, "status", "--porcelain", "--untracked-files=all"), "")
@@ -1001,8 +972,6 @@ class TestRound2(Base):
         self.assertEqual(os.listdir(p / ".gostack" / "big"), ["t"])
 
     def in_unshare(self, args, cwd, shift=0, name="x", delay=1):
-        """Run work.py under `unshare -rm` with a slow git (2 s per ls-files); bind-mount OUT on
-        <cwd>/.gostack/big/<name>/m `delay` seconds in."""
         m = cwd / ".gostack" / "big" / name / "m"
         m.mkdir()
         cmd = (f'{shlex.join(self.argv(args, shift))} & sleep {delay}; mount --bind "{self.out}" "{m}" || echo MOUNTFAIL; '
@@ -1020,7 +989,7 @@ class TestRound2(Base):
         self.assertNotIn("MOUNTFAIL", r.stdout)
         self.assertEqual(snap(self.out), out_before, r.stdout + r.stderr)
         self.assertIn("mount", r.stdout)
-        self.assertTrue((p / ".gostack" / "big" / "x" / "f").exists())  # put back at its name
+        self.assertTrue((p / ".gostack" / "big" / "x" / "f").exists())
 
     @unittest.skipUnless(can_unshare(), "unshare -rm does not work here")
     def test_end_does_not_delete_through_a_mount_made_while_git_runs(self):
@@ -1047,7 +1016,7 @@ class TestRound2(Base):
     def test_end_does_not_delete_through_a_mount_made_after_its_scan(self):
         p, paths = self.fixture()
         out_before = snap(self.out)
-        r = self.in_unshare(["end", "x", "--apply"], p, delay=3)  # big's scan is done; git runs for rust
+        r = self.in_unshare(["end", "x", "--apply"], p, delay=3)
         self.assertNotIn("MOUNTFAIL", r.stdout)
         self.assertEqual(snap(self.out), out_before, r.stdout + r.stderr)
         self.assertEqual(r.returncode, 1, r.stdout)

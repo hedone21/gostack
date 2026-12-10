@@ -1,11 +1,3 @@
-"""A scripted stand-in for POST /v1/messages, so that `claude -p` runs with no model and no cost.
-
-A script is a dict {'main': [turn, ...], 'sub': [turn, ...] or f(system+first message)}; a turn is a list of blocks:
-('text', str) or ('tool', name, input). Main requests take the main turns in order, then 'done'.
-A request is from a subagent if its system text holds SUB_MARK or its first message holds SUB_MARK
-(the dry T3 arm and the H1 prompts put it there); its turn number is the number of assistant messages
-it already holds. Every request is logged, so a caller can check what the model would have seen.
-"""
 import http.server, itertools, json, threading
 
 SUB_MARK = 'SLIM-SUBAGENT'
@@ -31,7 +23,6 @@ def _events(i, model, blocks):
 
 
 class Mock:
-    """with Mock(script, log_path) as url: ..."""
     def __init__(self, script, log):
         self.script, self.log, self.n, self.main = script, log, itertools.count(), itertools.count()
         self.lock = threading.Lock()
@@ -39,11 +30,11 @@ class Mock:
     def blocks(self, req):
         msgs = req.get('messages') or []
         head = json.dumps(req.get('system', '')) + json.dumps(msgs[:1])
-        if not req.get('tools'):                     # a side request (title, classifier): plain text
+        if not req.get('tools'):
             return [('text', self.script.get('side', 'ok'))]
         if SUB_MARK in head:
             turns, k = self.script.get('sub', []), sum(m.get('role') == 'assistant' for m in msgs)
-            if callable(turns): turns = turns(head)            # one script per kind of subagent
+            if callable(turns): turns = turns(head)
         else:
             turns, k = self.script.get('main', []), next(self.main)
         return turns[k] if k < len(turns) else [('text', 'done')]

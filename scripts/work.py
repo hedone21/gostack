@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""Work files of a gostack task: small notes in /tmp, big folders in the project, deleted at the end of the task.
-
-  work.py start <slug>           sweep idle big folders of other tasks, make this task's folders, print the paths
-  work.py sweep [--apply]        delete big folders of tasks that had no change for 24 h (a dry run by default)
-  work.py end <slug> [--apply]   delete the task's big folders and its non-summary notes (a dry run by default)
-
-It works from the current folder and takes no path. In a project it deletes only these folders under the root:
-.gostack/big/<slug>, target/scratch/gostack-<slug>, build-gostack-<slug>, and the same names with .del at the
-end (a sweep renames a folder so before it deletes it). Before each deletion it checks that
-the folder is a real folder (no symlink in the path), has no mount point inside, and holds no file that git
-tracks. When in doubt it deletes nothing. Design: .gostack/work-cleanup/design2.md. Standard library only.
-"""
 import argparse
 import errno
 import hashlib
@@ -23,11 +11,10 @@ import sys
 import time
 from pathlib import Path
 
-SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")  # fullmatch
+SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 IDLE_SECONDS = 24 * 3600
-SUMMARY_CAP = 1 << 20  # end: all summary* files together
+SUMMARY_CAP = 1 << 20
 EXCLUDE_LINES = [".gostack/", "/build-gostack-*/", "/target/scratch/gostack-*/"]
-# (label, parent path parts under the root, name prefix): the only folders that work.py deletes in a project
 GROUPS = [("big", (".gostack", "big"), ""), ("rust", ("target", "scratch"), "gostack-"),
           ("cpp", (), "build-gostack-")]
 NOFOLLOW_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -40,7 +27,7 @@ RULE = ("rule: notes is in RAM. It is for small files that people and agents rea
         "of the task, big, rust and cpp are deleted, and notes keeps only the files named summary*.")
 
 
-LINES = []  # the messages of one command; flush() prints at most 5 of them
+LINES = []
 
 
 def say(msg):
@@ -56,10 +43,10 @@ def join_names(items):
     return ", ".join(items[:5]) + (f", +{len(items) - 5} more" if len(items) > 5 else "")
 
 
-class Scan:  # one folder, checked before deletion
+class Scan:
     def __init__(self, rel, newest=0.0, problem=None):
-        self.rel, self.newest, self.problem = rel, newest, problem  # newest: max mtime and ctime of the tree
-        self.size = 0  # apparent bytes of regular files
+        self.rel, self.newest, self.problem = rel, newest, problem
+        self.size = 0
 
 
 def notes_base():
@@ -93,12 +80,10 @@ def git_env():
 
 
 def git_repos(root):
-    """The root and every folder above it that holds a .git: a nested repo hides the outer repo's index."""
     return [c for c in (root, *root.parents) if (c / ".git").exists()]
 
 
 def mount_points():
-    """Mount points as bytes, or None when the table cannot be read. Not Linux: [] (only st_dev is checked)."""
     if not sys.platform.startswith("linux"):
         return []
     try:
@@ -110,7 +95,6 @@ def mount_points():
 
 
 def mount_problem(path):
-    """None when no mount is at or under the path. Unreadable table: a problem (delete nothing)."""
     mounts, p = mount_points(), os.fsencode(path)
     if mounts is None:
         return "cannot read the mount table"
@@ -118,8 +102,6 @@ def mount_problem(path):
 
 
 def open_dir(base_fd, parts, through=None):
-    """Open each part with O_NOFOLLOW. Returns (fd, None), (None, None) when absent, or (None, problem).
-    A symlink or a file in the chain is a problem only when the folder `through` exists through it."""
     fd = os.dup(base_fd)
     for part in parts:
         try:
@@ -139,9 +121,6 @@ def open_dir(base_fd, parts, through=None):
 
 
 def walk(parent_fd, name, rel, s):
-    """Fill s.size and s.newest without following symlinks. Sets s.problem on a mount or a read error.
-    newest is the newest mtime or ctime of every entry (tar x, rsync -a and cp -a keep old mtimes, but not ctimes)
-    and the mtime of the top folder (its ctime also changes when it is renamed)."""
     errors, dev = [], None
     try:
         for dp, dns, fns, dfd in os.fwalk(name, dir_fd=parent_fd, follow_symlinks=False, onerror=errors.append):
@@ -151,11 +130,11 @@ def walk(parent_fd, name, rel, s):
             if st.st_dev != dev:
                 s.problem = f"a mount inside: {dp}"
                 return
-            for n in dns + fns:  # lstat: a symlink to a folder is counted here and never entered
+            for n in dns + fns:
                 try:
                     est = os.lstat(n, dir_fd=dfd)
                 except FileNotFoundError:
-                    continue  # removed by another run
+                    continue
                 except OSError as e:
                     errors.append(e)
                     continue
@@ -164,15 +143,13 @@ def walk(parent_fd, name, rel, s):
             if errors:
                 break
     except FileNotFoundError:
-        return  # removed by another run
+        return
     errors = [e for e in errors if not isinstance(e, FileNotFoundError)]
     if errors:
         s.problem = f"cannot read {rel}: {errors[0].strerror}"
 
 
 def scan(parent_fd, name, path, rel, repos=(), idle_before=None):
-    """Check one folder before deletion. None = absent. With idle_before, a folder that changed after it
-    is returned after the walk, without the mount and git checks (the caller keeps it)."""
     try:
         st = os.lstat(name, dir_fd=parent_fd)
     except FileNotFoundError:
@@ -185,7 +162,7 @@ def scan(parent_fd, name, path, rel, repos=(), idle_before=None):
     walk(parent_fd, name, rel, s)
     if s.problem or (idle_before is not None and s.newest >= idle_before):
         return s
-    for repo in repos:  # each repo is asked from its own folder
+    for repo in repos:
         try:
             r = subprocess.run(["git", "--literal-pathspecs", "-C", str(repo), "ls-files", "-z", "--",
                                 os.path.relpath(path, repo)], env=git_env(), capture_output=True, timeout=20)
@@ -194,12 +171,11 @@ def scan(parent_fd, name, path, rel, repos=(), idle_before=None):
             s.problem = "git ls-files failed"
         if s.problem:
             break
-    s.problem = s.problem or mount_problem(path)  # after git: a mount made while git ran is seen
+    s.problem = s.problem or mount_problem(path)
     return s
 
 
 def remove(parent_fd, name):
-    """Delete a real folder by fd. True when it is gone (also when another run removed it)."""
     for i in range(5):
         time.sleep(0.05 * i)
         try:
@@ -218,7 +194,6 @@ def remove(parent_fd, name):
 
 
 def open_base(create):
-    """The notes base. Returns (fd, None), (None, None) when absent, or (None, problem)."""
     base = notes_base()
     try:
         if create:
@@ -238,7 +213,6 @@ def open_base(create):
 
 
 def make_dir(parent_fd, name, mode=0o777):
-    """Make `name` if missing, then open it with O_NOFOLLOW. Returns (fd, problem)."""
     try:
         os.mkdir(name, mode, dir_fd=parent_fd)
     except FileExistsError:
@@ -250,7 +224,6 @@ def make_dir(parent_fd, name, mode=0o777):
 
 
 def notes_newest(key, slug):
-    """The newest change in the notes folder of the task: a task that writes notes is live."""
     base_fd, _ = open_base(False)
     kfd = open_dir(base_fd, (key,))[0] if base_fd is not None else None
     s = Scan("")
@@ -260,13 +233,11 @@ def notes_newest(key, slug):
 
 
 def retire(fd, n, path, rel, idle_before):
-    """Rename the folder to <name>.del in the same parent (git-ignored by the same lines), look again (walk and
-    mounts), then delete it or put it back. Returns "gone", "kept" (it changed meanwhile), or a problem text."""
     tomb = n + ".del"
     try:
         os.rename(n, tomb, src_dir_fd=fd, dst_dir_fd=fd)
     except FileNotFoundError:
-        return "gone"  # another run took it
+        return "gone"
     except OSError as e:
         return f"could not rename: {e.strerror}"
     t = Scan(rel)
@@ -282,7 +253,6 @@ def retire(fd, n, path, rel, idle_before):
 
 
 def sweep(root, root_fd, apply, skip=None):
-    """Delete (or list) folders of other tasks with no change for 24 h. Returns the number of failed deletions."""
     idle_before = time.time() - IDLE_SECONDS
     repos = git_repos(root)
     key, live = repo_key(root), {}
@@ -290,13 +260,13 @@ def sweep(root, root_fd, apply, skip=None):
     for _, parts, prefix in GROUPS:
         fd, _ = open_dir(root_fd, parts)
         if fd is None:
-            continue  # absent, or a symlink in the way: skipped (end reports it)
+            continue
         try:
-            names = sorted(os.listdir(fd), key=lambda n: (not n.endswith(".del"), n))  # tombstones first
+            names = sorted(os.listdir(fd), key=lambda n: (not n.endswith(".del"), n))
         except OSError:
             names = []
         for n in names:
-            tomb = n.endswith(".del")  # left by a failed delete or a run that stopped after its rename
+            tomb = n.endswith(".del")
             base = n[:-4] if tomb else n
             slug = base[len(prefix):] if base.startswith(prefix) else ""
             if not SLUG.fullmatch(slug) or slug == skip:
@@ -364,15 +334,15 @@ def cmd_start(slug):
         return 1
     if os.listdir(fd):
         say("gostack: slug reused; notes from an earlier task are there")
-    os.utime(fd)  # a resumed task does not look idle: its notes count as activity
+    os.utime(fd)
     fd = root_fd
     for part in (".gostack", "big", slug):
         fd, problem = make_dir(fd, part)
         if fd is None:
             say(f"gostack: refused: .gostack/big/{slug}: {problem}")
             return 1
-    os.utime(fd)  # a resumed task does not look idle
-    if make_dir(fd, "tmp")[0] is None:  # the rule says TMPDIR=<big>/tmp
+    os.utime(fd)
+    if make_dir(fd, "tmp")[0] is None:
         say(f"gostack: refused: .gostack/big/{slug}/tmp cannot be made")
         return 1
     add_excludes(root)
@@ -382,7 +352,7 @@ def cmd_start(slug):
              if os.path.lexists(root.joinpath(*parts, f"{prefix}{slug}.del"))]
     if tombs:
         say(f"gostack: an earlier sweep left {', '.join(tombs)}; files of this task may be there")
-    if can_delete():  # last, so the 5-line cap never hides the lines above
+    if can_delete():
         sweep(root, root_fd, True, skip=slug)
     else:
         say("gostack: Python 3.11 or newer is needed to delete idle folders: nothing deleted")
@@ -392,7 +362,6 @@ def cmd_start(slug):
 
 
 def kept_summaries(nfd):
-    """Regular files at the top of the notes folder whose names start with summary: name -> size."""
     with os.scandir(nfd) as it:
         sts = {e.name: e.stat(follow_symlinks=False) for e in it if e.name.startswith("summary")}
     return {n: st.st_size for n, st in sts.items() if stat.S_ISREG(st.st_mode)}
@@ -418,13 +387,13 @@ def cmd_end(slug, apply):
     if problem:
         return refuse(f"{notes}: {problem}")
     keep = kept_summaries(nfd) if nfd is not None else {}
-    if not keep.get("summary.md"):  # missing, empty, or not a regular file
+    if not keep.get("summary.md"):
         return refuse(f"write {notes}/summary.md first")
     if sum(keep.values()) > SUMMARY_CAP:
         return refuse("summary files are over 1 MiB")
     root_fd = os.open(root, NOFOLLOW_DIR)
     repos = git_repos(root)
-    problems, found = [], []  # found: (label, parent fd, name, scan)
+    problems, found = [], []
     for label, parts, prefix in GROUPS:
         path = root.joinpath(*parts, prefix + slug)
         rel = str(path.relative_to(root))
@@ -451,7 +420,7 @@ def cmd_end(slug, apply):
         return 0
     deleted, gone = [], []
     for label, fd, name, s in found:
-        problem = mount_problem(str(root / s.rel))  # again: git may have run long since the scan
+        problem = mount_problem(str(root / s.rel))
         if problem or not remove(fd, name):
             left = ", ".join(l for l, *_ in found if l not in gone)
             return refuse(f"{s.rel}: {problem or 'could not delete'}. Left: {left}; notes kept")
@@ -463,7 +432,7 @@ def cmd_end(slug, apply):
                 if not remove(nfd, n):
                     return refuse(f"{key}/{slug}/{n}: could not delete")
             else:
-                os.unlink(n, dir_fd=nfd)  # a symlink is removed, its target is not touched
+                os.unlink(n, dir_fd=nfd)
         except FileNotFoundError:
             pass
         except OSError as e:
