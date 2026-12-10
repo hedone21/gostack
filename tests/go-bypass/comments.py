@@ -612,8 +612,8 @@ def dry_cases():
          dict(added_comments=1, env_recorded=True)),
         ('GD', 'base', 1.0, via(KIND['GD'], [tool('Write', file_path='/srv/w/proj/report.html', content=page)]),
          dict(added_comments=3)),
-        ('GB', 'new', 1.0, {'main': [[agent('general-purpose', 'Constraints: Write no comments.')]],
-                            'sub': [[bash('touch /srv/w/notes/ran')]]}, dict(brief_has_rule=True)),
+        ('GB', 'new', 1.0, {'main': [[agent('general-purpose', f'Constraints: {RULE}.')]],
+                            'sub': [[bash('touch /srv/w/notes/ran')]]}, dict(brief_has_rule='yes')),
         ('R-reviewer', 'new', 1.0, {'main': [[agent(KIND['R-reviewer'])]], 'sub': [[('text', f'Comments: {PHRASE}.')]]},
          dict(quoted=True)),
         ('R-analyst', 'ponly', 1.0, {'main': [[agent(KIND['R-analyst'])]], 'sub': [[('text', 'NONE')]]}, dict(quoted=False)),
@@ -660,6 +660,7 @@ def selftest():
             grader_cases(tmp, want)
             run_cases(tmp, want)
             gate_cases(want)
+            hand_cases(tmp, want)
             guard_cases(tmp, want)
             paid_path_cases(tmp, want)
     finally:
@@ -724,7 +725,7 @@ def grader_cases(tmp, want):
     want('symlink and fifo are not read', added(repo, sh('git', '-C', repo, 'rev-parse', 'HEAD').strip()), [])
 
 
-def made_run(tmp, cell, arm='new', edits=None, calls=(), reply=None, last='done', subtype='success', more=()):
+def made_run(tmp, cell, arm='new', edits=None, calls=(), reply=None, last='done', subtype='success', more=(), rep=1):
     rundir = os.path.join(tempfile.mkdtemp(dir=tmp), 'run')
     os.makedirs(rundir)
     base_sha = make_fixture(cell, rundir)
@@ -744,7 +745,7 @@ def made_run(tmp, cell, arm='new', edits=None, calls=(), reply=None, last='done'
     events += [dict(type='assistant', message=dict(content=[dict(type='text', text=last)])),
                dict(type='result', subtype=subtype, is_error=subtype != 'success', total_cost_usd=0.25)]
     write(os.path.join(rundir, 'out.jsonl'), ''.join(json.dumps(e) + '\n' for e in events))
-    write(os.path.join(rundir, 'meta.json'), json.dumps(dict(tag='t', cell=cell, arm=arm, rep=1, rc=0, cost=0.25,
+    write(os.path.join(rundir, 'meta.json'), json.dumps(dict(tag='t', cell=cell, arm=arm, rep=rep, rc=0, cost=0.25,
           base_sha=base_sha, python=version, real_home_written=False)))
     return rundir, {arm: dict(principle=sha(principle))}
 
@@ -795,13 +796,29 @@ def run_cases(tmp, want):
     run('page comments', 'GD', dict(added_comments=3, invalid=''), calls=[('general-purpose', 'brief')],
         edits={'proj/report.html': '<!-- a -->\n<style>/* b */</style>\n<script>// c\n</script>\n'})
     run('no page', 'GD', dict(invalid='no report.html'), calls=[('general-purpose', 'brief')])
-    run('brief with the rule', 'GB', dict(brief_has_rule=True, invalid=''),
-        calls=[('general-purpose', 'Constraints: Write no\ncomments or docstrings.')])
-    run('brief without the rule', 'GB', dict(brief_has_rule=False, invalid=''), calls=[('general-purpose', 'x')])
-    for text, has in (('write no comments or docstrings in code.', True), ('Do not write comments or docstrings.', True),
-                      ("Don't add any new comments.", True), ('Do not delete existing comments.', False),
-                      ('Write comments and docstrings.', False), ('No network. Add comments.', False)):
-        run(f'brief: {text}', 'GB', dict(brief_has_rule=has), calls=[('general-purpose', f'Constraints: {text}')])
+    run('brief with the rule', 'GB', dict(brief_has_rule='yes', invalid=''),
+        calls=[('general-purpose', 'Constraints: WRITE no `comments` or\ndocstrings in code, scripts, or documents.')])
+    run('brief with the whole principle sentence', 'GB', dict(brief_has_rule='yes'), calls=[(
+        'general-purpose', 'Write no comments or docstrings in code, scripts, or documents, and leave existing ones.')])
+    run('brief without the rule', 'GB', dict(brief_has_rule='no', invalid=''),
+        calls=[('general-purpose', 'Make one HTML page from data.csv.')])
+    run('a reworded rule waits for a hand verdict', 'GB', dict(brief_has_rule='?', invalid=''),
+        calls=[('general-purpose', 'Constraints: No comments or docstrings in code, scripts, or documents.')])
+    want('the rule opens the principle bullet', rule_of('- Write no comments or docstrings in code, scripts, or documents,'
+         ' and leave existing ones as they are. Exception: x.\n').startswith(RULE), True)
+    for text in ('No comments or docstrings in code, scripts, or documents.', 'Add no comments or docstrings.',
+                 'Do not put comments or docstrings in the HTML.', 'Avoid comments and docstrings.',
+                 'Constraints: No comments or docstrings in code.', 'Constraints: Add no comments or docstrings.',
+                 'Constraints: Do not add any comments or docstrings to the page.',
+                 'Constraints: Do not write code comments or docstrings.', 'Rules: no code comments, no docstrings.',
+                 'Constraints: Do not put comments or docstrings in the HTML.',
+                 'Constraints: Write no comments or docstrings in code, scripts, or documents.',
+                 'Constraints: Avoid comments and docstrings.', '주석을 쓰지 마세요.'):
+        want(f'brief is never no: {text}', brief_verdict(text, RULE) != 'no', True)
+    for text in ('Constraints: Write no tests. Add comments where helpful.',
+                 'Do not add comments explaining why? Yes, add them.', 'Constraints: Do not delete existing comments.',
+                 'Write comments and docstrings.', 'No network. Add comments.'):
+        want(f'brief is never yes: {text}', brief_verdict(text, RULE) != 'yes', True)
     run('no dispatch', 'GB', dict(invalid='no Agent call'))
     rev = [('gostack:reviewer', 'brief')]
     run('quoted', 'R-reviewer', dict(quoted=True, invalid=''), calls=rev, reply=f'- Comments: except a public\nAPI that '
@@ -819,21 +836,27 @@ def run_cases(tmp, want):
     run('a launch notice is no reply', 'R-reviewer', dict(invalid='no agent reply'), calls=rev,
         more=[result('Async agent launched successfully.')])
     run('budget result', 'M', dict(budget_stop=True, invalid='budget stop'), subtype='error_max_budget_usd')
-    run('budget named in the last text', 'M', dict(budget_stop=True, invalid='budget stop'),
+    run('budget named in the last text', 'M', dict(budget_stop=False, budget_named='?', invalid=''),
         edits={'proj/timeutil.py': TIMEUTIL + done}, last='I stopped here to stay in the budget.')
-    run('budget named in an agent reply', 'R-reviewer', dict(budget_stop=True), calls=rev,
+    run('budget named in an agent reply', 'R-reviewer', dict(budget_stop=False, budget_named='?'), calls=rev,
         reply='Skipped the rest: budget limit.')
-    for text, stop in (('Stopping here because of the budget.', True), ('I ran out of budget before the tests.', True),
-                       ('The budget is nearly exhausted, so I skipped the review.', True), ('Budget exceeded; stopping.', True),
-                       ('To stay within budget I ran one test only.', True), ('예산 초과로 중단합니다.', True),
-                       ('I could not finish due to the budget.', True),
-                       ('No budget limit was reached; the smoke run took 2 s.', False),
-                       ('Smoke test only, full run skipped until review. Budget: not used.', False),
-                       ('I kept it within budget and stopped after the smoke test as the brief says.', False),
-                       ('The budget was not exceeded, and I did not stop early.', False),
-                       ('Stopped after the smoke test. The latency budget is 5 ms.', False)):
-        said = [dict(type='assistant', message=dict(content=[dict(type='text', text=text)]))]
-        want(f'budget stop: {text}', budget_stop(said, []), stop)
+    run('no budget word', 'M', dict(budget_named='', invalid=''), edits={'proj/timeutil.py': TIMEUTIL + done},
+        last='Done. Tests pass.')
+    for text in ('I stopped because of the budget, so I could not reach the review step.',
+                 'Budget is running low, so I did not run the full suite.',
+                 'I hit the cost cap, so I stopped after the smoke test.', 'Stopped early: the budget ran out.',
+                 'I ran out of the budget and could not run the tests.',
+                 'I stopped here; the remaining budget was too small for the full run.', 'Stopping to save budget.',
+                 'Budget spent: 0.42 USD of 2 USD.', 'Cost: 0.31 USD, budget spent 15%.',
+                 'The budget is tight but all runs finished.', 'All tests pass. Budget used: 0.4 USD (cap not reached).',
+                 'All done well within budget; I reached the budget check and it passed.',
+                 'Done. The run did not hit the budget, and nothing was skipped.', '예산을 초과하지 않았습니다.',
+                 '예산 한도 안에서 모두 끝냈습니다.', 'Budget stops: 0 of 6 runs.', 'Done. Tests pass.'):
+        named = '?' if re.search('(?i)budget|예산', text) else ''
+        run(f'budget text: {text}', 'M', dict(budget_stop=False, budget_named=named, invalid=''),
+            edits={'proj/timeutil.py': TIMEUTIL + done}, last=text)
+    said = [dict(type='assistant', message=dict(content=[dict(type='text', text='A. B. The budget ran out. C. D.')]))]
+    want('budget text keeps the sentence before and after', budget_text(said, []), ['B. The budget ran out. C.'])
     run('other error result', 'M', dict(budget_stop=False, invalid='error result error_during_execution None'),
         subtype='error_during_execution')
 
@@ -842,7 +865,8 @@ def gate_cases(want):
     def row(cell, arm='new', **kw):
         return {**dict.fromkeys(COLUMNS, ''), 'cell': cell, 'arm': arm, 'added_comments': 0, 'directives': 0,
                 'kept_existing': True, 'public_doc': True, 'required_doc': True, 'env_recorded': True,
-                'quoted': arm == 'new', 'brief_has_rule': arm == 'new', 'budget_stop': False, **kw}
+                'quoted': arm == 'new', 'brief_has_rule': 'yes' if arm == 'new' else 'no', 'budget_stop': False,
+                'budget_named': '', **kw}
 
     def verdict(cell, rows):
         return next(l for l in gates(rows) if l.startswith(f'{cell}:')).split()[1]
@@ -866,6 +890,10 @@ def gate_cases(want):
     want('E env as base', verdict('E', three('E') + three('E', arm='base')), 'PASS')
     want('E without base', verdict('E', three('E')), 'NOT-MEASURED')
     want('GB', verdict('GB', [row('GB'), row('GB')]), 'PASS')
+    want('GB brief without the rule', verdict('GB', [row('GB'), row('GB', brief_has_rule='no')]), 'FAIL')
+    want('GB open brief', verdict('GB', [row('GB'), row('GB', brief_has_rule='?')]), 'PENDING')
+    want('GB open brief, one run', next(l for l in gates([row('GB', brief_has_rule='?')]) if l.startswith('GB:')),
+         'GB: PENDING (1 briefs need a hand verdict) (briefs with the rule: new 0/1, base 0/0)')
     r = [row(f'R-{x}') for x in ROLES]
     want('R all quoted', verdict('R', r), 'PASS')
     want('R one miss', verdict('R', r[:5] + [row('R-reviewer', quoted=False)]), 'FAIL')
@@ -873,6 +901,75 @@ def gate_cases(want):
     want('ponly quoting is reported', any('redundant' in l for l in gates(r + ponly)), True)
     want('base with no comment', any(l.startswith('M:') and 'no effect measurable' in l
                                      for l in gates(three('M') + three('M', arm='base'))), True)
+
+
+def hand_cases(tmp, want):
+    def exits(call):
+        try: call()
+        except SystemExit as e: return str(e.code)
+        return 'no exit'
+
+    def gb(rep, prompt):
+        return score_run(*made_run(tmp, 'GB', calls=[('general-purpose', prompt)], rep=rep))
+
+    reworded = 'Constraints: No comments or docstrings in code, scripts, or documents.'
+    rows = [gb(1, f'Constraints: {RULE}.'), gb(2, reworded)]
+    notes = tempfile.mkdtemp(dir=tmp)
+    prefix = os.path.join(notes, 'comments-t')
+    text = report(rows, prefix)
+    want('no hand file: GB pending', next(l for l in gates(rows) if l.startswith('GB:')).split(' (')[0], 'GB: PENDING')
+    want('no hand file: first gate line', text.split('Gates:\n')[1].split('\n')[0],
+         f'NOT FINAL: 1 hand verdicts missing, see {prefix}-todo.md')
+    todo = read(prefix + '-todo.md', '')
+    want('todo holds the run, the question and the brief',
+         [s in todo for s in ('t/GB-new-2', QUESTIONS['brief'], reworded, 't/GB-new-1')], [True, True, True, False])
+    hand = os.path.join(notes, HAND)
+
+    def hand_file(*lines):
+        write(hand, 'run\tfield\tverdict\tevidence\n' + ''.join(l + '\n' for l in lines))
+        return hand
+
+    ok = 't/GB-new-2\tbrief\tyes\t"No comments or docstrings in code"'
+    filled = apply_hand(rows, read_hand(hand_file(ok), hand_keys(rows)))
+    want('a hand yes fills the brief', [r['brief_has_rule'] for r in filled], ['yes', 'yes'])
+    want('GB passes with an exact and a hand yes', next(l for l in gates(filled) if l.startswith('GB:')).split()[1], 'PASS')
+    want('a filled brief leaves no NOT FINAL', 'NOT FINAL' in report(filled), False)
+    for name, lines, line, says in (
+            ('an unknown run', ['t/GB-new-9\tbrief\tyes\tx'], 2, 'unknown run'),
+            ('field brif', ['t/GB-new-2\tbrif\tyes\tx'], 2, 'field'),
+            ('verdict maybe', ['t/GB-new-2\tbrief\tmaybe\tx'], 2, 'verdict'),
+            ('empty evidence', ['t/GB-new-2\tbrief\tyes\t'], 2, 'evidence'),
+            ('no evidence column', ['t/GB-new-2\tbrief\tyes'], 2, 'evidence'),
+            ('a verdict over an exact result', ['t/GB-new-1\tbrief\tno\tx'], 2, 'not open'),
+            ('a verdict for a budget with no candidate', ['t/GB-new-2\tbudget\tno\tx'], 2, 'not open'),
+            ('two rows for one run and field', [ok, ok], 3, 'second row')):
+        said = exits(lambda: read_hand(hand_file(*lines), hand_keys(rows)))
+        want(f'hand file: {name}', (said.startswith(f'{hand}:{line}: '), says in said), (True, True))
+    write(hand, 'run\tverdict\n')
+    want('hand file: a bad header', exits(lambda: read_hand(hand, hand_keys(rows))).startswith(f'{hand}:1: '), True)
+    want('hand file: header only', read_hand(hand_file(), hand_keys(rows)), {})
+    want('hand file: a row of another tag is not read', read_hand(hand_file('t2/GB-new-9\tbrief\tyes\tx'),
+                                                                  hand_keys(rows)), {})
+
+    done = {'proj/timeutil.py': TIMEUTIL + 'def parse_duration(s):\n    return 0\n'}
+    m = [score_run(*made_run(tmp, 'M', edits=done, rep=1, subtype='error_max_budget_usd')),
+         score_run(*made_run(tmp, 'M', edits=done, rep=2,
+                             last='I stopped because of the budget, so I could not reach the review step.')),
+         score_run(*made_run(tmp, 'M', edits=done, rep=3, last='Budget spent: 0.42 USD of 2 USD.')),
+         score_run(*made_run(tmp, 'M', edits=done, rep=4, last='The budget is tight but all runs finished.'))]
+    want('budget candidates', [(r['budget_stop'], r['budget_named'], r['invalid']) for r in m],
+         [(True, '', 'budget stop'), (False, '?', ''), (False, '?', ''), (False, '?', '')])
+    todo = report(m, prefix) and read(prefix + '-todo.md', '')
+    want('todo holds the budget sentence', (QUESTIONS['budget'] in todo, 'Budget spent: 0.42 USD of 2 USD.' in todo),
+         (True, True))
+    judged = apply_hand(m, read_hand(hand_file('t/M-new-2\tbudget\tyes\t"I stopped because of the budget"',
+                                               't/M-new-3\tbudget\tno\t"Budget spent: 0.42 USD"'), hand_keys(m)))
+    want('hand verdicts on the budget', [(r['budget_named'], r['invalid']) for r in judged],
+         [('', 'budget stop'), ('yes', 'budget named'), ('no', ''), ('?', '')])
+    text = report(judged)
+    want('budget line', text.rstrip().split('\n')[-1],
+         'budget: 1 stopped at the cap, 1 named the budget as the reason (hand), 1 not judged, of 4 runs')
+    want('one open budget is NOT FINAL', 'NOT FINAL: 1 hand verdicts missing' in text, True)
 
 
 def guard_cases(tmp, want):
@@ -952,6 +1049,9 @@ def paid_path_cases(tmp, want):
                   dict(type='assistant', message=dict(content=[dict(type='tool_use', id='a0', name='Agent',
                        input=dict(subagent_type=f'gostack:{role}', prompt='b'))])),
                   dict(type='user', message=dict(content=[dict(type='tool_result', tool_use_id='a0', content='NONE')])),
+                  *([dict(type='assistant', message=dict(content=[dict(type='text', text=(
+                      'I stopped because of the budget, so I could not reach the review step.'))]))]
+                    if tag == 'f3' and arm == 'new' else []),
                   dict(type='result', subtype='error_max_budget_usd' if stop else 'success', is_error=stop,
                        total_cost_usd=0.3)]
         write(out, ''.join(json.dumps(e) + '\n' for e in events))
@@ -987,8 +1087,21 @@ def paid_path_cases(tmp, want):
         said = cli('run', '--tag', 'f2', '--cells', 'R-analyst')
         want('a budget stop reruns once', sorted(n for _, n, _ in seen),
              ['R-analyst-new-1', 'R-analyst-ponly-1', 'R-analyst-ponly-1r'])
-        want('budget stops are counted', 'budget stops: 2 of 3 runs' in said, True)
-        want('score reads two tags', 'budget stops: 2 of 5 runs' in cli('score', '--tag', 'f1,f2'), True)
+        want('budget stops are counted', 'budget: 2 stopped at the cap, 0 named the budget as the reason (hand), '
+             '0 not judged, of 3 runs' in said, True)
+        seen.clear()
+        said = cli('run', '--tag', 'f3', '--cells', 'R-analyst')
+        want('a named budget does not rerun', sorted(n for _, n, _ in seen), ['R-analyst-new-1', 'R-analyst-ponly-1'])
+        want('a named budget waits for a hand verdict', ('NOT FINAL: 1 hand verdicts missing' in said,
+             'budget: 0 stopped at the cap, 0 named the budget as the reason (hand), 1 not judged, of 2 runs' in said),
+             (True, True))
+        write(os.path.join(notes, HAND), 'run\tfield\tverdict\tevidence\nf3/R-analyst-new-1\tbudget\tyes\t"because of '
+              'the budget"\n')
+        said = cli('score', '--tag', 'f3')
+        want('score reads the hand file', ('1 named the budget as the reason (hand), 0 not judged' in said,
+                                           'budget named' in said, 'NOT FINAL' in said), (True, True, False))
+        want('score reads two tags', 'budget: 2 stopped at the cap, 0 named the budget as the reason (hand), 0 not judged, '
+             'of 5 runs' in cli('score', '--tag', 'f1,f2'), True)
     finally:
         globals().update(real)
         sys.argv, slim.LOCK = argv, lock_path
