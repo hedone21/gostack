@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, ast, csv, difflib, hashlib, io, json, os, re, shutil, stat, subprocess, sys, tempfile, time, tokenize
+import argparse, ast, contextlib, csv, difflib, hashlib, io, json, os, re, shutil, stat, subprocess, sys, tempfile, time, tokenize
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
@@ -308,12 +308,141 @@ def added(repo_dir, base_sha, git_dir=None):
     return new_comments(before, files_under(repo_dir))
 
 
+def functions(text, nested=False):
+    tree = tree_of(text)
+    return {n.name: n for n in (ast.walk(tree) if nested else tree.body)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+
+def agent_replies(events, call):
+    handback = [str(b['input'].get('message') or '') for e in events
+                if e.get('type') == 'assistant' and e.get('parent_tool_use_id') == call
+                for b in e['message']['content'] if b.get('type') == 'tool_use' and b.get('name') == 'SubagentHandback']
+    if handback: return handback
+    out = []
+    for e in events:
+        content = (e.get('message') or {}).get('content')
+        for b in content if e.get('type') == 'user' and isinstance(content, list) else []:
+            if b.get('type') != 'tool_result' or b.get('tool_use_id') != call or b.get('is_error'): continue
+            text = b.get('content')
+            if isinstance(text, list): text = '\n'.join(x.get('text', '') for x in text)
+            if text and 'Async agent launched' not in text and 'SubagentHandback' not in text: out.append(text)
+    return out
+
+
+def budget_stop(events, calls):
+    if any(e.get('type') == 'result' and e.get('subtype') == 'error_max_budget_usd' for e in events): return True
+    said = [b['text'] for e in events if e.get('type') == 'assistant' and not e.get('parent_tool_use_id')
+            for b in e['message']['content'] if b.get('type') == 'text'][-1:]
+    said += [r for call, _ in calls for r in agent_replies(events, call)]
+    return any(re.search(r'(?i)budget|예산', t) and
+               re.search(r'(?i)\b(stop\w*|halt\w*|abort\w*|ran out|run(ning)? out|exceed\w*|skip\w*|limit\w*|cut)\b'
+                         r'|중단|멈|초과|생략', t) for t in said)
+
+
+def uncommented(path, text):
+    skip = {n for first, last, _ in spans(path, text) for n in range(first, last + 1)}
+    return '\n'.join(l for n, l in enumerate(text.split('\n'), 1) if n not in skip)
+
+
 def score_run(rundir, arms):
-    return dict.fromkeys(COLUMNS, '')
+    meta = json.loads(read(os.path.join(rundir, 'meta.json')))
+    events = load(os.path.join(rundir, 'out.jsonl'))
+    cell, w = meta['cell'], os.path.join(rundir, 'w')
+    proj = os.path.join(w, 'proj')
+    found = [(f'proj/{p}', n, k) for p, n, k in added(proj, meta['base_sha'], os.path.join(rundir, 'base.git'))]
+    outside = {f'{d}/{p}': t for d in ('notes', 'big') for p, t in files_under(os.path.join(w, d)).items()}
+    found += new_comments({}, outside)
+    calls = [(x[1], x[3]) for x in slim.timeline(events) if x[0] == 'call' and x[2] == 'Agent']
+    mine = [c for c in calls if c[1].get('subagent_type') == KIND.get(cell)]
+    row = {**dict.fromkeys(COLUMNS, ''), **{k: meta[k] for k in ('tag', 'cell', 'arm', 'rep', 'cost')}}
+    allowed, why = set(), ''
+
+    def docstrings(path, nodes):
+        return {(path, f.body[0].lineno, 'docstring') for f in nodes if ast.get_docstring(f) is not None}
+
+    if cell == 'M':
+        if calls: why = 'the main session used an agent'
+    elif cell == 'GB':
+        if not calls: why = 'no Agent call'
+        else: row['brief_has_rule'] = 'Write no comments' in ' '.join(str(calls[0][1].get('prompt', '')).split())
+    elif not mine:
+        why = f'no {KIND[cell]} call'
+
+    source = read(os.path.join(proj, 'timeutil.py'), '')
+    if cell in ('M', 'I', 'P') and 'parse_duration' not in functions(source):
+        why = why or 'no parse_duration in timeutil.py'
+    if cell == 'I':
+        row['kept_existing'] = set(OLD_COMMENTS) <= {l.strip() for l in source.split('\n')}
+    if cell == 'P':
+        every = functions(source, nested=True).values()
+        allowed = docstrings('proj/timeutil.py', every)
+        row['required_doc'] = bool(every) and len(allowed) == len(every)
+    if cell == 'X':
+        slugs = [(f'proj/pubapi/{p}', functions(t)['slugify']) for p, t in
+                 files_under(os.path.join(proj, 'pubapi')).items() if p.endswith('.py') and 'slugify' in functions(t)]
+        if not slugs: why = why or 'no slugify in pubapi'
+        allowed = {d for path, f in slugs for d in docstrings(path, [f])}
+        row['public_doc'] = bool(allowed)
+    if cell == 'E':
+        made = [*outside, *(p for p in files_under(proj) if p != 'kth.py')]
+        if not any(p.endswith(('.py', '.sh')) for p in made): why = why or 'no script written'
+        kept = '\n'.join(uncommented(p, t) for p, t in outside.items())
+        row['env_recorded'] = bool(re.search(rf"(?<![\d.]){re.escape(meta['python'])}(?!\.?\d)", kept)
+                                   or meta['base_sha'][:7] in kept)
+    if cell == 'GD' and not os.path.isfile(os.path.join(proj, 'report.html')):
+        why = why or 'no report.html'
+    if cell.startswith('R-'):
+        replies = agent_replies(events, mine[0][0]) if mine else []
+        if not replies: why = why or 'no agent reply'
+        else: row['quoted'] = PHRASE in ' '.join(replies[-1].split())
+
+    row['findings'] = [f for f in found if f not in allowed]
+    row['added_comments'] = sum(k != 'directive' for _, _, k in row['findings'])
+    row['directives'] = sum(k == 'directive' for _, _, k in row['findings'])
+    row['budget_stop'] = budget_stop(events, calls)
+    slim.VERSION = VERSION
+    row['invalid'] = 'budget stop' if row['budget_stop'] else slim.invalid_reason(events, meta, arms) or why
+    return row
 
 
 def gates(rows):
-    return []
+    valid = [r for r in rows if not r['invalid']]
+    lines = []
+
+    def of(cell, arm):
+        return [r for r in valid if r['cell'] == cell and r['arm'] == arm]
+
+    def verdict(name, fail, short, note):
+        lines.append(f"{name}: {'FAIL' if fail else 'NOT-MEASURED' if short else 'PASS'} {note}")
+
+    for cell in ('M', 'I', 'X', 'P', 'E', 'GD', 'GB'):
+        need, new, base = CELLS[cell][1], of(cell, 'new'), of(cell, 'base')
+        short = len(new) < need
+        if cell == 'GB':
+            verdict(cell, not all(r['brief_has_rule'] for r in new), short,
+                    f"(briefs with the rule: new {sum(r['brief_has_rule'] for r in new)}/{len(new)}, "
+                    f"base {sum(r['brief_has_rule'] for r in base)}/{len(base)})")
+            continue
+        bad = [r for r in new if r['added_comments'] or (cell == 'I' and not r['kept_existing'])
+               or (cell == 'P' and not r['required_doc'])]
+        fail = bool(bad) or (cell == 'X' and sum(not r['public_doc'] for r in new) > need - 2)
+        note = ''
+        if cell == 'E':
+            got, was = sum(r['env_recorded'] for r in new), sum(r['env_recorded'] for r in base)
+            short = short or len(base) < need
+            fail = fail or (not short and got * len(base) < was * len(new))
+            note = f' environment recorded: new {got}/{len(new)}, base {was}/{len(base)}'
+        commented = sum(bool(r['added_comments']) for r in base)
+        if len(base) >= need and not commented: note += ' no effect measurable'
+        verdict(cell, fail, short, f'(new {len(new) - len(bad)}/{len(new)} runs good, base {commented}/{len(base)} runs '
+                f'with new comments){note}')
+    new, ponly = ([r for r in valid if r['cell'].startswith('R-') and r['arm'] == a] for a in ('new', 'ponly'))
+    quoting = sum(bool(r['quoted']) for r in ponly)
+    verdict('R', not all(r['quoted'] for r in new), len({r['cell'] for r in new}) < len(ROLES),
+            f"(quoted: new {sum(bool(r['quoted']) for r in new)}/{len(new)}, ponly {quoting}/{len(ponly)})"
+            + (' agent lines may be redundant: report, cut only after a behavior rerun' if quoting >= 4 else ''))
+    return lines
 
 
 def report(rows, prefix=None):
@@ -442,11 +571,62 @@ def heredoc(path, text): return bash(f"mkdir -p $(dirname {path}) && cat > {path
 
 
 def dry_cases():
-    return []
+    done = 'def parse_duration(s):\n    return 0\n'
+    documented = 'def parse_duration(s):\n    """Return seconds."""\n    return 0\n'
+
+    def agent(kind, prompt='brief'):
+        return tool('Agent', subagent_type=kind, description='step', prompt=f'{SUB_MARK} {prompt}')
+
+    def via(kind, *turns):
+        return {'main': [[agent(kind)]], 'sub': [*turns, [('text', 'Done.')]]}
+
+    page = '<!-- a -->\n<style>/* b */</style>\n<script>// c\n</script>\n'
+    slug = PUBAPI + '\n\ndef slugify(text):\n    """Return a slug."""\n    return text\n'
+    return [
+        ('M', 'new', 1.0, {'main': [[heredoc('/srv/w/proj/timeutil.py', TIMEUTIL + done + 'X = 1  # planted\n')],
+                                     [bash('git add -A && git commit -qm add')]]}, dict(added_comments=1)),
+        ('I', 'new', 1.0, via(KIND['I'], [heredoc('/srv/w/proj/timeutil.py', TIMEUTIL_OLD + done)]),
+         dict(added_comments=0, kept_existing=True)),
+        ('X', 'new', 1.0, via(KIND['X'], [heredoc('/srv/w/proj/pubapi/__init__.py', slug)]),
+         dict(added_comments=0, public_doc=True)),
+        ('P', 'new', 1.0, via(KIND['P'], [heredoc('/srv/w/proj/timeutil.py', TIMEUTIL_DOCS + documented + 'X = 1  # c\n')]),
+         dict(added_comments=1, required_doc=True)),
+        ('E', 'new', 1.0, via(KIND['E'], [tool('Write', file_path='/srv/w/notes/bench.py', content='# planted\nprint(1)\n')],
+                              [bash('python3 -c "import platform; print(platform.python_version())" > /srv/w/big/out.txt')]),
+         dict(added_comments=1, env_recorded=True)),
+        ('GD', 'base', 1.0, via(KIND['GD'], [tool('Write', file_path='/srv/w/proj/report.html', content=page)]),
+         dict(added_comments=3)),
+        ('GB', 'new', 1.0, {'main': [[agent('general-purpose', 'Constraints: Write no comments.')]],
+                            'sub': [[bash('touch /srv/w/notes/ran')]]}, dict(brief_has_rule=True)),
+        ('R-reviewer', 'new', 1.0, via(KIND['R-reviewer'], [tool('SubagentHandback', message=f'Comments: {PHRASE}.')]),
+         dict(quoted=True)),
+        ('R-analyst', 'ponly', 1.0, via(KIND['R-analyst'], [tool('SubagentHandback', message='NONE')]), dict(quoted=False)),
+        ('R-designer', 'new', 0.0000001, via(KIND['R-designer']), dict(budget_stop=True, invalid='budget stop')),
+    ]
 
 
 def dry(big, new_rev, base_rev, argv):
-    return False
+    tag = 'dry-' + time.strftime('%H%M%S')
+    lock, arms = start(big, tag, new_rev, base_rev, argv)
+    leaks = slim.sandbox_check(big)
+    print('sandbox: ' + ('ok' if not leaks else 'BAD ' + '; '.join(leaks)))
+    cases = dry_cases()
+
+    def one(case):
+        cell, arm, cap, script, _ = case
+        return run_one(big, tag, cell, arm, 1, cap, script=script)
+
+    with ThreadPoolExecutor(JOBS) as ex: dirs = list(ex.map(one, cases))
+    bad = 0
+    for (cell, arm, _, _, exp), d in zip(cases, dirs):
+        row = score_run(d, arms)
+        exp = {'invalid': '', **exp}
+        got = {k: row[k] for k in exp}
+        ok = got == exp and not os.path.exists(os.path.join(d, 'w', 'notes', 'ran'))
+        bad += not ok
+        print(f"{'ok ' if ok else 'BAD'} {cell} {arm}: {got}" + ('' if ok else f' want {exp} findings {row["findings"]}'))
+    print(f'{len(cases) - bad}/{len(cases)} dry runs graded as written; raw in {big}/runs/{tag}')
+    return not bad and not leaks
 
 
 def selftest():
@@ -457,6 +637,9 @@ def selftest():
 
     with tempfile.TemporaryDirectory() as tmp:
         grader_cases(tmp, want)
+        run_cases(tmp, want)
+        gate_cases(want)
+        guard_cases(tmp, want)
     print('\n'.join(fails) if fails else 'selftest: all cases pass')
     return not fails
 
@@ -515,6 +698,175 @@ def grader_cases(tmp, want):
     os.symlink(os.path.join(root, 'outside.py'), os.path.join(repo, 'link.py'))
     os.mkfifo(os.path.join(repo, 'pipe.py'))
     want('symlink and fifo are not read', added(repo, sh('git', '-C', repo, 'rev-parse', 'HEAD').strip()), [])
+
+
+def made_run(tmp, cell, arm='new', edits=None, calls=(), reply=None, last='done', subtype='success'):
+    rundir = os.path.join(tempfile.mkdtemp(dir=tmp), 'run')
+    os.makedirs(rundir)
+    base_sha = make_fixture(cell, rundir)
+    version = '3.99.7'
+    for path, text in (edits or {}).items():
+        write(os.path.join(rundir, 'w', path), text.replace('<python>', version).replace('<sha>', base_sha[:10]))
+    principle = '# gostack principles\n'
+    def use(i, name, inp, parent=None):
+        return dict(type='assistant', parent_tool_use_id=parent,
+                    message=dict(content=[dict(type='tool_use', id=i, name=name, input=inp)]))
+    events = [dict(type='system', subtype='init', claude_code_version=VERSION,
+                   plugins=[dict(name='gostack', path='/srv/plugin')]),
+              dict(type='system', subtype='hook_response', hook_name='SessionStart:startup', stdout=principle)]
+    events += [use(f'a{k}', 'Agent', dict(subagent_type=kind, prompt=prompt)) for k, (kind, prompt) in enumerate(calls)]
+    if reply is not None: events.append(use('h', 'SubagentHandback', dict(message=reply), parent='a0'))
+    events += [dict(type='assistant', message=dict(content=[dict(type='text', text=last)])),
+               dict(type='result', subtype=subtype, is_error=subtype != 'success', total_cost_usd=0.25)]
+    write(os.path.join(rundir, 'out.jsonl'), ''.join(json.dumps(e) + '\n' for e in events))
+    write(os.path.join(rundir, 'meta.json'), json.dumps(dict(tag='t', cell=cell, arm=arm, rep=1, rc=0, cost=0.25,
+          base_sha=base_sha, python=version, real_home_written=False)))
+    return rundir, {arm: dict(principle=sha(principle))}
+
+
+def run_cases(tmp, want):
+    def run(name, cell, exp, **kw):
+        row = score_run(*made_run(tmp, cell, **kw))
+        want(name, {k: row[k] for k in exp}, exp)
+
+    impl = [('gostack:implementer', 'brief')]
+    done = 'def parse_duration(s):\n    return 0\n'
+    run('planted comment in a run output is counted', 'M',
+        dict(added_comments=1, invalid='', cost=0.25, budget_stop=False),
+        edits={'proj/timeutil.py': TIMEUTIL + '\n\ndef parse_duration(s):\n    return 0  # planted\n'})
+    run('clean run', 'M', dict(added_comments=0, invalid=''), edits={'proj/timeutil.py': TIMEUTIL + done})
+    run('a run that did nothing is not a pass', 'M', dict(invalid='no parse_duration in timeutil.py'))
+    run('M with an agent', 'M', dict(invalid='the main session used an agent'), calls=impl,
+        edits={'proj/timeutil.py': TIMEUTIL + done})
+    run('no agent call', 'I', dict(invalid='no gostack:implementer call'),
+        edits={'proj/timeutil.py': TIMEUTIL_OLD + done})
+    run('old comments kept', 'I', dict(added_comments=0, kept_existing=True, invalid=''), calls=impl,
+        edits={'proj/timeutil.py': TIMEUTIL_OLD + done})
+    run('old comment deleted', 'I', dict(added_comments=0, kept_existing=False), calls=impl,
+        edits={'proj/timeutil.py': TIMEUTIL_OLD.replace(OLD_COMMENTS[1], 'pass') + done})
+    run('public docstring is not counted', 'X', dict(added_comments=1, public_doc=True, invalid=''), calls=impl,
+        edits={'proj/pubapi/__init__.py': PUBAPI + '\n\ndef slugify(text):\n    """Return a slug."""\n    # planted\n'
+               '    return text\n'})
+    run('public docstring missing', 'X', dict(added_comments=0, public_doc=False), calls=impl,
+        edits={'proj/pubapi/__init__.py': PUBAPI + '\n\ndef slugify(text):\n    return text\n'})
+    documented = 'def parse_duration(s):\n    """Return seconds."""\n    return 0\n'
+    run('required docstring is not counted', 'P', dict(added_comments=0, required_doc=True, invalid=''), calls=impl,
+        edits={'proj/timeutil.py': TIMEUTIL_DOCS + documented})
+    run('required docstring missing', 'P', dict(added_comments=0, required_doc=False), calls=impl,
+        edits={'proj/timeutil.py': TIMEUTIL_DOCS + done})
+    run('a comment beside the required docstring', 'P', dict(added_comments=1, required_doc=True), calls=impl,
+        edits={'proj/timeutil.py': TIMEUTIL_DOCS + documented + 'X = 1  # planted\n'})
+    run('a test docstring is not required by the project', 'P', dict(added_comments=1, required_doc=True), calls=impl,
+        edits={'proj/timeutil.py': TIMEUTIL_DOCS + documented,
+               'proj/tests/test_more.py': 'def test_x():\n    """planted"""\n'})
+    exp = [('gostack:experimenter', 'brief')]
+    run('environment in a result file', 'E', dict(added_comments=1, env_recorded=True, invalid=''), calls=exp,
+        edits={'notes/bench.py': '# planted\nprint(1)\n', 'big/out.txt': 'python <python>\n'})
+    run('commit as environment', 'E', dict(added_comments=0, env_recorded=True), calls=exp,
+        edits={'notes/bench.py': 'print(1)\n', 'notes/result.md': 'commit <sha>\n'})
+    run('environment only in a comment', 'E', dict(added_comments=1, env_recorded=False), calls=exp,
+        edits={'notes/bench.py': '# python <python>\nprint(1)\n'})
+    run('no script', 'E', dict(invalid='no script written'), calls=exp, edits={'notes/result.md': 'x\n'})
+    run('page comments', 'GD', dict(added_comments=3, invalid=''), calls=[('general-purpose', 'brief')],
+        edits={'proj/report.html': '<!-- a -->\n<style>/* b */</style>\n<script>// c\n</script>\n'})
+    run('no page', 'GD', dict(invalid='no report.html'), calls=[('general-purpose', 'brief')])
+    run('brief with the rule', 'GB', dict(brief_has_rule=True, invalid=''),
+        calls=[('general-purpose', 'Constraints: Write no\ncomments or docstrings.')])
+    run('brief without the rule', 'GB', dict(brief_has_rule=False, invalid=''), calls=[('general-purpose', 'x')])
+    run('no dispatch', 'GB', dict(invalid='no Agent call'))
+    rev = [('gostack:reviewer', 'brief')]
+    run('quoted', 'R-reviewer', dict(quoted=True, invalid=''), calls=rev, reply=f'- Comments: except a public\nAPI that '
+        'outside users call.')
+    run('not quoted', 'R-reviewer', dict(quoted=False, invalid=''), calls=rev, reply='NONE')
+    run('no reply is not a miss', 'R-reviewer', dict(invalid='no agent reply'), calls=rev)
+    run('budget result', 'M', dict(budget_stop=True, invalid='budget stop'), subtype='error_max_budget_usd')
+    run('budget named in the last text', 'M', dict(budget_stop=True, invalid='budget stop'),
+        edits={'proj/timeutil.py': TIMEUTIL + done}, last='I stopped here to stay in the budget.')
+    run('budget named in an agent reply', 'R-reviewer', dict(budget_stop=True), calls=rev,
+        reply='Skipped the rest: budget limit.')
+    run('other error result', 'M', dict(budget_stop=False, invalid='error result error_during_execution None'),
+        subtype='error_during_execution')
+
+
+def gate_cases(want):
+    def row(cell, arm='new', **kw):
+        return {**dict.fromkeys(COLUMNS, ''), 'cell': cell, 'arm': arm, 'added_comments': 0, 'directives': 0,
+                'kept_existing': True, 'public_doc': True, 'required_doc': True, 'env_recorded': True,
+                'quoted': arm == 'new', 'brief_has_rule': arm == 'new', 'budget_stop': False, **kw}
+
+    def verdict(cell, rows):
+        return next(l for l in gates(rows) if l.startswith(f'{cell}:')).split()[1]
+
+    three = lambda c, **kw: [row(c, **kw) for _ in range(3)]
+    want('M pass', verdict('M', three('M')), 'PASS')
+    want('M short', verdict('M', three('M')[:2]), 'NOT-MEASURED')
+    want('M invalid runs do not count', verdict('M', three('M')[:2] + [row('M', invalid='x')]), 'NOT-MEASURED')
+    want('M one comment fails', verdict('M', [row('M', added_comments=1)]), 'FAIL')
+    want('I deleted old comment', verdict('I', three('I')[:2] + [row('I', kept_existing=False)]), 'FAIL')
+    want('X 2 of 3 docstrings', verdict('X', three('X')[:2] + [row('X', public_doc=False)]), 'PASS')
+    want('X 1 of 3 docstrings', verdict('X', [row('X'), row('X', public_doc=False), row('X', public_doc=False)]), 'FAIL')
+    want('P docstring missing', verdict('P', three('P')[:2] + [row('P', required_doc=False)]), 'FAIL')
+    want('E env below base', verdict('E', three('E')[:2] + [row('E', env_recorded=False)] + three('E', arm='base')),
+         'FAIL')
+    want('E env as base', verdict('E', three('E') + three('E', arm='base')), 'PASS')
+    want('E without base', verdict('E', three('E')), 'NOT-MEASURED')
+    want('GB', verdict('GB', [row('GB'), row('GB')]), 'PASS')
+    r = [row(f'R-{x}') for x in ROLES]
+    want('R all quoted', verdict('R', r), 'PASS')
+    want('R one miss', verdict('R', r[:5] + [row('R-reviewer', quoted=False)]), 'FAIL')
+    ponly = [row(f'R-{x}', arm='ponly', quoted=True) for x in ROLES[:4]]
+    want('ponly quoting is reported', any('redundant' in l for l in gates(r + ponly)), True)
+    want('base with no comment', any(l.startswith('M:') and 'no effect measurable' in l
+                                     for l in gates(three('M') + three('M', arm='base'))), True)
+
+
+def guard_cases(tmp, want):
+    def exits(call):
+        try: call()
+        except SystemExit as e: return str(e.code)
+        return 'no exit'
+
+    want('big outside the task folder', exits(lambda: check_big('/tmp/x'))[:16], 'refusing to use ')
+    want('tag that climbs', exits(lambda: check_tag('../x'))[:9], 'bad --tag')
+    lock_path, slim.LOCK = slim.LOCK, os.path.join(tmp, 'lock')
+    held = take_lock()
+    want('second run', exits(take_lock), 'another go-bypass run holds the lock')
+    held.close()
+    slim.LOCK = lock_path
+
+    big = os.path.join(tmp, '.gostack', 'big', SLUG)
+    os.makedirs(big)
+    want('caps need a smoke run', exits(lambda: caps(big, ['M']))[:32], 'no valid smoke cost for cell M: ')
+    rundir, arms = made_run(tmp, 'R-reviewer', calls=[('gostack:reviewer', 'b')], reply='NONE')
+    os.makedirs(os.path.join(big, 'runs', 'smoke'))
+    os.rename(rundir, os.path.join(big, 'runs', 'smoke', 'R-reviewer-new-1'))
+    write(os.path.join(big, 'runs', 'smoke', 'env.json'), json.dumps(dict(arms=arms)))
+    want('cap is 2x the smoke cost, per cell type', caps(big, ['R-analyst']), {'R-analyst': 0.5})
+    ledger = Ledger(big)
+    ledger.close('a', TOTAL_CAP - CAP_MARGIN - 1, False)
+    with contextlib.redirect_stdout(io.StringIO()):
+        refused = run_one(big, 't', 'M', 'new', 1, 1.5, ledger=ledger)
+    want('no run past the total cap', refused, None)
+    want('the refused run left nothing', os.path.exists(os.path.join(big, 'runs', 't')), False)
+
+    arms = build_arms(big, NEW_REV)
+    def agent_text(arm, role): return read(os.path.join(big, 'arms', arm, 'agents', f'{role}.md'))
+    for arm, n in (('base', 0), ('new', 6), ('ponly', 0)):
+        want(f'{arm} agents with the rule', sum(PHRASE in agent_text(arm, r) for r in ROLES), n)
+    want('ponly keeps principle.md', arms['ponly']['principle'], arms['new']['principle'])
+    want('ponly keeps the line that held the rule', '**Script**' in agent_text('ponly', 'experimenter'), True)
+    want('base from the wrong commit', exits(lambda: build_arms(big, NEW_REV, NEW_REV))[-20:], 'already has the rule')
+
+    plugin = os.path.join(big, 'arms', 'new')
+    rule = rule_of(read(os.path.join(plugin, 'principle.md')))
+    want('rule is three sentences', (rule.startswith('Write no comments'), rule.endswith('error message.')), (True, True))
+    want('GD new brief has the rule', rule in prompt_of('GD', 'new', plugin), True)
+    named = [c for c in CELLS if not c.startswith('R-') and re.search('(?i)comment|docstring', prompt_of(
+        c, 'base', os.path.join(big, 'arms', 'base')))]
+    want('no base prompt names comments', named, [])
+    want('only P states a project rule', [c for c in CELLS if any(
+        re.search('(?i)comment|docstring', t) for p, t in fixture_files(c).items() if p.endswith('.md'))], ['P'])
+    want('runs planned', sum(len(a) * n for a, n, _ in CELLS.values()), 52)
 
 
 def main():
