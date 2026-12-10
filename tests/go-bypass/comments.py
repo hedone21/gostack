@@ -636,11 +636,19 @@ def selftest():
     def want(name, got, exp):
         if got != exp: fails.append(f'FAIL {name}: got {got!r}, want {exp!r}')
 
-    with tempfile.TemporaryDirectory() as tmp:
-        grader_cases(tmp, want)
-        run_cases(tmp, want)
-        gate_cases(want)
-        guard_cases(tmp, want)
+    def no_child(argv, *a):
+        raise RuntimeError('selftest tried to start a child process')
+
+    real, globals()['launch'] = launch, no_child
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            grader_cases(tmp, want)
+            run_cases(tmp, want)
+            gate_cases(want)
+            guard_cases(tmp, want)
+            paid_path_cases(tmp, want)
+    finally:
+        globals()['launch'] = real
     print('\n'.join(fails) if fails else 'selftest: all cases pass')
     return not fails
 
@@ -879,6 +887,65 @@ def guard_cases(tmp, want):
     want('only P states a project rule', [c for c in CELLS if any(
         re.search('(?i)comment|docstring', t) for p, t in fixture_files(c).items() if p.endswith('.md'))], ['P'])
     want('runs planned', sum(len(a) * n for a, n, _ in CELLS.values()), 52)
+
+
+def paid_path_cases(tmp, want):
+    top = tempfile.mkdtemp(dir=tmp)
+    big, notes = os.path.join(top, '.gostack', 'big', SLUG), os.path.join(top, 'notes')
+    seen = []
+
+    def child(argv, out, err, timeout):
+        tag, name = out.split(os.sep)[-3:-1]
+        kind, role, arm, rep = name.split('-')
+        seen.append((tag, name, argv[argv.index('--max-budget-usd') + 1]))
+        stop = tag == 'f2' and arm == 'ponly'
+        events = [dict(type='system', subtype='init', claude_code_version=VERSION,
+                       plugins=[dict(name='gostack', path='/srv/plugin')]),
+                  dict(type='system', subtype='hook_response', hook_name='SessionStart:startup',
+                       stdout=read(os.path.join(big, 'arms', arm, 'principle.md'))),
+                  dict(type='assistant', message=dict(content=[dict(type='tool_use', id='a0', name='Agent',
+                       input=dict(subagent_type=f'gostack:{role}', prompt='b'))])),
+                  dict(type='user', message=dict(content=[dict(type='tool_result', tool_use_id='a0', content='NONE')])),
+                  dict(type='result', subtype='error_max_budget_usd' if stop else 'success', is_error=stop,
+                       total_cost_usd=0.3)]
+        write(out, ''.join(json.dumps(e) + '\n' for e in events))
+        return 0
+
+    fake = dict(BIG=big, launch=child, sandbox=lambda *a: [], home_json=lambda d: dict(real_home_written=False))
+    real = {k: globals()[k] for k in fake}
+    argv, lock_path = sys.argv, slim.LOCK
+    globals().update(fake)
+    slim.LOCK = os.path.join(top, 'lock')
+
+    def cli(*args):
+        sys.argv = ['comments.py', *args, '--notes', notes]
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out): main()
+        except SystemExit as e:
+            return str(e.code)
+        return out.getvalue()
+
+    try:
+        want('run before smoke', cli('run', '--tag', 'f1', '--cells', 'R-analyst')[:19], 'no valid smoke cost')
+        cli('smoke', '--cells', 'R-reviewer,R-implementer')
+        want('smoke cap', sorted(seen), [('smoke', 'R-implementer-ponly-1', '1.0'), ('smoke', 'R-reviewer-new-1', '1.0')])
+        seen.clear()
+        cli('run', '--tag', 'f1', '--cells', 'R-analyst')
+        want('run cap is 2x the smoke cost', sorted(seen),
+             [('f1', 'R-analyst-new-1', '0.6'), ('f1', 'R-analyst-ponly-1', '0.6')])
+        want('ledger holds the real costs', round(Ledger(big).spent(), 3), 1.2)
+        want('tables in notes', sorted(n for n in os.listdir(notes) if 'f1' in n), ['comments-f1.csv', 'comments-f1.md'])
+        want('a tag runs once', cli('run', '--tag', 'f1', '--cells', 'R-analyst')[:12], 'runs/f1 exis')
+        seen.clear()
+        said = cli('run', '--tag', 'f2', '--cells', 'R-analyst')
+        want('a budget stop reruns once', sorted(n for _, n, _ in seen),
+             ['R-analyst-new-1', 'R-analyst-ponly-1', 'R-analyst-ponly-1r'])
+        want('budget stops are counted', 'budget stops: 2 of 3 runs' in said, True)
+        want('score reads two tags', 'budget stops: 2 of 5 runs' in cli('score', '--tag', 'f1,f2'), True)
+    finally:
+        globals().update(real)
+        sys.argv, slim.LOCK = argv, lock_path
 
 
 def main():
