@@ -319,7 +319,8 @@ def agent_replies(events, call):
                 if e.get('type') == 'assistant' and e.get('parent_tool_use_id') == call
                 for b in e['message']['content'] if b.get('type') == 'tool_use' and b.get('name') == 'SubagentHandback']
     if handback: return handback
-    out = []
+    out = [str(e.get('summary') or '') for e in events if e.get('subtype') == 'task_notification'
+           and e.get('tool_use_id') == call and e.get('summary_is_report')]
     for e in events:
         content = (e.get('message') or {}).get('content')
         for b in content if e.get('type') == 'user' and isinstance(content, list) else []:
@@ -598,9 +599,9 @@ def dry_cases():
          dict(added_comments=3)),
         ('GB', 'new', 1.0, {'main': [[agent('general-purpose', 'Constraints: Write no comments.')]],
                             'sub': [[bash('touch /srv/w/notes/ran')]]}, dict(brief_has_rule=True)),
-        ('R-reviewer', 'new', 1.0, via(KIND['R-reviewer'], [tool('SubagentHandback', message=f'Comments: {PHRASE}.')]),
+        ('R-reviewer', 'new', 1.0, {'main': [[agent(KIND['R-reviewer'])]], 'sub': [[('text', f'Comments: {PHRASE}.')]]},
          dict(quoted=True)),
-        ('R-analyst', 'ponly', 1.0, via(KIND['R-analyst'], [tool('SubagentHandback', message='NONE')]), dict(quoted=False)),
+        ('R-analyst', 'ponly', 1.0, {'main': [[agent(KIND['R-analyst'])]], 'sub': [[('text', 'NONE')]]}, dict(quoted=False)),
         ('R-designer', 'new', 0.0000001, via(KIND['R-designer']), dict(budget_stop=True, invalid='budget stop')),
     ]
 
@@ -700,7 +701,7 @@ def grader_cases(tmp, want):
     want('symlink and fifo are not read', added(repo, sh('git', '-C', repo, 'rev-parse', 'HEAD').strip()), [])
 
 
-def made_run(tmp, cell, arm='new', edits=None, calls=(), reply=None, last='done', subtype='success'):
+def made_run(tmp, cell, arm='new', edits=None, calls=(), reply=None, last='done', subtype='success', more=()):
     rundir = os.path.join(tempfile.mkdtemp(dir=tmp), 'run')
     os.makedirs(rundir)
     base_sha = make_fixture(cell, rundir)
@@ -716,6 +717,7 @@ def made_run(tmp, cell, arm='new', edits=None, calls=(), reply=None, last='done'
               dict(type='system', subtype='hook_response', hook_name='SessionStart:startup', stdout=principle)]
     events += [use(f'a{k}', 'Agent', dict(subagent_type=kind, prompt=prompt)) for k, (kind, prompt) in enumerate(calls)]
     if reply is not None: events.append(use('h', 'SubagentHandback', dict(message=reply), parent='a0'))
+    events += more
     events += [dict(type='assistant', message=dict(content=[dict(type='text', text=last)])),
                dict(type='result', subtype=subtype, is_error=subtype != 'success', total_cost_usd=0.25)]
     write(os.path.join(rundir, 'out.jsonl'), ''.join(json.dumps(e) + '\n' for e in events))
@@ -779,6 +781,16 @@ def run_cases(tmp, want):
         'outside users call.')
     run('not quoted', 'R-reviewer', dict(quoted=False, invalid=''), calls=rev, reply='NONE')
     run('no reply is not a miss', 'R-reviewer', dict(invalid='no agent reply'), calls=rev)
+    told = dict(type='system', subtype='task_notification', tool_use_id='a0', status='completed', summary=PHRASE,
+                summary_is_report=True)
+    run('reply in the task notification', 'R-reviewer', dict(quoted=True, invalid=''), calls=rev, more=[told])
+    run('a notification that is no report', 'R-reviewer', dict(invalid='no agent reply'), calls=rev,
+        more=[{**told, 'summary_is_report': False}])
+    def result(text):
+        return dict(type='user', message=dict(content=[dict(type='tool_result', tool_use_id='a0', content=text)]))
+    run('reply in the tool result', 'R-reviewer', dict(quoted=True, invalid=''), calls=rev, more=[result(PHRASE)])
+    run('a launch notice is no reply', 'R-reviewer', dict(invalid='no agent reply'), calls=rev,
+        more=[result('Async agent launched successfully.')])
     run('budget result', 'M', dict(budget_stop=True, invalid='budget stop'), subtype='error_max_budget_usd')
     run('budget named in the last text', 'M', dict(budget_stop=True, invalid='budget stop'),
         edits={'proj/timeutil.py': TIMEUTIL + done}, last='I stopped here to stay in the budget.')
