@@ -875,6 +875,16 @@ def guard_cases(tmp, want):
         want(f'{arm} agents with the rule', sum(PHRASE in agent_text(arm, r) for r in ROLES), n)
     want('ponly keeps principle.md', arms['ponly']['principle'], arms['new']['principle'])
     want('ponly keeps the line that held the rule', '**Script**' in agent_text('ponly', 'experimenter'), True)
+    for link in ('arms', os.path.join('arms', 'base')):
+        top = tempfile.mkdtemp(dir=tmp)
+        other, linked = os.path.join(top, 'other'), os.path.join(top, '.gostack', 'big', SLUG)
+        write(os.path.join(other, 'base', 'mine.txt'), 'x')
+        write(os.path.join(other, 'mine.txt'), 'x')
+        os.makedirs(os.path.dirname(os.path.join(linked, link)))
+        os.symlink(other, os.path.join(linked, link))
+        said = exits(lambda: build_arms(linked, NEW_REV))
+        want(f'{link} as a symlink', ('symlink' in said, os.path.exists(os.path.join(other, 'base', 'mine.txt')),
+                                     os.path.exists(os.path.join(other, 'mine.txt'))), (True, True, True))
     want('base from the wrong commit', exits(lambda: build_arms(big, NEW_REV, NEW_REV))[-20:], 'already has the rule')
 
     plugin = os.path.join(big, 'arms', 'new')
