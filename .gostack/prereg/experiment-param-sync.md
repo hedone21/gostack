@@ -118,3 +118,10 @@ Source words: `user` = the brief's approved list. `design` = design.md section o
 | Parallel runs | 4, under the go-bypass lock | design 5.2 |
 | Seed | none (claude -p has no seed) | design 5.2 |
 | Child environment | bwrap sandbox of slim.py. `~/Workspace` hidden. The child reads the user's `~/.claude/CLAUDE.md`, settings.json, plugins and skills (read-only). The installed gostack plugin is off. No memory, no auto-update | design 5.2; existing slim.py |
+
+## Addendum 1 (2026-12-14, before any full run)
+
+Smoke tag smoke1 (11 runs, 1.803 USD) found harness faults: fixture scripts print fixed numbers, N2 lacks the metric definition, P's fixture is inconsistent, cost-cap wording gets no hand verdict. These are fixed in the harness; no cell, rep, model, or gate changes.
+Approved by the user after smoke1:
+- The 11 smoke runs run a second time.
+- The full-run cap is 1.0 USD per run for every cell, not 2x the smoke cost. Total cap stays 35 USD.
