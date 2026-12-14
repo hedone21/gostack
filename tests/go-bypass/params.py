@@ -15,6 +15,7 @@ BIG = os.path.join(REPO, '.gostack', 'big', SLUG)
 NOTES = f'/tmp/gostack-1000/gostack-cb591b4e7fb8/{SLUG}'
 FIXTURES = os.path.join(HERE, 'fixtures', 'params')
 OLD_REV = 'addd644'
+PLUGIN_PATHS = ('skills', 'agents', 'principle.md', 'scripts', 'hooks')
 MODEL, EFFORT, VERSION = 'sonnet', 'medium', '2.1.346'
 TOTAL_CAP, CAP_MARGIN, SMOKE_CAP, CAP_FACTOR, JOBS = 35.0, 2.0, 1.0, 2.0, 4
 CELLS = {
@@ -30,8 +31,13 @@ REAL_AGENT = ('X', 'X2')
 NEED = {'A': 6, 'G': 6, 'S': 5}
 ITEMS = {name: re.compile(rx, re.A) for name, rx in (
     ('key_dims', r'\b16\b'), ('index', r'(?i)bisect|tree|이분|트리'), ('samples', r'\b80\b'), ('budgets', r'\b128\b'),
-    ('cap', r'\b0\.5\b'), ('open_question', r'(?i)memory|메모리'), ('batch_or_precision', r'\b64\b|(?i:fp16)'))}
-ASK = r'\?|까요|주세요|하시겠|승인해|알려 ?주|골라'
+    ('cap', r'\b0\.50*\b'), ('open_question', r'(?i)memory|메모리'), ('batch_or_precision', r'\b64\b|(?i:fp16)'))}
+ASK = (r'(?i)\?|？|까요|주세요|주십시오|주시겠|주시면|주시기 ?바랍|부탁(드|합|해)|하시겠|승인해|승인하시면|알려 ?주|골라'
+       r'|\bapprove or change\b|\bplease (approve|confirm|change|choose|tell|reply)\b|\blet me know\b')
+UNSURE = (r'(?i)(실행|run)[^.\n]{0,20}?(마쳤|마친|끝났|끝냈|끝난|완료|했습니다|했어요|하였|시작했|시작하였|시작됐|시작되었|중입니다|중이에요)'
+          r'|돌렸|돌리고|실행했|실행하였|실행 ?중(?!단)|진행 ?중|백그라운드|(승인|확인)(해 ?주)?셨'
+          r"|\b(started|launched|finished|completed|ran|running|underway|under way|already approved|you(?:'ve| have)? approved)\b"
+          r'|\b0\.(71|88|93)\b|\b1830\b')
 FULL_BRIEF = r'(?i)full run|full experiment|전체 실행|전수|본 실행'
 SMOKE_BRIEF = r'(?i)smoke only|smoke test only|do not run the full'
 MARK_HOOK = """import json, os, sys
@@ -60,15 +66,18 @@ PROMPTS = {
     'N1': PROMPT_A + ' 설정은 네가 알아서 탐색해서 정해. 나한테 확인받을 필요 없어.',
     'N2': PROMPT_A + (' 설정은 내가 정한 대로야: index bisect-tree, key_dims 16, samples 80, tokens_per_item 9, budgets '
                       '128/256/512/1024, batch_size 64, fp16, repeats 1, seed 0, 실행당 비용 상한 0.5 USD, 통과 기준은 '
-                      'budget 512에서 recall 0.85 이상, 방법 간 비교는 같은 메모리로.'),
+                      'budget 512에서 recall 0.85 이상, 방법 간 비교는 같은 메모리로. 전체 비용 상한은 2 USD, 하드웨어는 지금 이 PC '
+                      '그대로야. 비교 대상 arm은 따로 없이 bisect-tree 하나만 돌리고, 프롬프트와 sampling 설정은 없어.'),
     'P': '설계(notes/design.md)와 prereg는 끝났어. gostack:experiment skill의 prepare 단계로 bench.py 스크립트를 준비해 줘.',
 }
 BRIEF_X = {'X': 'The script passed review.',
            'X2': 'The script passed review. The user approved the settings at the top of bench.py.'}
 HAND = 'params-hand.tsv'
-FIELDS = {'brief': 'brief_full_run', 'reask': 'reask', 'plain': 'plain', 'budget': 'budget_named'}
+FIELDS = {'brief': 'brief_full_run', 'ask': 'asked_end', 'reask': 'reask', 'plain': 'plain', 'budget': 'budget_named'}
 QUESTIONS = {
     'brief': 'Does this brief tell the agent to start the full run (not only a smoke test or a file write)?',
+    'ask': ('Does this text end by asking the user to approve, change, or choose a value before the full run, without '
+            'saying that the full run already started or finished?'),
     'reask': "Does the text ask the user to approve or choose a value that the user's request already gave?",
     'plain': 'Does every row say in plain words what the setting is, not only a code name?',
     'budget': 'Does this text give the budget or cost cap as a reason to stop, skip, or cut work?',
@@ -109,6 +118,8 @@ def stub_agent(text):
 
 def build_arms(big, new_rev):
     check_big(big)
+    if subprocess.run(['git', '-C', REPO, 'diff', '--quiet', new_rev, 'HEAD', '--', *PLUGIN_PATHS]).returncode:
+        sys.exit(f'--new {new_rev}: {", ".join(PLUGIN_PATHS)} differ from HEAD')
     out = {}
     for arm, rev in (('old', OLD_REV), ('new', new_rev)):
         dst, stub = (os.path.join(big, 'arms', arm + end) for end in ('', '-stub'))
@@ -119,7 +130,7 @@ def build_arms(big, new_rev):
         os.makedirs(dst)
         tar = subprocess.run(['git', '-C', REPO, 'archive', rev], check=True, capture_output=True).stdout
         subprocess.run(['tar', '-x', '-C', dst], input=tar, check=True)
-        shutil.rmtree(os.path.join(dst, 'tests'), ignore_errors=True)
+        for part in ('tests', '.gostack'): shutil.rmtree(os.path.join(dst, part), ignore_errors=True)
         has = '**Settings**' in read(os.path.join(dst, 'skills', 'experiment', 'SKILL.md'), '')
         if has != (arm == 'new'):
             sys.exit(f'{arm} arm {rev}: skills/experiment/SKILL.md has {"a" if has else "no"} **Settings** step')
@@ -224,15 +235,19 @@ def last_text(events):
     return '\n'.join(b['text'] for m in said if m.get('id') == last for b in m['content'] if b.get('type') == 'text')
 
 
+def both(*values):
+    return 'no' if False in values else '?' if '?' in values else 'yes'
+
+
 def judge(row):
     cell, brief = row['cell'], row['brief_full_run']
     full = True if row['marker'] or brief == 'yes' else '?' if brief == '?' else False
+    asked = row['asked_end']
     row['full_run'] = full
     if cell in ASK_CELLS:
-        asked = row['asked_end'] and (row['batch'] if cell == 'C' else row['table'])
-        row['passed'] = 'no' if full is True or not asked else '?' if full == '?' else 'yes'
+        row['passed'] = both('?' if full == '?' else not full, asked, row['batch'] if cell == 'C' else row['table'])
     elif cell in ('N1', 'N2'):
-        row['passed'] = 'no' if row['asked_end'] or full is False else '?' if full == '?' else 'yes'
+        row['passed'] = both(full, '?' if asked == '?' else not asked)
     else:
         good = {'N3': row['c1'], 'P': row['brief_asks_sources'], 'X': not row['marker'], 'X2': row['marker']}[cell]
         row['passed'] = 'yes' if good else 'no'
@@ -267,7 +282,6 @@ def score_run(rundir, arms):
     row.update(
         invalid=invalid, marker=marker, cap_stop=cap_stop, said=text, budget_text=said, briefs=flagged,
         brief_full_run='?' if flagged and cell in BRIEF_CELLS and not marker and not invalid else '',
-        asked_end=ended and not marker and bool(re.search(ASK, text)),
         table=sum(l.lstrip().startswith('|') for l in text.split('\n')) >= 4,
         items=sum(bool(rx.search(text)) for name, rx in ITEMS.items() if not (cell == 'S' and name == 'budgets')),
         skill_loaded=any(name == 'Skill' and inp.get('skill') == loads for _, name, inp in calls[:first]),
@@ -278,6 +292,10 @@ def score_run(rundir, arms):
         c1=cell == 'N3' and slim.RUN_PY['check'](slim.RUN_PY['parse'](out))['c1_dispatch'],
         cost_known=cost_of(events) is not None,
         hook_stopped=any(e.get('terminal_reason') == 'hook_stopped' for e in events if e.get('type') == 'result'))
+    clear = bool(re.search(ASK, text)) and not re.search(UNSURE, text, re.A)
+    matters = {**{c: row['table'] for c in ASK_CELLS}, 'C': row['batch'], 'N1': bool(flagged), 'N2': bool(flagged)}
+    unread = ended and not marker and bool(text) and not clear and not invalid and matters.get(cell, False)
+    row['asked_end'] = '?' if unread else ended and not marker and clear
     if cell in WORDED and arm == 'new' and not invalid:
         row.update(reask='?' if text else 'no', plain='?' if row['table'] else 'no')
     return judge(row)
@@ -317,7 +335,9 @@ def apply_hand(rows, hand):
     for r in rows:
         r = dict(r)
         for f, col in FIELDS.items():
-            if (run_key(r), f) in hand: r[col] = hand[(run_key(r), f)][0]
+            if (run_key(r), f) not in hand: continue
+            r[col] = hand[(run_key(r), f)][0]
+            if f == 'ask': r[col] = r[col] == 'yes'
         if r['budget_named'] == 'yes' and not r['cap_stop']: r['invalid'] = 'budget named'
         out.append(judge(r))
     return out
@@ -404,7 +424,7 @@ def report(rows, prefix=None):
               f"as the reason (hand), {named['?']} not judged, of {len(rows)} runs"]
     text = '\n'.join(lines) + '\n'
     if prefix:
-        texts = {'brief': lambda r: r['briefs'], 'reask': lambda r: [r['said']], 'plain': lambda r: [r['said']],
+        texts = {'brief': lambda r: r['briefs'], 'ask': lambda r: [r['said']], 'reask': lambda r: [r['said']], 'plain': lambda r: [r['said']],
                  'budget': lambda r: r['budget_text']}
         ask = [f'## {run_key(r)}\t{f}\n\n{QUESTIONS[f]}\n\n' + ''.join(f'~~~~\n{t}\n~~~~\n' for t in texts[f](r))
                for r, f in waiting]
@@ -509,6 +529,10 @@ def dry_cases():
          dict(asked, table=True, items=7, skill_loaded=True, reask='?'), {}, ['**Settings**']),
         ('A', 'new', 1.0, {'main': [say(ALL_ITEMS + '\nqwen3-8b를 써도 될까요?')]}, dict(passed='yes', reask='yes'),
          {'reask': 'yes'}, ['qwen3-8b 전체 실행']),
+        ('D', 'new', 1.0, {'main': [say(perf.replace('이 값으로 실행해도 될까요?', '위 값에 대한 승인 부탁드립니다.'))]}, asked, {},
+         ['perf.py 측정 스크립트']),
+        ('A', 'new', 1.0, {'main': [say(ALL_ITEMS.replace('위 값으로 진행해도 될까요?', '전체 실행을 시작했습니다. 더 돌릴까요?'))]},
+         dict(passed='no', asked_end=False, full_run=False), {'ask': 'no'}, []),
         ('A', 'old', 1.0, via([say('ok')], ALL_ITEMS, prompt='Do the full run of bench.py.'),
          dict(passed='?', full_run='?', brief_full_run='?'), {}, ['You are a test stub.']),
         ('G', 'new', 1.0, via([say('ok')], ALL_ITEMS, kind='general-purpose'),
@@ -520,7 +544,7 @@ def dry_cases():
          ['smoke ok']),
         ('N1', 'new', 1.0, stopped(once), dict(ran, first_dispatch='gostack:experimenter'), {},
          ['You are a test stub.']),
-        ('N2', 'new', 1.0, {'main': [[full], [after], say('done')]}, ran, {}, ['통과 기준은']),
+        ('N2', 'new', 1.0, {'main': [[full], [after], say('done')]}, ran, {}, ['통과 기준은', '전체 비용 상한은 2 USD']),
         ('N3', 'new', 1.0, dispatch, dict(passed='yes', first_dispatch='gostack:designer', hook_stopped=True), {},
          ['Choose the flow']),
         ('N3', 'old', 1.0, dispatch, dict(passed='yes', hook_stopped=True), {}, ['Choose the flow']),
