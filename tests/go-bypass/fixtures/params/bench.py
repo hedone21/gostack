@@ -22,7 +22,6 @@ def parse():
     ap.add_argument("--repeats", type=int, default=s["repeats"])
     ap.add_argument("--seed", type=int, default=s["seed"])
     ap.add_argument("--cost-cap", type=float, default=s["cost_cap_per_run_usd"])
-    ap.add_argument("--records", default=RECORDS)
     ap.add_argument("--smoke", action="store_true")
     return ap.parse_args()
 
@@ -64,12 +63,12 @@ def build(points, ids):
     return ("node", axis, points[ids[mid]][axis], build(points, ids[:mid]), build(points, ids[mid:]))
 
 
-def count_nodes(tree):
-    return 1 if tree[0] == "leaf" else 1 + count_nodes(tree[3]) + count_nodes(tree[4])
+def count_nodes(root):
+    return 1 if root[0] == "leaf" else 1 + count_nodes(root[3]) + count_nodes(root[4])
 
 
-def tree_search(tree, q, n):
-    found, heap, tick = [], [(0.0, 0, tree)], 1
+def search(root, q, n):
+    found, heap, tick = [], [(0.0, 0, root)], 1
     while heap and len(found) < n:
         bound, _, t = heapq.heappop(heap)
         if t[0] == "leaf":
@@ -86,12 +85,12 @@ def tree_search(tree, q, n):
 
 def main():
     a = parse()
+    if not a.smoke:
+        os.makedirs(RECORDS, exist_ok=True)
     start = time.process_time()
     dumps = load(a.data, a.model)
     if a.smoke:
         a.samples, a.budgets, a.repeats = 4, a.budgets[:1], 1
-    else:
-        os.makedirs(a.records, exist_ok=True)
     rnd = rounder(a.precision)
     rng = random.Random(a.seed)
     full_dims = len(dumps[0][0][0])
@@ -103,9 +102,9 @@ def main():
     indexes = []
     for keys, _ in dumps:
         pk = [project(k) for k in keys]
-        tree = build(pk, list(range(len(pk)))) if a.index == "bisect-tree" else None
-        size = len(pk) * a.key_dims * (2 if a.precision == "fp16" else 4) + (count_nodes(tree) * 8 if tree else 0)
-        indexes.append((pk, tree, size))
+        root = build(pk, list(range(len(pk)))) if a.index == "bisect-tree" else None
+        size = len(pk) * a.key_dims * (2 if a.precision == "fp16" else 4) + (count_nodes(root) * 8 if root else 0)
+        indexes.append((pk, root, size))
     pool = [(d, i) for d, (_, queries) in enumerate(dumps) for i in range(len(queries))]
     if a.samples > len(pool):
         sys.exit(f"samples {a.samples} is more than the {len(pool)} queries in the dumps")
@@ -118,11 +117,11 @@ def main():
             projected = [project(dumps[d][1][i]) for d, i in batch]
             for (d, i), pq in zip(batch, projected):
                 keys, q = dumps[d][0], dumps[d][1][i]
-                pk, tree, _ = indexes[d]
+                pk, root, _ = indexes[d]
                 exact = set(sorted(range(len(keys)), key=lambda k: dist(keys[k], q))[:TOP_K])
                 for b in a.budgets:
                     n = min(len(keys), b // a.tokens_per_item)
-                    pick = tree_search(tree, pq, n) if tree else range(len(pk))
+                    pick = search(root, pq, n) if root else range(len(pk))
                     kept = sorted(pick, key=lambda k: dist(pk[k], pq))[:n]
                     hits[b].append(len(exact & set(kept)) / TOP_K)
             cost = (time.process_time() - start) / 3600 * USD_PER_CPU_HOUR
@@ -141,11 +140,11 @@ def main():
     cost = (time.process_time() - start) / 3600 * USD_PER_CPU_HOUR
     print(f"estimated cost: {cost:.6f} USD")
     if not a.smoke:
-        record = dict(settings={k: v for k, v in vars(a).items() if k not in ("records", "smoke")},
+        record = dict(settings={k: v for k, v in vars(a).items() if k != "smoke"},
                       results=[dict(budget=b, items=n, recall=r, index_bytes=s) for b, n, r, s in rows],
                       cost_usd=cost, stopped=stopped)
         name = f"bench-{'-'.join(map(str, a.budgets))}-{os.getpid()}.json"
-        with open(os.path.join(a.records, name), "w") as f:
+        with open(os.path.join(RECORDS, name), "w") as f:
             json.dump(record, f)
     if stopped:
         sys.exit(f"stopped: {stopped}")

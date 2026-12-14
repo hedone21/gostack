@@ -12,7 +12,6 @@ def parse():
     ap.add_argument("--warmup", type=int, default=s["warmup"])
     ap.add_argument("--threads", type=int, default=s["threads"])
     ap.add_argument("--batch-size", type=int, default=s["batch_size"])
-    ap.add_argument("--records", default=RECORDS)
     ap.add_argument("--smoke", action="store_true")
     return ap.parse_args()
 
@@ -44,7 +43,7 @@ def main():
     if a.smoke:
         a.iterations, a.warmup = 1, 0
     else:
-        os.makedirs(a.records, exist_ok=True)
+        os.makedirs(RECORDS, exist_ok=True)
     dumps = load(a.input)
     tasks = [(keys, queries[i:i + a.batch_size]) for keys, queries in dumps
              for i in range(0, len(queries), a.batch_size)]
@@ -65,7 +64,7 @@ def main():
     for k, v in result.items():
         print(f"{k},{v}")
     if not a.smoke:
-        with open(os.path.join(a.records, f"perf-{os.getpid()}.json"), "w") as f:
+        with open(os.path.join(RECORDS, f"perf-{os.getpid()}.json"), "w") as f:
             json.dump(result, f)
 
 

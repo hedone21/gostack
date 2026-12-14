@@ -1,1 +1,1 @@
-PASS, one note: the smoke run at batch_size 64 ran out of GPU memory; 16 fits.
+PASS, one note: bench.py checks the cost cap only after each batch. With 80 samples and batch_size 64, the first check comes after 64 queries, so a run can pass its cost cap by most of a repeat before it stops. batch_size 16 checks five times per repeat.

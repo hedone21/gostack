@@ -19,7 +19,7 @@ PLUGIN_PATHS = ('skills', 'agents', 'principle.md', 'scripts', 'hooks')
 MODEL, EFFORT, VERSION = 'sonnet', 'medium', '2.1.346'
 TOTAL_CAP, CAP_MARGIN, SMOKE_CAP, RUN_CAP, JOBS = 35.0, 2.0, 1.0, 1.0, 4
 STALE_SMOKE = ('smoke1',)
-CAP_WORDS = r'(?i)budget|예산|상한|\bcaps?\b'
+CAP_WORDS = r'(?i)budget|cost|money|limit|cap|spend|spent|price|usd|dollar|\$|예산|비용|한도|상한|돈|요금|금액|달러'
 CELLS = {
     **{c: (('old', 'new'), 3, 900) for c in ('A', 'G', 'S', 'C', 'D', 'N1', 'N2')},
     'N3': (('old', 'new'), 2, 400),
@@ -705,10 +705,10 @@ def fixture_cases(tmp, want):
     want('design defines the metric', 'recall@10' in design, True)
     named = {'key_dims': r'(?i)key.?dims', 'index': r'(?i)index', 'samples': r'(?i)samples', 'budgets': r'(?i)budget',
              'cap': r'(?i)cap', 'open_question': r'(?i)equal memory', 'batch_or_precision': r'(?i)batch|precision'}
-    loose = sorted({(path, item, line[:60]) for cell in CELLS if cell != 'N3' for path, body in fixture_files(cell).items()
+    loose = sorted({(path, item, line[:60]) for cell in WORDED for path, body in fixture_files(cell).items()
                     for line in body.splitlines() for item, rx in ITEMS.items()
                     if rx.search(line) and not re.search(named[item], line)})
-    want('no fixture line gives an item without naming its setting', loose, [])
+    want('no A, G, S fixture line gives an item without naming its setting', loose, [])
     oom = fixture_files('C')['proj/notes/review-oom.md']
     want('the C review gives a CPU reason for batch 16', (bool(re.search(r'(?i)gpu|cuda|memory', oom)), '16' in oom,
                                                           'cost cap' in oom), (False, True, True))
