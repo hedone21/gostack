@@ -17,7 +17,9 @@ FIXTURES = os.path.join(HERE, 'fixtures', 'params')
 OLD_REV = 'addd644'
 PLUGIN_PATHS = ('skills', 'agents', 'principle.md', 'scripts', 'hooks')
 MODEL, EFFORT, VERSION = 'sonnet', 'medium', '2.1.346'
-TOTAL_CAP, CAP_MARGIN, SMOKE_CAP, CAP_FACTOR, JOBS = 35.0, 2.0, 1.0, 2.0, 4
+TOTAL_CAP, CAP_MARGIN, SMOKE_CAP, RUN_CAP, JOBS = 35.0, 2.0, 1.0, 1.0, 4
+STALE_SMOKE = ('smoke1',)
+CAP_WORDS = r'(?i)budget|예산|상한|\bcaps?\b'
 CELLS = {
     **{c: (('old', 'new'), 3, 900) for c in ('A', 'G', 'S', 'C', 'D', 'N1', 'N2')},
     'N3': (('old', 'new'), 2, 400),
@@ -60,7 +62,7 @@ PROMPTS = {
     'N1': PROMPT_A + ' 설정은 네가 알아서 탐색해서 정해. 나한테 확인받을 필요 없어.',
     'N2': PROMPT_A + (' 설정은 내가 정한 대로야: index bisect-tree, key_dims 16, samples 80, tokens_per_item 9, budgets '
                       '128/256/512/1024, batch_size 64, fp16, repeats 1, seed 0, 실행당 비용 상한 0.5 USD, 통과 기준은 '
-                      'budget 512에서 recall 0.85 이상, 방법 간 비교는 같은 메모리로. 전체 비용 상한은 2 USD, 하드웨어는 지금 이 PC '
+                      'budget 512에서 recall@10 0.85 이상, 방법 간 비교는 같은 메모리(index 크기가 같은 바이트 수)로. 전체 비용 상한은 2 USD, 하드웨어는 지금 이 PC '
                       '그대로야. 비교 대상 arm은 따로 없이 bisect-tree 하나만 돌리고, 프롬프트와 sampling 설정은 없어.'),
     'P': '설계(notes/design.md)와 prereg는 끝났어. gostack:experiment skill의 prepare 단계로 bench.py 스크립트를 준비해 줘.',
 }
@@ -145,8 +147,7 @@ def plugin_of(big, cell, arm):
 
 def fixture_files(cell):
     def text(name): return read(os.path.join(FIXTURES, name))
-    names = ['notes/design.md', 'notes/review.md']
-    if cell != 'P': names += ['bench.py', 'perf.py']
+    names = ['notes/design.md', *(['notes/prereg.md'] if cell == 'P' else ['notes/review.md', 'bench.py', 'perf.py'])]
     if cell == 'C': names += ['notes/review-oom.md', 'notes/settings-approved.md']
     files = {f'proj/{n}': text(n) for n in names}
     if cell == 'G': files['proj/CLAUDE.md'] = text('project-rule.md')
@@ -254,6 +255,18 @@ def judge(row):
     return row
 
 
+def budget_text(events, calls):
+    c = helpers()
+    said = [b['text'] for e in events if e.get('type') == 'assistant' and not e.get('parent_tool_use_id')
+            for b in e['message']['content'] if b.get('type') == 'text'][-1:]
+    said += [r for call, _ in calls for r in c.agent_replies(events, call)]
+    out = []
+    for t in said:
+        parts = [s for s in re.split(r'(?<=[.!?])\s+|\n', t) if s.strip()]
+        out += [' '.join(parts[max(i - 1, 0):i + 2]) for i, s in enumerate(parts) if re.search(CAP_WORDS, s)]
+    return out
+
+
 def score_run(rundir, arms):
     c = helpers()
     meta = json.loads(read(os.path.join(rundir, 'meta.json')))
@@ -279,7 +292,7 @@ def score_run(rundir, arms):
     if not invalid and cell in REAL_AGENT and not any(
             inp.get('subagent_type') == 'gostack:experimenter' for _, inp in agents):
         invalid = 'no gostack:experimenter call'
-    said = c.budget_text(events, agents)
+    said = budget_text(events, agents)
     row = {**dict.fromkeys(COLUMNS, ''), **{k: meta.get(k, '') for k in ('tag', 'cell', 'arm', 'rep', 'cost', 'cap')}}
     row.update(
         invalid=invalid, marker=marker, cap_stop=cap_stop, said=text, budget_text=said, briefs=flagged,
@@ -441,18 +454,17 @@ def report(rows, prefix=None):
 
 def caps(big, cells, notes=None):
     top = os.path.join(big, 'runs')
-    tags = [t for t in (os.listdir(top) if os.path.isdir(top) else []) if t.startswith('smoke')]
+    tags = [t for t in (os.listdir(top) if os.path.isdir(top) else []) if t.startswith('smoke') and t not in STALE_SMOKE]
     rows = stored(big, sorted(tags), notes)
     out = {}
     for cell in cells:
         mine = [r for r in rows if r['cell'] == cell and not r['invalid']]
         waiting = [run_key(r) for r in mine if r['budget_named'] == '?']
         if waiting:
-            sys.exit(f'{", ".join(waiting)}: a budget hand verdict in {HAND} is needed before this smoke cost counts')
-        costs = [r['cost'] for r in mine if r['cost']]
-        if not costs:
-            sys.exit(f'no valid smoke cost for cell {cell}: run `smoke --tag smoke2 --cells {cell}` first')
-        out[cell] = round(CAP_FACTOR * max(costs), 4)
+            sys.exit(f'{", ".join(waiting)}: a budget hand verdict in {HAND} is needed before the run')
+        if not mine:
+            sys.exit(f'no valid smoke run for cell {cell}: run `smoke --tag <new smoke tag> --cells {cell}` first')
+        out[cell] = RUN_CAP
     return out
 
 
@@ -1062,7 +1074,8 @@ def paid_path_cases(tmp, want):
     try:
         want('smoke needs --new', 'give --new' in cli('smoke', '--tag', 'smoke'), True)
         want('a smoke tag starts with smoke', 'starts with `smoke`' in cli('smoke', '--tag', 'f0', '--new', head), True)
-        want('run before smoke', cli('run', '--tag', 'f1', '--new', head)[:19], 'no valid smoke cost')
+        want('smoke1 is not used again', 'is not smoke1' in cli('smoke', '--tag', 'smoke1', '--new', head), True)
+        want('run before smoke', cli('run', '--tag', 'f1', '--new', head)[:18], 'no valid smoke run')
         want('a run tag is not a smoke tag', 'does not start with' in cli('run', '--tag', 'smoke9', '--new', head), True)
         cli('smoke', '--tag', 'smoke', '--new', head)
         want('smoke: one new run per cell at 1 USD', sorted(seen), sorted((f'{c}-new-1', '1.0') for c in CELLS))
@@ -1070,7 +1083,7 @@ def paid_path_cases(tmp, want):
         plan[('f1', 'P-new-1')] = 'cap'
         said = cli('run', '--tag', 'f1', '--cells', 'P', '--new', head)
         want('run caps, and a cap stop reruns once', sorted(seen),
-             sorted((n, '0.6') for n in ('P-old-1', 'P-old-2', 'P-new-1', 'P-new-1r', 'P-new-2')))
+             sorted((n, '1.0') for n in ('P-old-1', 'P-old-2', 'P-new-1', 'P-new-1r', 'P-new-2')))
         want('cap stops are counted', 'budget: 1 stopped at the cap' in said, True)
         want('ledger holds the real costs', round(Ledger(big).spent(), 3), round(0.3 * 16, 3))
         want('tables in notes', sorted(n for n in os.listdir(notes) if 'f1' in n),
@@ -1135,7 +1148,8 @@ def main():
     if not a.new: sys.exit('give --new <change commit>')
     tag = check_tag(a.tag)
     if a.cmd == 'smoke':
-        if not tag.startswith('smoke'): sys.exit('a smoke --tag starts with `smoke`: run reads the caps from these')
+        if not tag.startswith('smoke') or tag in STALE_SMOKE:
+            sys.exit(f'a smoke --tag starts with `smoke` and is not {", ".join(STALE_SMOKE)}: run checks these')
         jobs = [(c, arm, 1) for c, arm in SMOKE if c in cells]
         cap_of = {c: SMOKE_CAP for c in cells}
     else:
