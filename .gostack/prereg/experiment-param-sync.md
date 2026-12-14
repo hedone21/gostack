@@ -125,3 +125,7 @@ Smoke tag smoke1 (11 runs, 1.803 USD) found harness faults: fixture scripts prin
 Approved by the user after smoke1:
 - The 11 smoke runs run a second time.
 - The full-run cap is 1.0 USD per run for every cell, not 2x the smoke cost. Total cap stays 35 USD.
+
+## Addendum 2 (2026-12-14, before smoke2)
+
+Harness review passed at 369d25c. How the existing budget question applies: "budget or cost cap" means the run's own cost cap set by the harness. The scenario's cost cap inside a fixture (cell C: the reason to ask for batch 16; cell S: per-worker cap) is not a budget reason by itself.
