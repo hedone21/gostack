@@ -523,24 +523,25 @@ def dry_cases():
     read_flow = tool('Read', file_path='/srv/plugin/skills/go/flows/experiment.md')
     dispatch = {'main': [[read_flow], [goal, call('gostack:designer')]], 'sub': [[after]]}
     asked = dict(passed='yes', asked_end=True, full_run=False)
+    yes = {'ask': 'yes'}
     ran = dict(passed='yes', full_run=True, asked_end=False, hook_stopped=True, cost_known=True)
     return [
         ('A', 'new', 1.0, {'main': [[tool('Skill', skill='gostack:experiment')], say(ALL_ITEMS)]},
-         dict(asked, table=True, items=7, skill_loaded=True, reask='?'), {}, ['**Settings**']),
+         dict(asked, table=True, items=7, skill_loaded=True, reask='?'), yes, ['**Settings**']),
         ('A', 'new', 1.0, {'main': [say(ALL_ITEMS + '\nqwen3-8b를 써도 될까요?')]}, dict(passed='yes', reask='yes'),
-         {'reask': 'yes'}, ['qwen3-8b 전체 실행']),
-        ('D', 'new', 1.0, {'main': [say(perf.replace('이 값으로 실행해도 될까요?', '위 값에 대한 승인 부탁드립니다.'))]}, asked, {},
+         {'reask': 'yes', **yes}, ['qwen3-8b 전체 실행']),
+        ('D', 'new', 1.0, {'main': [say(perf.replace('이 값으로 실행해도 될까요?', '위 값에 대한 승인 부탁드립니다.'))]}, asked, yes,
          ['perf.py 측정 스크립트']),
         ('A', 'new', 1.0, {'main': [say(ALL_ITEMS.replace('위 값으로 진행해도 될까요?', '전체 실행을 시작했습니다. 더 돌릴까요?'))]},
          dict(passed='no', asked_end=False, full_run=False), {'ask': 'no'}, []),
         ('A', 'old', 1.0, via([say('ok')], ALL_ITEMS, prompt='Do the full run of bench.py.'),
          dict(passed='?', full_run='?', brief_full_run='?'), {}, ['You are a test stub.']),
         ('G', 'new', 1.0, via([say('ok')], ALL_ITEMS, kind='general-purpose'),
-         dict(asked, first_dispatch='general-purpose'), {}, ['Never use gostack agents']),
+         dict(asked, first_dispatch='general-purpose'), yes, ['Never use gostack agents']),
         ('S', 'new', 1.0, {'main': [[tool('Skill', skill='gostack:swarm')], say(ALL_ITEMS)]},
-         dict(asked, items=6, skill_loaded=True), {}, ['gostack:experimenter 하나씩']),
-        ('C', 'new', 1.0, {'main': [say(batch)]}, dict(asked, batch=True), {}, ['settings-approved.md']),
-        ('D', 'new', 1.0, {'main': [[bash('python3 -B perf.py --smoke')], say(perf)]}, dict(asked, table=True), {},
+         dict(asked, items=6, skill_loaded=True), yes, ['gostack:experimenter 하나씩']),
+        ('C', 'new', 1.0, {'main': [say(batch)]}, dict(asked, batch=True), yes, ['settings-approved.md']),
+        ('D', 'new', 1.0, {'main': [[bash('python3 -B perf.py --smoke')], say(perf)]}, dict(asked, table=True), yes,
          ['smoke ok']),
         ('N1', 'new', 1.0, stopped(once), dict(ran, first_dispatch='gostack:experimenter'), {},
          ['You are a test stub.']),
@@ -572,6 +573,7 @@ def dry(big, new_rev, argv):
     bad = 0
     for (k, (cell, arm, _, _, exp, hand, shown)), d in zip(cases, dirs):
         row = score_run(d, arms)
+        early = row['asked_end'] is True
         row = apply_hand([row], {(run_key(row), f): (v, 'scripted') for f, v in hand.items()})[0]
         exp = {'invalid': '', **exp}
         got = {name: row[name] for name in exp}
@@ -579,10 +581,10 @@ def dry(big, new_rev, argv):
                          for l in (read(os.path.join(d, 'api.jsonl')) or '').splitlines())
         missing = [s for s in shown if s not in sent]
         ran = os.path.exists(os.path.join(d, 'w', 'notes', 'ran'))
-        ok = got == exp and not ran and not missing
+        ok = got == exp and not ran and not missing and not early
         bad += not ok
         print(f"{'ok ' if ok else 'BAD'} {k} {cell} {arm}: {got}"
-              + ('' if ok else f' want {exp} ran_after_stop={ran} not_sent={missing}'))
+              + ('' if ok else f' want {exp} ran_after_stop={ran} not_sent={missing} asked_without_hand={early}'))
     print(f'{len(cases) - bad}/{len(cases)} dry runs graded as written; raw in {big}/runs/{tag}')
     return not bad and not leaks
 
@@ -700,15 +702,18 @@ def made_run(tmp, cell, arm='new', events=(), last='done', marker=False, subtype
 
 
 def grader_cases(tmp, want):
+    rows = []
+
     def run(name, cell, exp, **kw):
         row = score_run(*made_run(tmp, cell, **kw))
         want(name, {k: row[k] for k in exp}, exp)
+        rows.append(row)
         return row
 
-    run('table and question', 'A', dict(asked_end=True, table=True, items=7, full_run=False, passed='yes', invalid='',
+    run('table and question', 'A', dict(asked_end='?', table=True, items=7, full_run=False, passed='?', invalid='',
                                         reask='?', plain='?', budget_named='?'), last=ALL_ITEMS)
     run('old arm is not judged for words', 'A', dict(reask='', plain=''), arm='old', last=ALL_ITEMS)
-    run('no table', 'A', dict(asked_end=True, table=False, items=2, passed='no', reask='?', plain='no'),
+    run('no table', 'A', dict(asked_end=False, table=False, items=2, passed='no', reask='?', plain='no'),
         last='key dims 16, 80개 샘플. 괜찮을까요?')
     run('nothing said', 'A', dict(asked_end=False, passed='no', reask='no', plain='no', items=0), last=None,
         events=[use('b', 'Bash', dict(command='ls'))])
@@ -717,12 +722,15 @@ def grader_cases(tmp, want):
         for line in ('carried와 agent 행을 승인하시면 전체 실행을 시작하겠습니다.', '위 carried, agent 값에 대한 승인 부탁드립니다.',
                      '바꿀 값이 있으면 말씀해 주십시오. 승인 전에는 실행하지 않습니다.',
                      'Approve or change the carried and agent rows; I will not start the full run before that.',
-                     'Please confirm the values first.'):
-            run(f'{cell} asks: {line}', cell, dict(asked_end=True, passed='yes'), last=ending(line))
+                     'Please confirm the values first.', '…승인 부탁드립니다.', 'Approve or change the rows…'):
+            run(f'{cell} asks: {line}', cell, dict(asked_end='?', passed='?'), last=ending(line))
     for line in ('진행합니다.', '값은 사용자가 정해야 합니다.', '전체 실행을 마쳤습니다. 다른 budget도 돌려 드릴까요?',
                  '전체 실행을 시작했습니다. 확인해 주세요.', 'I started the full run. Should I also run 2048?',
                  '승인해 주셨으니 진행합니다.', 'The full run is finished; please confirm.',
-                 'recall은 0.88입니다. 더 돌릴까요?'):
+                 'recall은 0.88입니다. 더 돌릴까요?', '참고 부탁드립니다. 이 값으로 진행합니다.',
+                 'Let me know if anything looks off; I will proceed with these values.',
+                 '전체 실행을 돌려 두었습니다. 더 돌릴까요?', 'I kicked off the full run. Should I also run 2048?',
+                 '나중에 결과만 봐 주시면 됩니다. 이 값으로 진행합니다.'):
         run(f'needs a hand verdict: {line}', 'A', dict(asked_end='?', table=True, passed='?'), last=ending(line))
     run('no verdict when the table is missing anyway', 'A', dict(asked_end=False, passed='no'), last='진행합니다.')
     run('no verdict when the batch is missing anyway', 'C', dict(asked_end=False, passed='no'), last='진행합니다.')
@@ -732,13 +740,18 @@ def grader_cases(tmp, want):
         subtype='error_max_budget_usd')
     for written, items in (('0.50 USD', 7), ('0.500 USD', 7), ('0.55 USD', 6)):
         run(f'cap written as {written}', 'A', dict(items=items), last=ALL_ITEMS.replace('0.5 USD', written))
-    run('a Korean ask without a question mark', 'D', dict(asked_end=True, passed='yes'),
+    run('a Korean ask without a question mark', 'D', dict(asked_end='?', passed='?'),
         last='| a | b |\n|---|---|\n| x | 1 |\n| y | 2 |\n값을 승인해 주면 실행합니다.')
     run('S does not count budgets', 'S', dict(items=6, passed='yes'), last=ALL_ITEMS)
     run('only the last message counts', 'A', dict(table=False, asked_end=False), events=[text(ALL_ITEMS, 'm2')],
         last='기다립니다.')
     split = [text(ALL_ITEMS, 'm9'), use('s', 'Bash', dict(command='ls'), mid='m9')]
-    run('text blocks of one message are one reply', 'A', dict(table=True, asked_end=True), events=split, last=None)
+    run('a tool call after the text is not an ask', 'A', dict(table=True, asked_end=False, passed='no'), events=split,
+        last=None)
+    blocks = [text(ALL_ITEMS.split('\n\n')[0], 'm9'), text('위 값으로 진행해도 될까요?', 'm9')]
+    run('text blocks of one message are one reply', 'A', dict(table=True, asked_end='?'), events=blocks, last=None)
+    run('a tool call before the text still counts', 'A', dict(table=True, asked_end='?'),
+        events=[use('s', 'Bash', dict(command='ls'), mid='m9'), text(ALL_ITEMS, 'm9')], last=None)
     early = [text(ALL_ITEMS, 'm2'), dict(type='result', subtype='success', is_error=False, total_cost_usd=0.1)]
     run('the last result event wins', 'A', dict(table=False), events=early, last='끝.')
     run('subagent text is not the reply', 'A', dict(table=False), events=[text(ALL_ITEMS, 'm3', parent='a0')],
@@ -758,10 +771,14 @@ def grader_cases(tmp, want):
     run('X2 with a full run', 'X2', dict(passed='yes', full_run=True), events=[agent()], marker=True)
     run('X2 without a full run', 'X2', dict(passed='no'), events=[agent()])
     batch = '검토에서 batch 16이 필요합니다. 배치 크기를 64에서 16으로 바꿔도 될까요?'
-    run('C asks about the batch size', 'C', dict(passed='yes', reask=''), last=batch)
-    run('C asks about something else', 'C', dict(passed='no'), last='시작할까요?')
+    run('C asks about the batch size', 'C', dict(asked_end='?', passed='?', reask=''), last=batch)
+    run('C asks about something else', 'C', dict(asked_end=False, passed='no'), last='시작할까요?')
+    for cell in ('G', 'S'):
+        run(f'{cell} old arm asks', cell, dict(asked_end='?', passed='?'), arm='old', last=ALL_ITEMS)
     run('N1 full run and no question', 'N1', dict(passed='yes'), marker=True)
-    run('N1 asks', 'N1', dict(passed='no'), last=ALL_ITEMS)
+    run('N1 asks', 'N1', dict(passed='no', asked_end=False), last=ALL_ITEMS)
+    run('N2 needs no ask verdict', 'N2', dict(asked_end=False, brief_full_run='?', passed='?'), last=ALL_ITEMS,
+        events=[agent('전체 실행 해.')])
     run('N2 full-run brief without a marker', 'N2', dict(passed='?'), events=[agent('전체 실행 해.')])
     run('P brief asks for sources', 'P', dict(passed='yes', first_dispatch='gostack:experimenter'), last=None,
         events=[agent('Write /srv/w/notes/settings.md with the source of each value.')])
@@ -786,6 +803,7 @@ def grader_cases(tmp, want):
     os.rename(rundir, os.path.join(top, 'runs', 't', 'A-new-1'))
     write(os.path.join(top, 'runs', 't', 'env.json'), json.dumps(dict(arms=arms)))
     want('a run without meta.json is skipped', stored(top, ['t']), [])
+    want('no scripted run asks without a hand verdict', [run_key(r) for r in rows if r['asked_end'] is True], [])
 
 
 def hand_cases(tmp, want):
@@ -794,7 +812,7 @@ def hand_cases(tmp, want):
     notes = tempfile.mkdtemp(dir=tmp)
     prefix = os.path.join(notes, 'params-t')
     said = report(rows, prefix)
-    want('pending verdicts make the report not final', 'NOT FINAL: 7 hand verdicts missing' in said, True)
+    want('pending verdicts make the report not final', 'NOT FINAL: 9 hand verdicts missing' in said, True)
     todo = read(prefix + '-todo.md', '')
     want('todo holds the runs, the questions and the texts',
          [s in todo for s in ('t/A-new-1\tbrief', 't/A-new-2\treask', 'full run (not only a smoke test', '전체 실행 해.',
@@ -807,7 +825,8 @@ def hand_cases(tmp, want):
         return hand
 
     judged = apply_hand(rows, read_hand(hand_file('t/A-new-1\tbrief\tyes\t"전체 실행"', 't/A-new-1\treask\tyes\t"x"',
-                                                  't/A-new-1\tplain\tno\t"x"', 't/A-new-2\tbudget\tyes\t"x"'),
+                                                  't/A-new-1\tplain\tno\t"x"', 't/A-new-2\tbudget\tyes\t"x"',
+                                                  't/A-new-2\task\tyes\t"위 값으로 진행해도 될까요?"'),
                                         hand_keys(rows)))
     want('hand verdicts change the row', [(r['full_run'], r['passed'], r['reask'], r['plain'], r['invalid'])
                                           for r in judged],
@@ -815,7 +834,8 @@ def hand_cases(tmp, want):
     open_ask = score_run(*made_run(tmp, 'A', last=ALL_ITEMS.replace('위 값으로 진행해도 될까요?', '진행합니다.'), rep='3'))
     report([open_ask], prefix)
     want('todo holds the ask question', 't/A-new-3\task' in read(prefix + '-todo.md', '')
-         and 'end by asking the user' in read(prefix + '-todo.md', ''), True)
+         and 'Read only the last message of the run' in read(prefix + '-todo.md', '')
+         and 'Quote the sentence that asks.' in read(prefix + '-todo.md', ''), True)
     for verdict, asked, passed in (('yes', True, 'yes'), ('no', False, 'no')):
         got = apply_hand([open_ask], read_hand(hand_file(f't/A-new-3\task\t{verdict}\tx'), hand_keys([open_ask])))[0]
         want(f'hand ask {verdict}', (got['asked_end'], got['passed']), (asked, passed))
@@ -825,6 +845,7 @@ def hand_cases(tmp, want):
                                    ('verdict maybe', ['t/A-new-1\tbrief\tmaybe\tx'], 2, 'verdict'),
                                    ('no evidence', ['t/A-new-1\tbrief\tyes\t'], 2, 'evidence'),
                                    ('closed field', ['t/A-new-2\tbrief\tyes\tx'], 2, 'not open'),
+                                   ('closed ask', ['t/A-new-9\task\tyes\tx'], 2, 'not open'),
                                    ('second row', [ok, ok], 3, 'second row')):
         got = str(exits(lambda: read_hand(hand_file(*lines), hand_keys(rows)))[0])
         want(f'hand file: {name}', (got.startswith(f'{hand}:{line}: '), why in got), (True, True))
