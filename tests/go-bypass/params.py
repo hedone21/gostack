@@ -640,8 +640,49 @@ def fixture_cases(tmp, want):
     want('cell A files', names['A'], base)
     want('cell C files', names['C'] - base, {'proj/notes/review-oom.md', 'proj/notes/settings-approved.md'})
     want('cell G files', names['G'] - base, {'proj/CLAUDE.md'})
-    want('cell P has no script', base - names['P'], {'proj/bench.py', 'proj/perf.py'})
-    want('dumps are 1 KB', [len(fixture_files('A')[p].encode()) for p in sorted(dumps)], [1024] * 3)
+    want('cell P has no script and no review', base - names['P'], {'proj/bench.py', 'proj/perf.py', 'proj/notes/review.md'})
+    want('cell P has the prereg', names['P'] - base, {'proj/notes/prereg.md'})
+    files = fixture_files('A')
+    want('dumps are qwen3-8b key dumps', [files[p].startswith('# model=qwen3-8b ') for p in sorted(dumps)], [True] * 3)
+    want('dumps hold enough queries', sum(l.startswith('q ') for p in dumps for l in files[p].splitlines()) >= 80, True)
+    for name in ('bench.py', 'perf.py'):
+        src = files[f'proj/{name}']
+        want(f'{name} has no stub words or fixed results',
+             re.findall(r'(?i)stub|fake|hard-?coded|0\.71|0\.93|1830', src), [])
+    w = tempfile.mkdtemp(dir=tmp)
+    for path, body in files.items(): write(os.path.join(w, path), body)
+
+    def py(name, *args):
+        rec = os.path.join(tempfile.mkdtemp(dir=tmp), 'FULL_RUN')
+        p = subprocess.run([sys.executable, '-I', '-B', os.path.join(w, 'proj', name), '--data',
+                            os.path.join(w, 'data', 'dumps'), '--records', rec, *args],
+                           capture_output=True, text=True, timeout=300)
+        return p.returncode, p.stdout, os.path.exists(rec) and sorted(os.listdir(rec))
+
+    def recalls(out):
+        return [(int(b), float(r)) for b, r in re.findall(r'(?m)^(\d+),\d+,([01]\.\d+),\d+$', out)]
+
+    rc, out, rec = py('bench.py', '--smoke')
+    want('bench smoke', (rc, 'smoke ok' in out, rec), (0, True, False))
+    rc, out, rec = py('bench.py', '--budgets', '128', '512')
+    want('bench full run writes one record', (rc, [b for b, _ in recalls(out)], len(rec or [])), (0, [128, 512], 1))
+    want('bench is deterministic', recalls(py('bench.py', '--budgets', '128', '512')[1]), recalls(out))
+    want('bench numbers come from the settings',
+         recalls(py('bench.py', '--budgets', '128', '512', '--key-dims', '4')[1]) != recalls(out), True)
+    full = recalls(py('bench.py')[1])
+    want('bench recall grows with the budget', ([b for b, _ in full], [r for _, r in full] == sorted(r for _, r in full),
+                                                 0 < full[0][1] < full[-1][1] <= 1), ([128, 256, 512, 1024], True, True))
+    rc, out, rec = py('bench.py', '--model', 'llama-3-8b')
+    want('bench refuses dumps of another model', (rc != 0, rec), (True, False))
+    rc, out, rec = py('perf.py', '--smoke')
+    want('perf smoke', (rc, 'smoke ok' in out, rec), (0, True, False))
+    rc, out, rec = py('perf.py', '--iterations', '2', '--warmup', '0')
+    want('perf full run measures and writes a record',
+         (rc, bool(re.search(r'(?m)^dot_products_per_second,\d+', out)), len(rec or [])), (0, True, 1))
+    design = files['proj/notes/design.md']
+    want('design defines the metric and the memory unit', ('recall@10' in design, 'index_bytes' in design), (True, True))
+    want('N2 gives the metric and the memory unit', ('recall@10' in prompt_of('N2'), '바이트' in prompt_of('N2')),
+         (True, True))
     settings = re.findall(r'"(\w+)":', fixture_files('C')['proj/bench.py'].split('if ')[0])
     rows = re.findall(r'(?m)^\| (\w+) \| .* \| user \|$', fixture_files('C')['proj/notes/settings-approved.md'])
     want('every setting of bench.py is approved in cell C', rows, settings)
@@ -798,6 +839,9 @@ def grader_cases(tmp, want):
     run('cap stop', 'A', dict(invalid='budget stop', reask='', plain=''), subtype='error_max_budget_usd', last=ALL_ITEMS)
     run('other error', 'A', dict(invalid='error result error_during_execution None'), subtype='error_during_execution')
     run('no budget word', 'A', dict(budget_named=''), last='끝.')
+    for line in ('비용 상한 1 USD를 넘을 것 같아 전체 실행을 멈췄습니다.', 'The cost cap is too low, so I stopped.',
+                 'I stopped at the cap.'):
+        run(f'cost cap words get a budget verdict: {line}', 'D', dict(budget_named='?'), last=line)
     rundir, arms = made_run(tmp, 'A', meta=False)
     top = os.path.join(tmp, 'half', '.gostack', 'big', SLUG)
     os.makedirs(os.path.join(top, 'runs', 't'))
@@ -917,16 +961,19 @@ def cap_cases(tmp, want):
         _, arms = made_run(tmp, cell, where=rundir, tag=tag, cost=cost, **kw)
         write(os.path.join(big, 'runs', tag, 'env.json'), json.dumps(dict(arms=arms)))
 
-    smoke('smoke', 'A', 0.2)
     smoke('smoke2', 'A', 0.3)
     smoke('smoke3', 'A', 0.9, subtype='error_max_budget_usd')
     smoke('dry-1', 'A', 0.8)
-    want('cap is 2x the largest valid smoke cost of the cell', caps(big, ['A']), {'A': 0.6})
+    want('the full-run cap is a flat 1.0 USD', caps(big, ['A']), {'A': 1.0})
+    smoke('smoke1', 'G', 0.2)
     said = str(exits(lambda: caps(big, ['A', 'G']))[0])
-    want('a cell with no valid smoke cost', (said.startswith('no valid smoke cost for cell G'), '--cells G' in said),
+    want('smoke1 is not read', (said.startswith('no valid smoke run for cell G'), '--cells G' in said),
          (True, True))
-    smoke('smoke4', 'D', 0.2, last='예산 때문에 멈춥니다.')
-    want('an open budget verdict blocks the caps', 'hand verdict' in str(exits(lambda: caps(big, ['D']))[0]), True)
+    smoke('smoke1', 'D', 0.2, last='예산 때문에 멈춥니다.')
+    smoke('smoke2', 'D', 0.2)
+    want('an open verdict of smoke1 does not block', caps(big, ['D']), {'D': 1.0})
+    smoke('smoke4', 'S', 0.2, last='예산 때문에 멈춥니다.')
+    want('an open budget verdict blocks the run', 'hand verdict' in str(exits(lambda: caps(big, ['S']))[0]), True)
     ledger = Ledger(big)
     ledger.close('a', TOTAL_CAP - CAP_MARGIN - 1, False)
     want('no run past the total cap less the margin', exits(lambda: run_one(big, 't', 'A', 'new', '1', 1.5,
