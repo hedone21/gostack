@@ -125,8 +125,11 @@ PROMISES = [
     (skill("review"), "FAIL: follow the failure steps in principle.md section 4."),
     (skill("review"), "dispatch a new `gostack:reviewer`"),
     (skill("tdd"), "Its report is not evidence. The `gostack:review` skill runs the tests."),
-    (skill("experiment"), "**Run**: only after the script review passed and the user approved the settings or the Settings step was skipped."),
-    (skill("experiment"), "say what allows the run (the approved settings, or why the step was skipped)"),
+    (skill("experiment"), "**Run**: only after the script review passed and the user approved the settings, which means"
+                          " that you showed the Settings table and no row is left to approve. Only the two skip cases"
+                          " of that step need no table: settings that the user told you in words to choose, and a"
+                          " golden output capture or an equivalence run."),
+    (skill("experiment"), "say what allows the run (the approved settings, or which skip case)"),
     (skill("experiment"), "Also skip it for a golden output capture of the feature flow and an equivalence run of the"
                           " refactor flow."),
     (skill("experiment"), "Make it the last message of your turn"),
@@ -138,7 +141,8 @@ PROMISES = [
     (skill("root-cause"), "A cause is found only when the evidence shows the mechanism."),
     (skill("root-cause"), "If fable does not find it, stop."),
     (skill("swarm"), "no shared files and no shared state."),
-    (skill("swarm"), "For experiment runs, first do the **Settings** step of the `gostack:experiment` skill."),
+    (skill("swarm"), "For experiment runs, first do the **Settings** step of the `gostack:experiment` skill,"
+                     " and say in each brief what allows the run."),
     (skill("swarm"), "Use the smallest number of workers that covers every slice."),
     (skill("swarm"), "Spawn all the workers in one message."),
     (skill("swarm"), "A missing result is a gap, not a pass."),
