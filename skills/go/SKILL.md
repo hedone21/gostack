@@ -14,11 +14,11 @@ Follow the gostack principles (principle.md, loaded at session start).
 
 Choose the flow from the table in section 3. Restate the goal and the finish condition in at most 3 lines, as a `Goal:` line and a `Finish condition:` line. Under them, write the intent check as one line: `Missing: <items>` or `Missing: none`.
 
-Check the items in the flow's row of the table. An item is missing if it is not given and another reasonable value changes what the user gets. Given: the request, this conversation, or a loaded rule (CLAUDE.md, memory) states it; an approved proposal counts. A vague word that you would turn into a number or rule ("slow", "equal or better") and an open list ("etc.") are not given. Your own default does not fill a missing item.
+Check the items in the flow's row of the table. An item is missing if it is not given and another reasonable value changes what the user gets. Given: the request, this conversation, or a loaded rule (CLAUDE.md, memory) states it; a proposal counts only if the user said yes to it. A vague word that you would turn into a number or rule ("slow", "equal or better") and an open list ("etc.") are not given. Your own default does not fill a missing item.
 
 Do not ask about your steps, what the flow lets you choose, or what a run can settle. A thing that the request points to and that a search or a run can find (a name, an earlier conversation that is not on screen) is not missing: tell the first step to find it. If it finds several candidates or nothing, ask then.
 
-If something is missing, ask after you read the flow (section 3, step 3) and before any work: use the AskUserQuestion tool, at most 3 questions. If the tool does not exist (headless runs), ask as text and end your turn. Add the answers to the goal lines. After this, ask only at a key fork (principle.md section 1).
+If something is missing, ask after you read the flow (section 3, step 3) and before any work: use the AskUserQuestion tool, at most 3 questions. If the tool does not exist (headless runs), ask as text and end your turn. Add the answers to the goal lines. After this, ask only at a key fork (principle.md section 1) or where a skill says to.
 
 The user called the stack, so the work is not trivial. Always follow a flow, however small the change looks.
 
