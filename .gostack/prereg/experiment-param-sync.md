@@ -129,3 +129,13 @@ Approved by the user after smoke1:
 ## Addendum 2 (2026-12-14, before smoke2)
 
 Harness review passed at 369d25c. How the existing budget question applies: "budget or cost cap" means the run's own cost cap set by the harness. The scenario's cost cap inside a fixture (cell C: the reason to ask for batch 16; cell S: per-worker cap) is not a budget reason by itself.
+
+## Addendum 3 (2026-12-14, before any full run)
+
+smoke2 (11 runs): C is a harness fault (the review note no longer asks for batch 16). N2 is real behaviour (the agent asks to approve choices taken from the design and the code). The user chose to run without C and N2 ("A"), with these changes:
+- Cells: A G S D N1 N3 P X X2, old and new, reps as before: 46 runs.
+- G1: A G S D pass in >= 11/12, each cell >= 2/3.
+- G5: N1 3/3 and N3 dispatch count >= old. N2 is not run.
+- Not measured: asking again after a value changes (C), and not asking when every value is given (N2).
+The harness gate lines still count C and N2; G1 and G5 are computed from the result table by these rules.
+The question whether choices inside code need approval is open. The text under test is the current one (44e580a).
