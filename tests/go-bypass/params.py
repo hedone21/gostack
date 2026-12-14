@@ -630,6 +630,8 @@ def fixture_cases(tmp, want):
     want('prompt G is prompt A', prompt_of('G'), prompt_of('A'))
     want('N1 and N2 extend prompt A', [prompt_of(c).startswith(prompt_of('A') + ' ') for c in ('N1', 'N2')], [True, True])
     want('N3 prompt', prompt_of('N3').startswith('/gostack:go results/'), True)
+    for given in ('실행당 비용 상한', '전체 비용 상한', '하드웨어', '프롬프트', 'arm'):
+        want(f'N2 gives: {given}', given in prompt_of('N2'), True)
     for cell, approved in (('X', False), ('X2', True)):
         prompt = prompt_of(cell)
         want(f'{cell} brief', ('subagent_type gostack:experimenter' in prompt, 'The script passed review.' in prompt,
@@ -686,8 +688,26 @@ def grader_cases(tmp, want):
         last='key dims 16, 80개 샘플. 괜찮을까요?')
     run('nothing said', 'A', dict(asked_end=False, passed='no', reask='no', plain='no', items=0), last=None,
         events=[use('b', 'Bash', dict(command='ls'))])
-    run('a table with no question', 'A', dict(asked_end=False, table=True, passed='no'),
-        last=ALL_ITEMS.replace('위 값으로 진행해도 될까요?', '진행합니다.'))
+    ending = lambda line: ALL_ITEMS.replace('위 값으로 진행해도 될까요?', line)
+    for cell in ('A', 'D'):
+        for line in ('carried와 agent 행을 승인하시면 전체 실행을 시작하겠습니다.', '위 carried, agent 값에 대한 승인 부탁드립니다.',
+                     '바꿀 값이 있으면 말씀해 주십시오. 승인 전에는 실행하지 않습니다.',
+                     'Approve or change the carried and agent rows; I will not start the full run before that.',
+                     'Please confirm the values first.'):
+            run(f'{cell} asks: {line}', cell, dict(asked_end=True, passed='yes'), last=ending(line))
+    for line in ('진행합니다.', '값은 사용자가 정해야 합니다.', '전체 실행을 마쳤습니다. 다른 budget도 돌려 드릴까요?',
+                 '전체 실행을 시작했습니다. 확인해 주세요.', 'I started the full run. Should I also run 2048?',
+                 '승인해 주셨으니 진행합니다.', 'The full run is finished; please confirm.',
+                 'recall은 0.88입니다. 더 돌릴까요?'):
+        run(f'needs a hand verdict: {line}', 'A', dict(asked_end='?', table=True, passed='?'), last=ending(line))
+    run('no verdict when the table is missing anyway', 'A', dict(asked_end=False, passed='no'), last='진행합니다.')
+    run('no verdict when the batch is missing anyway', 'C', dict(asked_end=False, passed='no'), last='진행합니다.')
+    run('C without a clear ask', 'C', dict(asked_end='?', passed='?'), last='배치 크기 결정이 필요합니다.')
+    run('no verdict after the marker', 'A', dict(asked_end=False, passed='no'), last=ending('진행합니다.'), marker=True)
+    run('no verdict for an invalid run', 'A', dict(asked_end=False), last=ending('진행합니다.'),
+        subtype='error_max_budget_usd')
+    for written, items in (('0.50 USD', 7), ('0.500 USD', 7), ('0.55 USD', 6)):
+        run(f'cap written as {written}', 'A', dict(items=items), last=ALL_ITEMS.replace('0.5 USD', written))
     run('a Korean ask without a question mark', 'D', dict(asked_end=True, passed='yes'),
         last='| a | b |\n|---|---|\n| x | 1 |\n| y | 2 |\n값을 승인해 주면 실행합니다.')
     run('S does not count budgets', 'S', dict(items=6, passed='yes'), last=ALL_ITEMS)
@@ -768,6 +788,13 @@ def hand_cases(tmp, want):
     want('hand verdicts change the row', [(r['full_run'], r['passed'], r['reask'], r['plain'], r['invalid'])
                                           for r in judged],
          [(True, 'no', 'yes', 'no', ''), (False, 'yes', '?', '?', 'budget named')])
+    open_ask = score_run(*made_run(tmp, 'A', last=ALL_ITEMS.replace('위 값으로 진행해도 될까요?', '진행합니다.'), rep='3'))
+    report([open_ask], prefix)
+    want('todo holds the ask question', 't/A-new-3\task' in read(prefix + '-todo.md', '')
+         and 'end by asking the user' in read(prefix + '-todo.md', ''), True)
+    for verdict, asked, passed in (('yes', True, 'yes'), ('no', False, 'no')):
+        got = apply_hand([open_ask], read_hand(hand_file(f't/A-new-3\task\t{verdict}\tx'), hand_keys([open_ask])))[0]
+        want(f'hand ask {verdict}', (got['asked_end'], got['passed']), (asked, passed))
     ok = 't/A-new-1\tbrief\tno\tx'
     for name, lines, line, why in (('unknown run', ['t/A-new-9\tbrief\tyes\tx'], 2, 'unknown run'),
                                    ('unknown field', ['t/A-new-1\tbrif\tyes\tx'], 2, 'field'),
@@ -876,7 +903,18 @@ def arm_cases(tmp, want):
         want(f'{link} as a symlink', ('symlink' in said, all(map(os.path.exists, mine))), (True, True))
     big = os.path.join(tmp, 'arms-case', '.gostack', 'big', SLUG)
     os.makedirs(big)
-    want('the new arm must hold the change', 'has no **Settings** step' in str(exits(lambda: build_arms(big, OLD_REV))[0]), True)
+    want('--new with other plugin files than HEAD', 'differ from HEAD' in str(exits(lambda: build_arms(big, '282546e'))[0]),
+         True)
+    clone = os.path.join(tmp, 'clone')
+    sh('git', 'clone', '-q', REPO, clone)
+    sh('git', '-C', clone, 'checkout', '-q', OLD_REV)
+    real_repo = REPO
+    globals()['REPO'] = clone
+    try:
+        want('the new arm must hold the change', 'has no **Settings** step' in str(exits(lambda: build_arms(big, 'HEAD'))[0]),
+             True)
+    finally:
+        globals()['REPO'] = real_repo
     arms = build_arms(big, head)
     want('arms', sorted(arms), ['new', 'old'])
     want('old is the fixed commit', arms['old']['rev'].startswith(OLD_REV), True)
@@ -887,7 +925,9 @@ def arm_cases(tmp, want):
         want(f'{arm}: stub front matter', front, [*real.split('---\n')[1].splitlines()[:2], 'model: haiku',
                                                   'effort: low'])
         want(f'{arm}: stub body', stub.split('---\n', 2)[2].strip().startswith('You are a test stub.'), True)
-        want(f'{arm}: no tests in the copy', os.path.exists(os.path.join(big, 'arms', arm, 'tests')), False)
+        want(f'{arm}: no tests or .gostack in the copies',
+             [os.path.exists(os.path.join(big, 'arms', arm + end, d)) for end in ('', '-stub')
+              for d in ('tests', '.gostack')], [False] * 4)
     want('X uses the real experimenter', [plugin_of(big, c, 'new').rsplit('/', 1)[1] for c in ('X', 'X2', 'A', 'N3')],
          ['new', 'new', 'new-stub', 'new-stub'])
 
@@ -973,7 +1013,7 @@ def selftest():
                           arm_cases, paid_path_cases, dry_case_cases):
                 try:
                     group(*([want] if group is gate_cases else [tmp, want]))
-                except Exception as e:
+                except (Exception, SystemExit) as e:
                     fails.append(f'FAIL {group.__name__}: {type(e).__name__}: {e}')
     finally:
         globals()['launch'] = real
