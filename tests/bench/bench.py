@@ -167,18 +167,22 @@ def facts(events):
 
 class Budget:
     def __init__(self, limit):
-        self.limit, self.used, self.lock = limit, 0.0, threading.Lock()
+        self.limit, self.used, self.running, self.lock = limit, 0.0, 0, threading.Condition()
 
     def take(self, cap):
         with self.lock:
+            self.lock.wait_for(lambda: self.used + cap <= self.limit or not self.running)
             if self.used + cap > self.limit:
                 return False
             self.used += cap
+            self.running += 1
             return True
 
     def settle(self, cap, cost):
         with self.lock:
             self.used += cost - cap
+            self.running -= 1
+            self.lock.notify_all()
 
 
 def run_one(out, task, arm, rep, cap, budget):
