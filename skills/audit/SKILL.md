@@ -1,6 +1,6 @@
 ---
 name: audit
-description: Report tokens per role, flow steps marked n/a, and review verdicts for a Claude Code session of this project.
+description: Report tokens per role and review verdicts for a Claude Code session of this project.
 disable-model-invocation: true
 argument-hint: "[session-id]"
 allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/audit.py":*)

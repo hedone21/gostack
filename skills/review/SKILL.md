@@ -1,36 +1,29 @@
 ---
 name: review
-description: Get a strict review from the gostack reviewer agent, with the model chosen by risk, and handle a FAIL. Use after an implementation, a design, an experiment script, or a document, before you report it as done. Not for trivial work.
+description: One independent check of finished work, by the gostack reviewer agent and Gemini at the same time, and how to act on the findings. Use after code, an experiment, an answer, or a document, before you report it as done. Not for trivial work.
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py":*)
 ---
 
 # review
 
-## 1. Mechanical checks first
+## 1. Before
 
-If `.gostack/verify/index.md` exists, read it, then the topic you need, and run its doctor first. If a note is wrong, or a check works only after a failed try, fix or add it with the `gostack:verify-notes` skill.
+Run the tests and the linter, save the output, and look at the diff for files that should not have changed. Commit code. A failure here is yours to fix; do not spend a review on it.
 
-Run the tests and the linter yourself, and check for files changed outside the plan. If a check fails, send the output to the agent that made the work, as a FAIL under principle.md section 4. Do not spend a review on it. Start again from step 1 after the fix.
+## 2. Two reviewers at once
 
-## 2. Pick the model
+In one message, start both. Do not edit the work until both end.
 
-Use opus if any of these is true:
+- `gostack:reviewer`, with the goal, the finish condition, the commit range or the paths, the saved test output, what you did not prove, and a folder for its scripts (`<notes>`, or one that `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>` prints).
+- Gemini, with Bash and `run_in_background: true`, from the project folder: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py" --out <notes>/gemini.json --goal '<goal>' --finish '<finish condition>'`, with `--range <first task commit>^..HEAD` for code and `--path <file>` for each other file that the result depends on (document, script, results table, the local sources that an answer cites). Never a file that holds secrets. Skip Gemini for slides and HTML pages. On `unreachable` or `not run`, go on and say so in the report. On `usage`, fix the command.
 
-1. There is no oracle, or only a weak one. An oracle is a check that decides right or wrong by itself, such as a golden-output test or a failing-then-passing repro. Experiment, measurement, and parser scripts, and their results, have no oracle.
-2. The change touches a risk area: concurrency, numerical accuracy, security, data deletion, public API.
-3. The diff is large: more than 200 lines, or more than one module.
-4. The review is of a design.
+## 3. Fix
 
-Then pick the effort. Pass `effort: "xhigh"` if item 2 or item 4 is true. Otherwise use the agent default, high.
+Take all findings together. They are claims: run the check of each one. Fix every proven finding yourself, in one pass, with a failing test first for code. In the report, list each finding that you reject, with the output that disproves it.
 
-If none of the items is true, pass both `model: "sonnet"` and `effort: "high"`.
+## 4. Check the fix
 
-## 3. Dispatch
+- The fix changed logic, a number, or a factual claim: start one new `gostack:reviewer` with the earlier findings and the range of the fix. No second Gemini run.
+- It changed only wording, layout, or a label: look at it yourself.
 
-Dispatch `gostack:reviewer` with the goal, the finish condition, the design path, the commit range or the diff or the script path, the test command, and an output path in `<notes>`. Give the agent the `Work:` lines of this task. Outside `/gostack:go`, if you have none, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>` first.
-
-## 4. Act on the verdict
-
-- PASS: continue the flow.
-- FAIL: follow the failure steps in principle.md section 4.
-  - If the cause of the failure is unclear, run the `gostack:root-cause` skill first and send its cause with the findings. This does not count as a failure.
-- Re-review after a fix: dispatch a new `gostack:reviewer` with `effort: "high"` and the model of step 2. Do not use SendMessage: it cannot change effort, and the cache is cold. Give it the earlier review path and the commit range of the fix. It follows the Re-review rules in its agent file.
+If that check fails, fix and check once more. If the findings sit in code that the last fix added, replace that part with a simpler design instead of patching it. After a third FAIL, stop and report.

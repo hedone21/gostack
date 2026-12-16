@@ -69,8 +69,6 @@ class DataTests(unittest.TestCase):
 
     def test_blob_records_ignored(self):
         self.assertLess(self.main_total("output"), 9999)
-        self.assertNotIn("from blob", " ".join(self.audit.skipped))
-        self.assertNotIn("from brief", " ".join(self.audit.skipped))
 
     def test_cache_write_split(self):
         self.assertEqual(self.main_total("cache_write_1h"), 100)
@@ -90,39 +88,6 @@ class DataTests(unittest.TestCase):
         models = {m for (r, m) in self.audit.tokens if r == "Explore"}
         self.assertEqual(models, {"claude-haiku-5-5"})
         self.assertIn("haiku-5-5", self.a.render(self.audit))
-
-    def test_skipped_steps(self):
-        self.assertEqual(self.audit.skipped, [
-            "n/a: Design - one-line bug, no design needed",
-            "n/a: Docs - no user-facing change"])
-
-    def test_skipped_form_rules(self):
-        recs = [{"type": "assistant", "message": {"id": "a", "content": [{"type": "text", "text":
-                 "n/a: <step> - <reason>\nsee n/a: inline\n* [ ] n/a: A - b\n  2) n/a: B - c\nn/a:\nn/a:x"}]}},
-                {"type": "user", "message": {"content": [{"type": "text", "text": "n/a: from user - no"}]}},
-                {"type": "assistant", "message": {"id": "b", "content": [{"type": "tool_use", "name": "TodoWrite",
-                 "input": {"todos": [{"content": "n/a: T - done"}]}}]}},
-                {"type": "assistant", "message": {"id": "c", "content": [{"type": "tool_use", "name": "Agent",
-                 "input": {"prompt": "n/a: brief - no"}}]}}]
-        recs.append({"type": "assistant", "message": {"id": "d", "content": [{"type": "text", "text":
-                     "`n/a: Tick - quoted`\nN/A: Upper - case\n`n/a: <step> - <reason>`"}]}})
-        got = self.a.skipped_steps(recs)
-        self.assertIn("n/a: Tick - quoted", got)
-        self.assertIn("N/A: Upper - case", got)
-        self.assertEqual(got[:2], ["n/a: A - b", "n/a: B - c"])
-        self.assertIn("n/a: T - done", got)
-        for bad in ("n/a: <step> - <reason>", "see n/a: inline", "n/a: from user - no", "n/a: brief - no", "n/a: <step> - <reason>"):
-            self.assertNotIn(bad, got)
-
-    def test_skipped_step_in_the_flow_list_and_a_todo_item(self):
-        recs = [msg(1, "a", "1. Plan (general-purpose, opus, high)\n2. n/a: Draft - no draft needed\n3. Report"),
-                {"type": "assistant", "message": {"id": "b", "content": [{"type": "tool_use", "name": "TaskCreate",
-                 "input": {"subject": "2. n/a: Draft - no draft needed"}}]}}]
-        self.assertEqual(self.a.skipped_steps(recs), ["n/a: Draft - no draft needed"])
-
-    def test_intent_check_lines_are_not_skipped_steps(self):
-        reply = "Missing: none\n- metric: accuracy (file results/base.csv)\n- reference: n/a (guess)"
-        self.assertEqual(self.a.skipped_steps([msg(1, "m", reply)]), [])
 
     def test_reviews(self):
         self.assertEqual([(r.label, r.verdicts) for r in self.audit.reviews],
@@ -199,7 +164,6 @@ class ReportTests(unittest.TestCase):
         self.assertIn("FAIL -> PASS", r.stdout)
         self.assertIn("no result", r.stdout)
         self.assertIn("cost per model", r.stdout)
-        self.assertIn("skipped steps (n/a):", r.stdout)
 
     def test_fold_other_rows(self):
         with tempfile.TemporaryDirectory() as t:
@@ -211,12 +175,11 @@ class ReportTests(unittest.TestCase):
         self.assertIn("other (3 types)", out)
 
     def test_worst_case_length(self):
-        roles = ["gostack:designer", "gostack:implementer", "gostack:experimenter",
-                 "gostack:analyst", "gostack:reviewer", "gostack:aggregator"]
+        roles = ["gostack:reviewer", "general-purpose"]
         ags = [(f"g{i}", r, f"Review {i}", [msg(1, f"g{i}", text="PASS")]) for i, r in enumerate(roles)]
         ags += [(f"r{i}", "gostack:reviewer", f"Rev{i}", [msg(1, f"r{i}", text="PASS")]) for i in range(4)]
         ags += [(f"o{i}", f"Other{i}", "d", [msg(1, f"o{i}")]) for i in range(6)]
-        main = msg(1, "mm", text="\n".join(f"n/a: S{i} - why" for i in range(5)))
+        main = msg(1, "mm")
         main["message"]["usage"]["iterations"] = [{"type": "advisor_message", "model": "claude-fable-5-2",
                                                     "input_tokens": 1, "output_tokens": 1}]
         with tempfile.TemporaryDirectory() as t:
@@ -224,7 +187,7 @@ class ReportTests(unittest.TestCase):
             out = run_cli(str(p)).stdout
         lines = out.splitlines()
         self.assertLessEqual(len(lines), 30, out)
-        self.assertEqual(sum("+2 more" in l for l in lines), 2, out)
+        self.assertEqual(sum("+2 more" in l for l in lines), 1, out)
 
     def test_cost_line_text(self):
         out = run_cli(str(FIX / "S1.jsonl")).stdout
@@ -334,12 +297,6 @@ class FindTests(unittest.TestCase):
 
 
 class SkillTests(unittest.TestCase):
-    def test_go_skill_states_the_na_form(self):
-        text = (ROOT / "skills" / "go" / "SKILL.md").read_text()
-        self.assertIn("`n/a: <step> - <reason>`", text)
-        self.assertIn("own line", text)
-        self.assertNotIn("mark it `n/a: <reason>`", text)
-
     def test_audit_skill_shape(self):
         text = (ROOT / "skills" / "audit" / "SKILL.md").read_text()
         self.assertRegex(text, r"(?m)^disable-model-invocation: true$")

@@ -14,58 +14,20 @@ if [ -n "${cmd:-}" ]; then
   [ "$out" = "$(cat principle.md 2>/dev/null)" ] && [ -n "$out" ] || err "SessionStart hook output is not principle.md"
 fi
 
-for ref in $(grep -rhoE 'gostack:[a-z-]+' --include='*.md' --exclude-dir=.gostack --exclude-dir=.git . | sort -u); do
+docs=$(git ls-files -co --exclude-standard -- principle.md README.md README.ko.md 'agents/*.md' 'skills/*.md')
+for ref in $(grep -hoE 'gostack:[a-z-]+' $docs | sort -u); do
   n=${ref#gostack:}
   [ -f "agents/$n.md" ] || [ -f "skills/$n/SKILL.md" ] || err "unknown reference $ref"
 done
-
-for f in $(grep -rhoE 'flows/[a-z0-9-]+\.md' --include='*.md' --exclude-dir=.gostack --exclude-dir=.git . | sort -u); do
-  [ -f "skills/go/$f" ] || err "missing skills/go/$f"
+for f in $(grep -hoE '\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_./-]+' $docs | sort -u); do
+  [ -f "$root/${f#*\}/}" ] || err "missing file $f"
 done
 
-for a in agents/*.md; do
-  [ -f "$a" ] || { err "no agents"; break; }
-  grep -qE '^model: (opus|sonnet|fable)$' "$a" || err "$a: model missing or invalid"
-  grep -qE '^effort: (low|medium|high|xhigh)$' "$a" || err "$a: effort missing or invalid"
-done
-python3 -B scripts/flow_steps.py >/dev/null || err "scripts/flow_steps.py: a flow step has no label"
-
-for h in "## 1. Direction before autonomy" "## 2. Verification loop" "## 3. Building" "## 4. Token discipline" "## 5. Reporting"; do
-  grep -qxF "$h" principle.md || err "principle.md: missing section '$h'"
-done
-loop=$(sed -n '/^## 2\. Verification loop$/,/^## 3\./p' principle.md | grep -cE '^[1-7]\. ')
-[ "$loop" = 7 ] || err "principle.md: verification loop has $loop items, expected 7"
+words=$(cat principle.md agents/*.md skills/*/*.md | wc -w)
+[ "$words" -le 5000 ] || err "instructions have $words words, the limit is 5000: cut before you add"
 
 python3 -m unittest discover -s tests -p 'test_*.py' >/dev/null 2>&1 \
   || err "python tests fail (run: python3 -m unittest discover -s tests -p 'test_*.py')"
-grep -qx 'disable-model-invocation: true' skills/audit/SKILL.md 2>/dev/null \
-  || err "skills/audit/SKILL.md: disable-model-invocation must be true"
-
-[ "$(wc -l < principle.md)" -le 54 ] || err "principle.md: more than 54 lines"
-grep -qF 'verify-notes' principle.md || err "principle.md: no mention of verify-notes"
-grep -qF '.gostack/verify/index.md' principle.md || err "principle.md: no pointer to .gostack/verify/index.md"
-grep -qF '.gostack/verify/index.md' skills/go/SKILL.md || err "skills/go/SKILL.md: no pointer to .gostack/verify/index.md"
-grep -qF '.gostack/verify/' agents/reviewer.md || err "agents/reviewer.md: no mention of .gostack/verify/"
-for f in skills/experiment/SKILL.md skills/review/SKILL.md agents/implementer.md agents/experimenter.md; do
-  grep -qF '.gostack/verify/index.md' "$f" || err "$f: no pointer to .gostack/verify/index.md"
-done
-if [ -f skills/verify-notes/SKILL.md ]; then
-  ! grep -qx 'disable-model-invocation: true' skills/verify-notes/SKILL.md || err "skills/verify-notes/SKILL.md: must be model-invocable"
-  grep -qF '${CLAUDE_PLUGIN_ROOT}/scripts/verify_notes.py' skills/verify-notes/SKILL.md || err "skills/verify-notes/SKILL.md: no script path"
-else
-  err "skills/verify-notes/SKILL.md is missing"
-fi
-
-[ -f skills/watch/SKILL.md ] || err "skills/watch/SKILL.md is missing"
-! grep -qx 'disable-model-invocation: true' skills/watch/SKILL.md 2>/dev/null || err "skills/watch/SKILL.md: must be model-invocable"
-grep -qF '${CLAUDE_PLUGIN_ROOT}/scripts/watch.py' skills/watch/SKILL.md 2>/dev/null || err "skills/watch/SKILL.md: no script path"
-for f in principle.md agents/experimenter.md skills/experiment/SKILL.md; do
-  grep -qF 'gostack:watch' "$f" || err "$f: no pointer to gostack:watch"
-done
-
-[ -f skills/gemini-review/SKILL.md ] || err "skills/gemini-review/SKILL.md is missing"
-! grep -qx 'disable-model-invocation: true' skills/gemini-review/SKILL.md 2>/dev/null || err "skills/gemini-review/SKILL.md: must be model-invocable"
-grep -qF '${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py' skills/gemini-review/SKILL.md 2>/dev/null || err "skills/gemini-review/SKILL.md: no script path"
 
 [ $fail -eq 0 ] && echo "PASS"
 exit $fail

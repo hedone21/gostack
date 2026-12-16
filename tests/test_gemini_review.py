@@ -128,7 +128,7 @@ class Ok(Case):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.last(r), f"gemini: ok, 2 findings, {self.out}")
         rec = self.record()
-        self.assertEqual(set(rec), {"status", "reason", "model", "conversation_id", "findings"})
+        self.assertEqual(set(rec), {"status", "reason", "model", "conversation_id", "changed", "findings"})
         self.assertEqual(rec["status"], "ok")
         self.assertEqual(rec["reason"], "")
         self.assertEqual(rec["model"], "gemini-4-neon-high")
@@ -536,11 +536,19 @@ class Changed(Case):
     def fake(self, body):
         super().fake("os.chdir(os.environ['FAKE_REPO'])\n" + textwrap.dedent(body))
 
-    def check_changed(self, r, reason, out=None):
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertEqual(self.last(r), f"gemini: changed files - {reason}")
+    def check_changed(self, r, reason, out=None, last="gemini: ok, 0 findings, ", status="ok"):
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lines = r.stdout.strip().splitlines()
+        self.assertEqual(lines[0], f"gemini: files changed during the review - {reason}")
+        self.assertTrue(lines[-1].startswith(last), lines)
         rec = self.record(out)
-        self.assertEqual((rec["status"], rec["reason"], rec["findings"]), ("changed files", reason, []))
+        self.assertEqual((rec["status"], rec["changed"]), (status, reason.split(", ")))
+
+    def test_6_findings_survive_a_change_by_another_session(self):
+        found = [{"claim": "c", "where": "a.txt:1", "check": "cat a.txt"}]
+        self.fake(f"open('new.txt', 'w').write('x'); print({ok_answer(found)!r})")
+        self.check_changed(self.run_script("--range", "HEAD~1..HEAD"), "new.txt", last="gemini: ok, 1 findings, ")
+        self.assertEqual(self.record(None)["findings"], found)
 
     def test_6_tracked_edit(self):
         self.fake(f"open('a.txt', 'a').write('evil\\n'); print({ok_answer([])!r})")
@@ -580,7 +588,8 @@ class Changed(Case):
 
     def test_6_change_with_error_still_reported(self):
         self.fake("open('new.txt', 'w').write('x'); sys.exit(1)")
-        self.check_changed(self.run_script("--range", "HEAD~1..HEAD"), "new.txt")
+        self.check_changed(self.run_script("--range", "HEAD~1..HEAD"), "new.txt", last="gemini: unreachable - ",
+                           status="unreachable")
 
     def test_6_reason_has_at_most_10_paths(self):
         self.fake(f"""
@@ -589,16 +598,16 @@ class Changed(Case):
             print({ok_answer([])!r})
         """)
         r = self.run_script("--range", "HEAD~1..HEAD")
-        self.assertEqual(r.returncode, 1)
-        paths = self.last(r).split(" - ", 1)[1].split(", ")
+        self.assertEqual(r.returncode, 0)
+        paths = r.stdout.splitlines()[0].split(" - ", 1)[1].split(", ")
         self.assertEqual(len(paths), 10)
 
     def test_6_newline_in_path_stays_on_one_line(self):
         self.fake(f"open('x\\ny.txt', 'w').write('x'); print({ok_answer([])!r})")
         r = self.run_script("--range", "HEAD~1..HEAD")
-        self.assertEqual(r.returncode, 1)
-        self.assertTrue(r.stdout.strip().splitlines()[-1].startswith("gemini: changed files - "))
-        self.assertEqual(len(r.stdout.strip().splitlines()), 1)
+        self.assertEqual(r.returncode, 0)
+        self.assertTrue(r.stdout.startswith("gemini: files changed during the review - "))
+        self.assertEqual(len(r.stdout.strip().splitlines()), 2)
 
     def test_7_path_outside_repo_no_git(self):
         plain = self.tmp / "plain"

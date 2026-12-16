@@ -8,8 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXCLUDE: tuple[str, ...] = (".gostack/", "tests/fixtures/", "tests/go-bypass/fixtures/notes/",
-                            "tests/go-bypass/fixtures/scores/")
+EXCLUDE: tuple[str, ...] = (".gostack/", "tests/fixtures/", "tests/bench/tasks/")
 DIRECTIVE = re.compile(r"#\s*(noqa|type:|pragma:|pylint:|fmt:)")
 
 

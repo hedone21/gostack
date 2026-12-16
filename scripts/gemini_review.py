@@ -275,9 +275,13 @@ def main(argv=None):
     cwd = os.getcwd()
     out = Path(a.out).absolute()
 
+    diff = []
+
     def finish(status, reason, findings=(), conv="", code=0):
         write_out(out, {"status": status, "reason": reason, "model": MODEL, "conversation_id": conv,
-                        "findings": list(findings)})
+                        "changed": diff, "findings": list(findings)})
+        if diff:
+            print(f"gemini: files changed during the review - {one_line(', '.join(diff))}")
         if status == "ok":
             print(f"gemini: ok, {len(findings)} findings, {out}")
         else:
@@ -326,9 +330,7 @@ def main(argv=None):
         after = snapshot(cwd, paths)
     finally:
         shutil.rmtree(w, ignore_errors=True)
-    diff = changed(before, after, cwd)
-    if diff:
-        return finish("changed files", ", ".join(diff[:10]), code=1)
+    diff = changed(before, after, cwd)[:10]
     if status != "ok":
         return finish("unreachable", text)
     try:

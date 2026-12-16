@@ -10,10 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 TOKEN_KEYS = ("input", "cache_write_5m", "cache_write_1h", "cache_read", "output")
-GOSTACK_ROLES = ("gostack:designer", "gostack:implementer", "gostack:experimenter",
-                 "gostack:analyst", "gostack:reviewer", "gostack:aggregator")
 HINT = "(pass a session id or a .jsonl path)"
-NA_LINE = re.compile(r"^(?:\s|[-*+>`]|\d+[.)]|\[[ xX]\])*(n/a:\s*(?!<)\S.*)$", re.I)
 
 
 class AuditError(Exception):
@@ -34,7 +31,6 @@ class Audit:
     tokens: dict
     agents: Counter
     cost: dict | None
-    skipped: list = field(default_factory=list)
     reviews: list = field(default_factory=list)
 
 
@@ -181,47 +177,6 @@ def subagents(main):
     return out
 
 
-def _strings(x):
-    if isinstance(x, str):
-        yield x
-    elif isinstance(x, dict):
-        for v in x.values():
-            yield from _strings(v)
-    elif isinstance(x, list):
-        for v in x:
-            yield from _strings(v)
-
-
-def _is_todo_tool(name):
-    return "todo" in name.lower() or name in ("TaskCreate", "TaskUpdate")
-
-
-def skipped_steps(records):
-    out = []
-    for rec in records:
-        if rec.get("type") != "assistant":
-            continue
-        content = _msg(rec).get("content")
-        if not isinstance(content, list):
-            continue
-        texts = []
-        for b in content:
-            if not isinstance(b, dict):
-                continue
-            if b.get("type") == "text":
-                texts.append(str(b.get("text") or ""))
-            elif b.get("type") == "tool_use" and _is_todo_tool(str(b.get("name") or "")):
-                texts.extend(_strings(b.get("input")))
-        for t in texts:
-            for line in t.splitlines():
-                mt = NA_LINE.match(line)
-                if mt:
-                    s = mt.group(1).strip().rstrip("`").strip()[:100]
-                    if s not in out:
-                        out.append(s)
-    return out
-
-
 def verdicts(records):
     order, texts, stops = [], {}, {}
     for rec in records:
@@ -302,7 +257,7 @@ def collect(main):
                 prompt = prompt[:57] + "..."
             break
     sid = next((str(r["sessionId"]) for r in recs if r.get("sessionId")), main.stem)
-    return Audit(sid, _started(recs), prompt, acc, agents, session_cost(recs), skipped_steps(recs), reviews)
+    return Audit(sid, _started(recs), prompt, acc, agents, session_cost(recs), reviews)
 
 
 def _num(v):
@@ -343,10 +298,10 @@ def render(a):
 
     if "main" in roles:
         rows.append(row("main"))
-    rows += [row(r) for r in GOSTACK_ROLES if r in roles]
-    others = sorted((r for r in roles if r != "main" and r not in GOSTACK_ROLES), key=lambda r: -tot(r))
-    rows += [row(r) for r in others[:3]]
-    rest = others[3:]
+    others = sorted((r for r in roles if r != "main"), key=lambda r: (not r.startswith("gostack:"), -tot(r)))
+    keep = sum(r.startswith("gostack:") for r in others) + 3
+    rows += [row(r) for r in others[:keep]]
+    rest = others[keep:]
     if rest:
         ms = sorted({_short(m) for r in rest for m in roles[r]})
         rows.append((f"other ({len(rest)} types)", str(sum(a.agents[r] for r in rest)), ",".join(ms),
@@ -380,13 +335,6 @@ def render(a):
             line += " (partial: session continued after it was recorded)"
         lines.append(line)
     lines.append("")
-    if not a.skipped:
-        lines.append("skipped steps (n/a): none")
-    else:
-        lines.append("skipped steps (n/a):")
-        lines += [f"  {s}" for s in a.skipped[:3]]
-        if len(a.skipped) > 3:
-            lines.append(f"  +{len(a.skipped) - 3} more")
     if not a.reviews:
         lines.append("reviews: none")
     else:

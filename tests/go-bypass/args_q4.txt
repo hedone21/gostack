@@ -1,1 +1,0 @@
-gostack에서 reviewer 모델은 왜 opus야?

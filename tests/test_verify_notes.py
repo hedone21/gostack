@@ -613,13 +613,6 @@ class SkillTests(Base):
         self.assertTrue(self.read("log.tsv").endswith("2026-12-02\tphone\tOLD1 -> NEW1\tadb -s NEW1 get-state -> device\n"))
         self.assert_pass(lint(self.dir))
 
-    def test_go_skill_adds_the_index_only_for_steps_that_run_checks(self):
-        text = (ROOT / "skills" / "go" / "SKILL.md").read_text()
-        para = next(x for x in text.split("\n\n") if ".gostack/verify/index.md" in x)
-        self.assertLess(para.index("runs checks"), para.index(".gostack/verify/index.md"))
-        self.assertIn("`Read:`", para)
-        self.assertIn("gostack:verify-notes", text)
-
     def test_skill_states_the_lint_caps(self):
         _front, body = self.body()
         src = (ROOT / "scripts" / "verify_notes.py").read_text()
