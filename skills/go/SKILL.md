@@ -39,7 +39,7 @@ Then make the work yourself:
 - Code: failing test, smallest change, nearby tests, commit. With a reference program, save its outputs for fixed inputs first and test against them. If the change touches concurrency, numerical accuracy, security, data deletion, or a public API, read `${CLAUDE_PLUGIN_ROOT}/skills/go/risk.md` first.
 - Refactor: before the change, write a check that fails if the behavior changes, pass it on the old code, and prove that it can fail. Keep it green at each step.
 - Cause unknown: reproduce, list the hypotheses, and run first the cheap check that rules out the most. The cause is found when evidence shows the mechanism, not when a fix helps.
-- Experiment or measurement: the `gostack:experiment` skill.
+- Experiment (a score, a benchmark, or a comparison of variants), also as one part of a code task: call the `gostack:experiment` skill before any full run.
 - Question: read the sources yourself. Use parallel workers only for three or more separate sources or subtopics that are each long to read. Each claim needs a link or `file:line`. Check a claim about behavior against the code or a run, not only against a document.
 - Document: each number, figure, and claim comes from its source by a script or a quote, not from memory. Report a mismatch between sources. Leave out a claim with no source, and say so. For slides, HTML, or another file that people look at, read `${CLAUDE_PLUGIN_ROOT}/skills/go/visual.md` first.
 

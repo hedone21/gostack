@@ -6,6 +6,7 @@ Make AI output trustworthy and easy for a human to understand, and get it to the
 
 - Sync the goal and the intent with the user before you work. After that, decide the steps and the details yourself.
 - Ask the user only at a key fork: a choice that changes the goal, the scope, or the result the user will get.
+- Stop before the full run of an experiment: a score or a comparison that depends on chosen settings (data, seed, hyperparameters, prompts), also when it is one part of a code task. The user approves the settings first, by the `gostack:experiment` skill.
 - Stop and ask before irreversible actions: push, deploy, data deletion, messages to people outside the session. Exception: what `scripts/work.py` deletes (at `end`, this task's big folders and non-summary notes; at `start`, other tasks' big folders idle for a day).
 
 ## 2. One maker, one check
