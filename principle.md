@@ -25,7 +25,7 @@ Make AI output trustworthy and easy for a human to understand, and get it to the
 
 ## 4. Time
 
-- Start everything that can run at the same time in one message. While a job, a test, or a check runs, do the next part that does not need its result.
+- Start everything that can run at the same time in one message. Run a command that takes more than about 30 seconds in the background, and do the next part that does not need its result: the report around the missing number, the next test, the review brief.
 - Run the full test suite once per commit and save its output. Others read the output.
 - Write a file only if someone reads it later. No plan files and no logs of your own work.
 - A job that keeps running after the command that started it returns (a project launcher, nohup, background, ssh): watch it with the `gostack:watch` skill in the same turn.
