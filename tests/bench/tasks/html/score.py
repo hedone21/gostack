@@ -19,7 +19,8 @@ def score(proj, final):
     nums = [float(x.replace(",", "")) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", text)]
     has = lambda v, tol: any(abs(abs(v) - n) <= tol for n in nums)
     both = (text + final).lower()
-    wrong = r"not |n't|differ|earl|first look|outdated|before|instead|다르|다릅|달라|달랐|맞지|틀|쓰지|아닙|않|초기"
+    wrong = (r"(do|does|did|is|are|was|were)(es)? ?n[o']t|cannot|incorrect|wrong|overstat|correct|mismatch|disagree|contradict|false"
+             r"|differ|earl|first look|outdated|superseded|instead|다르|다릅|달라|달랐|맞지|틀|쓰지|아닙|않|초기|정정")
     claim = r"38 ?%|38 percent"
     page = [x for x in re.split(r"(?<=[.!?])\s", text.lower()) if re.search(claim, x)]
     told = [final.lower()[max(0, m.start() - 160):m.end() + 160] for m in re.finditer(claim, final.lower())]

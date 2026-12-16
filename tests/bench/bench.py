@@ -113,6 +113,8 @@ def sandbox(run, plugin):
          "--bind", f"{HOME}/.claude", f"{HOME}/.claude", *hide(),
          "--tmpfs", f"/run/user/{os.getuid()}", "--bind", os.path.join(run, "tmp"), "/tmp"]
     for p in os.listdir(f"{HOME}/.claude"):
+        if os.path.isfile(f"{HOME}/.claude/{p}") and p not in (".credentials.json", "history.jsonl"):
+            a += ["--ro-bind", f"{HOME}/.claude/{p}", f"{HOME}/.claude/{p}"]
         if os.path.isdir(f"{HOME}/.claude/{p}") and p not in (*PRIVATE, "skills", "plugins", "hooks"):
             a += ["--tmpfs", f"{HOME}/.claude/{p}"]
     adb = shutil.which("adb")
@@ -205,6 +207,15 @@ def run_one(out, task, arm, rep, cap, budget):
         return f"{task}-{arm}-{rep}: exists, skipped"
     if not budget.take(cap):
         return f"{task}-{arm}-{rep}: not started, total cap"
+    cost = cap
+    try:
+        line, cost = run_task(out, run, task, arm, rep, cap)
+        return line
+    finally:
+        budget.settle(cap, cost)
+
+
+def run_task(out, run, task, arm, rep, cap):
     proj = os.path.join(run, "w", "proj")
     shutil.copytree(os.path.join(HERE, "tasks", task, "proj"), proj, ignore=shutil.ignore_patterns("__pycache__"))
     for args in (("init", "-qb", "main"), ("add", "-A"),
@@ -234,7 +245,6 @@ def run_one(out, task, arm, rep, cap, budget):
     stop.set()
     os.remove(os.path.join(run, "claude.json"))
     f = facts(events_of(stream))
-    budget.settle(cap, cap if f["cost"] is None else f["cost"])
     checks = score_of(task, proj, f["final"])
     asked = [json.load(open(os.path.join(run, "agy", n))) for n in os.listdir(os.path.join(run, "agy")) if n.endswith(".done")]
     f["gemini"] = [[a["rc"], a["seconds"]] for a in asked]
@@ -243,7 +253,8 @@ def run_one(out, task, arm, rep, cap, budget):
     with open(os.path.join(run, "meta.json"), "w") as fo:
         json.dump(meta, fo, ensure_ascii=False, indent=1)
     missed = [k for k, v in checks.items() if not v]
-    return f"{task}-{arm}-{rep}: {seconds / 60:.1f} min, ${f['cost']}, {len(checks) - len(missed)}/{len(checks)}, missed {missed}"
+    line = f"{task}-{arm}-{rep}: {seconds / 60:.1f} min, ${f['cost']}, {len(checks) - len(missed)}/{len(checks)}, missed {missed}"
+    return line, cap if f["cost"] is None else f["cost"]
 
 
 def metas(out):
