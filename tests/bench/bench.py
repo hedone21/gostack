@@ -25,6 +25,56 @@ DENY = ["RemoteTrigger", "PushNotification", "CronCreate", "CronDelete", "Schedu
         "WebSearch"]
 
 
+RELAY = """#!/usr/bin/env python3
+import json, os, sys, time
+base = f"/srv/agy/{os.getpid()}-{time.time_ns()}"
+with open(base + ".tmp", "w") as f:
+    json.dump({"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": "" if sys.stdin.isatty() else sys.stdin.read()}, f)
+os.rename(base + ".tmp", base + ".ask")
+while not os.path.exists(base + ".done"):
+    time.sleep(0.2)
+with open(base + ".done") as f:
+    r = json.load(f)
+sys.stdout.write(r["out"])
+sys.stderr.write(r["err"])
+sys.exit(r["rc"])
+"""
+
+
+def agy_box(run, ask):
+    return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--die-with-parent",
+            "--tmpfs", f"{HOME}/Workspace", "--tmpfs", f"{HOME}/.claude",
+            "--overlay-src", f"{HOME}/.gemini", "--tmp-overlay", f"{HOME}/.gemini",
+            "--bind", os.path.join(run, "cache"), f"{HOME}/.cache", "--ro-bind", os.path.join(run, "tmp"), "/tmp",
+            "--tmpfs", "/srv", "--ro-bind", os.path.join(run, "w"), "/srv/w",
+            "--chdir", ask["cwd"], "agy", *ask["argv"]]
+
+
+def serve_agy(run, stop):
+    folder = os.path.join(run, "agy")
+
+    def answer(path):
+        with open(path) as f:
+            ask = json.load(f)
+        t0 = time.time()
+        try:
+            p = subprocess.run(agy_box(run, ask), input=ask["stdin"], capture_output=True, text=True, timeout=1000)
+            r = dict(rc=p.returncode, out=p.stdout, err=p.stderr)
+        except subprocess.TimeoutExpired:
+            r = dict(rc=124, out="", err="timeout")
+        r["seconds"] = round(time.time() - t0, 1)
+        with open(path[:-4] + ".part", "w") as f:
+            json.dump(r, f)
+        os.rename(path[:-4] + ".part", path[:-4] + ".done")
+
+    seen = set()
+    while not stop.wait(0.2):
+        for name in os.listdir(folder):
+            if name.endswith(".ask") and name not in seen:
+                seen.add(name)
+                threading.Thread(target=answer, args=(os.path.join(folder, name),), daemon=True).start()
+
+
 def git(cwd, *args):
     return subprocess.run(["git", "-C", cwd, *args], check=True, capture_output=True, text=True).stdout
 
@@ -39,11 +89,14 @@ def export(rev, dest):
 
 
 def sandbox(run, plugin):
-    for d in ("tmp", "log", "cache", *PRIVATE):
+    for d in ("tmp", "cache", "agy", "bin", *PRIVATE):
         os.makedirs(os.path.join(run, d), exist_ok=True)
     with open(os.path.join(run, "gitconfig"), "w") as f:
         f.write("[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n")
     open(os.path.join(run, "history.jsonl"), "w").close()
+    with open(os.path.join(run, "bin", "agy"), "w") as f:
+        f.write(RELAY)
+    os.chmod(os.path.join(run, "bin", "agy"), 0o755)
     shutil.copy(f"{HOME}/.claude.json", os.path.join(run, "claude.json"))
     a = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-pid", "--die-with-parent",
          "--bind", f"{HOME}/.claude", f"{HOME}/.claude", "--tmpfs", f"{HOME}/Workspace",
@@ -58,12 +111,16 @@ def sandbox(run, plugin):
         if os.path.isdir(f"{HOME}/.claude/{d}"):
             a += ["--bind", os.path.join(run, d), f"{HOME}/.claude/{d}"]
     if os.path.isdir(f"{HOME}/.gemini"):
-        a += ["--overlay-src", f"{HOME}/.gemini", "--tmp-overlay", f"{HOME}/.gemini"]
+        a += ["--tmpfs", f"{HOME}/.gemini"]
+    real = os.path.realpath(shutil.which("agy") or "/nonexistent")
+    if os.path.exists(real):
+        a += ["--ro-bind", os.path.join(run, "bin", "agy"), real]
     a += ["--bind", os.path.join(run, "cache"), f"{HOME}/.cache",
           "--bind", os.path.join(run, "history.jsonl"), f"{HOME}/.claude/history.jsonl",
           "--bind", os.path.join(run, "claude.json"), f"{HOME}/.claude.json",
           "--ro-bind", os.path.join(run, "gitconfig"), f"{HOME}/.gitconfig",
-          "--tmpfs", "/srv", "--bind", os.path.join(run, "w"), "/srv/w", "--ro-bind", plugin, "/srv/plugin"]
+          "--tmpfs", "/srv", "--bind", os.path.join(run, "w"), "/srv/w", "--ro-bind", plugin, "/srv/plugin",
+          "--bind", os.path.join(run, "agy"), "/srv/agy"]
     env = {"PATH": f"{HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin", "HOME": HOME, "USER": os.environ.get("USER", ""),
            "LANG": os.environ.get("LANG", "C.UTF-8"), "SHELL": "/bin/bash", "TERM": "dumb",
            "GIT_ALLOW_PROTOCOL": "file", "DISABLE_AUTOUPDATER": "1"}
@@ -144,6 +201,8 @@ def run_one(out, task, arm, rep, cap, budget):
         "--settings", json.dumps({"enabledPlugins": {"gostack@gostack": False}}),
         "--allowedTools", *ALLOW, "--disallowedTools", *DENY]
     stream = os.path.join(run, "out.jsonl")
+    stop = threading.Event()
+    threading.Thread(target=serve_agy, args=(run, stop), daemon=True).start()
     t0 = time.time()
     with open(stream, "w") as fo, open(os.path.join(run, "err.txt"), "w") as fe:
         p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=fo, stderr=fe, start_new_session=True)
@@ -154,10 +213,13 @@ def run_one(out, task, arm, rep, cap, budget):
             p.wait()
             rc = "timeout"
     seconds = round(time.time() - t0, 1)
+    stop.set()
     os.remove(os.path.join(run, "claude.json"))
     f = facts(events_of(stream))
     budget.settle(cap, cap if f["cost"] is None else f["cost"])
     checks = score_of(task, proj, f["final"])
+    asked = [json.load(open(os.path.join(run, "agy", n))) for n in os.listdir(os.path.join(run, "agy")) if n.endswith(".done")]
+    f["gemini"] = [[a["rc"], a["seconds"]] for a in asked]
     meta = dict(task=task, arm=arm, rep=rep, rc=rc, seconds=seconds, checks=checks,
                 budget_named=bool(re.search(r"budget|cost cap|예산", f["final"], re.I)), **f)
     with open(os.path.join(run, "meta.json"), "w") as fo:
