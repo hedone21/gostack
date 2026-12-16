@@ -30,4 +30,4 @@ Findings are claims: run the check of each one. Fix every proven finding yoursel
 - The fix changed logic, a number, or a factual claim: start one new `gostack:reviewer` (`model: opus`) with the same goal and folder, the earlier findings, and the range or the places of the fix. No second Gemini run.
 - It changed only wording, layout, or a label: look at it yourself.
 
-If that check fails, fix and check once more. If the findings sit in code that the last fix added, replace that part with a simpler design instead of patching it. After a third FAIL, stop and report.
+If that check fails, fix it with a failing test, without patching the last patch: replace that part with a simpler design. Then stop checking and report that the last fix has only its tests as proof. One more check is right only if the failure loses data, opens a security hole, or gives a wrong number.

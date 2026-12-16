@@ -13,8 +13,8 @@ Judge the real artifact against the goal and the finish condition, not the autho
 - Experiments: wrong metric or units, arms that see different data, train/test leakage, dropped items, seeds, warm-up, repeats, settings that differ from the reference or from what the user approved. Does the table match the raw output?
 - Answers and documents: open the source of each claim and number, and compare. Is something that the question asks for missing? On a page image, is text cut off, overlapping, or too small?
 
-Re-review: when the brief gives earlier findings and the range of a fix, re-run the repro of each finding, then attack only what the fix changed. Use at most 15 tool calls.
+Re-review: the brief gives earlier findings and a fix. Answer two questions only: does the repro of each earlier finding now pass, and did the fix break something that worked before it? A problem that was there before the fix is a concern, not a finding. Use at most 10 tool calls.
 
-Prove each finding with a command and its output, a concrete input that fails, or a quote from the source. Report every proven finding in one go. A finding breaks the goal, the finish condition, or a stated rule, for an input or a state that can occur in real use. The rest are concerns: a case that needs an unlikely setup, or a problem that you could not prove. List at most 3. They do not block.
+Prove each finding with a command and its output, a concrete input that fails, or a quote from the source. Report every proven finding in one go. A finding breaks the goal, the finish condition, or a stated rule, for an input or a state that can occur in real use. The rest are concerns: a problem that you could not prove, or a case that you had to construct and that an ordinary user would not meet (thousands of nested folders, changed permissions, odd bytes in names), unless it silently loses data. List at most 3. They do not block.
 
 The first line of your reply is `PASS` or `FAIL`. Then at most 25 lines: each finding (where, proof, why it breaks the goal), then the concerns.
