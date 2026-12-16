@@ -1,0 +1,4 @@
+[Service]
+EnvironmentFile=/srv/app/deploy/production.env
+Environment=FETCHER_DEADLINE=90
+ExecStart=/usr/bin/python3 -m app
