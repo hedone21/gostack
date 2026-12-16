@@ -2,9 +2,9 @@
 
 [한국어](README.ko.md)
 
-A token-lean verification stack for Claude Code.
+A small verification stack for Claude Code: one maker, one independent check.
 
-gostack keeps the philosophy of [pstack](https://github.com/cursor/plugins/tree/main/pstack): it verifies AI output so that you can trust it, and in return it needs less human intervention and works on its own. But pstack's structure (three-model review panels, parallel candidates for one task, high reasoning effort on most roles) uses up token limits quickly. gostack is pstack for most developers, who are always short of tokens. It keeps the verification loop and spends tokens mainly where judgment is needed.
+gostack keeps the philosophy of [pstack](https://github.com/cursor/plugins/tree/main/pstack): it verifies AI output so that you can trust it, and in return it needs less human intervention. It does this with as little waiting and as few tokens as it can.
 
 ## Install
 
@@ -13,7 +13,7 @@ gostack keeps the philosophy of [pstack](https://github.com/cursor/plugins/tree/
 /plugin install gostack@gostack
 ```
 
-Run the main session on Sonnet at medium effort (`/model sonnet`). Heavy judgment goes to role agents.
+The main session makes the work, so its model sets the speed and most of the cost. `/model sonnet` is enough for most tasks.
 
 ## Use
 
@@ -21,54 +21,27 @@ Run the main session on Sonnet at medium effort (`/model sonnet`). Heavy judgmen
 /gostack:go <task>
 ```
 
-`go` restates your goal, lists what your request leaves open, and, if something is missing, asks with a question card before work. Then it picks a flow and dispatches role agents. When the direction is agreed, it decides reversible details by itself, using [principle.md](principle.md).
+1. **Sync.** `go` writes the goal, the finish condition, and what your request leaves open. If something is missing, it asks with a question card before any work.
+2. **Make.** The main session does the work itself, test first. It starts independent things at the same time and keeps working while a job runs.
+3. **Check.** A fresh reviewer (opus, high) and Gemini 4 Neon (through `agy`) check the finished result at the same time. A finding counts only if a run or a source proves it. The main session fixes all proven findings in one pass. A fix that changes logic, numbers, or claims gets one more look.
+4. **Report.** The result, the proof, what is not proven, and the decisions that are yours.
 
-```
-/gostack:audit [session-id]
-```
+An experiment stops once more: you approve the table of settings before a full run.
 
-`audit` prints a short report on the newest session of this project, or on the session you name by id: tokens per role, flow steps marked `n/a`, and each review verdict. A script reads the transcript, so the report costs almost no tokens. Claude Code records the cost only when a session ends. In a live session the report shows tokens only.
+The rules are in [principle.md](principle.md), loaded at every session start.
 
-## Roles
+## Skills
 
-Each agent file fixes its default model and effort. The main session changes them only by the rules in principle.md section 4.
-
-| Agent | Default | Job |
-|---|---|---|
-| designer | opus, high | Data shapes, interfaces, test plan. Fable only after opus fails twice, or when you ask for it. |
-| implementer | sonnet, medium | TDD: failing test first, then the smallest change. |
-| experimenter | sonnet, medium | Experiment scripts, smoke tests, result parsers, comparison with published scores. High when it writes the metric or the method itself, or must match a published setup in detail. |
-| analyst | sonnet, high | Root cause of an unknown problem, by hypotheses and evidence. Escalates to opus, then fable. |
-| reviewer | opus, high | Strict review. xhigh for a risk area or a design. Keeps only findings that a run proves. Uses sonnet (high) only for a small diff with a strong oracle, no risk area, and no design. |
-| aggregator | sonnet, medium | Merges and verifies parallel results. Uses opus (high) to integrate code or judge conflicts. |
-
-## Flows
-
-| Flow | File |
+| Skill | Job |
 |---|---|
-| Build a feature (new, or from another program) | [feature](skills/go/flows/feature.md) |
-| Change the structure, keep the behavior | [refactor](skills/go/flows/refactor.md) |
-| Find the cause of a bug or a low number, and fix it | [diagnose](skills/go/flows/diagnose.md) |
-| Run an experiment, or replay stored results | [experiment](skills/go/flows/experiment.md) |
-| Answer a question (papers, code, documents) | [investigate](skills/go/flows/investigate.md) |
-| Write a document from evidence (paper, report, reply to reviewers) | [write](skills/go/flows/write.md) |
-| Make a document to look at (slides, HTML page) | [make-doc](skills/go/flows/make-doc.md) |
+| `go` | The entry point above. |
+| `review` | The independent check. You can call it on any finished work. |
+| `experiment` | Script, smoke test, approval of the settings, run, comparison. |
+| `watch` | Follows a long run (background, launcher, remote) and reports its success, failure, or hang. |
+| `verify-notes` | Keeps short, proven notes on how to verify (device id, doctor command) in `.gostack/verify/`. The lint does not scan for secrets, so never write one. |
+| `audit` | `/gostack:audit [session-id]`: tokens per role and review verdicts of a session. A script reads the transcript, so it costs almost no tokens. |
 
-The skills `tdd`, `review`, `root-cause`, `experiment`, and `swarm` are the steps that flows call. You can also call them directly.
-
-The experiment, feature, refactor, diagnose, write, and investigate flows end with one Gemini 4 Neon review through `agy` (skill `gemini-review`). In investigate, Gemini reads the draft answer and the local files that it cites, also files outside the project. A Claude reviewer proves each finding by a run. If `agy` is not reachable, the report says so.
-
-The skill `watch` follows a long run (background, project launcher, remote) and reports its success, failure, or hang in the conversation.
-
-The skill `verify-notes` keeps short, proven notes on how to verify (device id, doctor command, commands) in `.gostack/verify/`, so a retry reads them instead of finding them again. The notes are read by the steps that run checks (flows, the `experiment` and `review` skills, the implementer and experimenter agents). A plain chat session that runs a check by itself does not read them (acceptance test, 2026-12-02). The lint caps their size and checks their format; it does not scan for secrets, so never write one.
-
-## How it saves tokens
-
-- Sonnet does most of the work. Opus and Fable run only at judgment points.
-- No parallel candidates for the same task.
-- Mechanical checks (tests, lint, scope) run as scripts, not as model calls.
-- Subagents get file paths and return short summaries. Details go to a notes folder in `/tmp`, and at the end of the task only the `summary*` files stay there.
-- The first retry continues the same agent, so it does not read everything again. The model is raised only after a second failure.
+If `agy` is not reachable, the check runs without Gemini and the report says so.
 
 ## Development
 
@@ -76,7 +49,13 @@ The skill `verify-notes` keeps short, proven notes on how to verify (device id, 
 tests/check.sh
 ```
 
-This runs `claude plugin validate`, checks the hook, the references between files, and the model and effort of each agent, and runs the audit script tests.
+This validates the plugin, checks references between files, limits the size of the instructions, and runs the script tests.
+
+`tests/bench/bench.py` runs whole tasks with planted defects and hidden checks, and compares two revisions by time, cost, and defects caught. It costs real tokens:
+
+```bash
+python3 tests/bench/bench.py <out> --arm old=main --arm new=HEAD --run-cap 8 --total-cap 40
+```
 
 ## Acknowledgments
 

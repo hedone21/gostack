@@ -2,9 +2,9 @@
 
 [English](README.md)
 
-토큰을 적게 쓰는 Claude Code용 검증 stack입니다.
+Claude Code용 작은 검증 stack입니다. 한 세션이 만들고, 독립된 검토자가 한 번 검토합니다.
 
-gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철학을 잇습니다. AI 결과물을 믿을 수 있도록 검증하는 대신, 사람의 개입을 줄이고 자율적으로 작업을 수행합니다. 하지만 pstack의 구조(3-모델 검토 panel, 같은 일의 병렬 후보, 대부분 역할의 높은 reasoning effort)는 토큰 한도를 빠르게 소진합니다. gostack은 토큰이 늘 부족한 대부분의 개발자를 위한 pstack입니다. 검증 루프는 유지하고, 판단이 필요한 곳 위주로 토큰을 사용합니다.
+gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철학을 잇습니다. AI 결과물을 믿을 수 있도록 검증하고, 그 대신 사람의 개입을 줄입니다. 이 일을 되도록 짧은 대기 시간과 적은 토큰으로 합니다.
 
 ## 설치
 
@@ -13,7 +13,7 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 /plugin install gostack@gostack
 ```
 
-주 세션은 Sonnet, medium effort로 실행합니다(`/model sonnet`). 무거운 판단은 역할 에이전트가 합니다.
+주 세션이 일을 직접 합니다. 그래서 주 세션의 모델이 속도와 비용 대부분을 정합니다. 대부분의 작업은 `/model sonnet`으로 충분합니다.
 
 ## 사용
 
@@ -21,57 +21,40 @@ gostack은 [pstack](https://github.com/cursor/plugins/tree/main/pstack)의 철�
 /gostack:go <작업>
 ```
 
-`go`는 목표를 다시 말하고, 요청에 빠진 의도가 있으면 작업 전에 질문 카드로 묻습니다. 그다음 흐름을 고르고 역할 에이전트를 보냅니다. 방향이 합의되면 되돌릴 수 있는 세부 사항은 [principle.md](principle.md)에 따라 스스로 정합니다.
+1. **의도 맞추기.** 목표, 끝나는 조건, 요청에 빠진 것을 적습니다. 빠진 것이 있으면 일을 시작하기 전에 질문 카드로 묻습니다.
+2. **만들기.** 주 세션이 테스트부터 쓰고 직접 만듭니다. 서로 상관없는 일은 동시에 시작하고, 작업이 도는 동안 다른 일을 합니다.
+3. **검토.** 새 검토자(opus, high)와 Gemini 4 Neon(`agy` 사용)이 끝난 결과를 동시에 검토합니다. 실행이나 출처로 증명된 지적만 인정합니다. 주 세션이 증명된 지적을 한 번에 모두 고칩니다. 로직, 수치, 주장이 바뀐 수정은 한 번 더 검토받습니다.
+4. **보고.** 결과, 증거, 증명하지 못한 것, 사용자가 정할 것을 알립니다.
 
-```
-/gostack:audit [세션 id]
-```
+실험은 한 번 더 멈춥니다. 본 실행 전에 설정 표를 사용자가 승인합니다.
 
-`audit`는 이 프로젝트의 가장 최근 세션(또는 id로 지정한 세션)에 대해 짧은 보고를 출력합니다: 역할별 토큰, `n/a`로 표시한 흐름 단계, 리뷰 판정. 스크립트가 transcript를 읽으므로 토큰을 거의 쓰지 않습니다. Claude Code는 세션이 끝날 때만 비용을 기록합니다. 진행 중인 세션에서는 토큰만 나옵니다.
+규칙은 [principle.md](principle.md)에 있고, 세션을 시작할 때마다 읽힙니다.
 
-## 역할
+## Skill
 
-| 에이전트 | 기본값 | 하는 일 |
-|---|---|---|
-| designer (설계자) | opus, high | 데이터 구조, 인터페이스, 테스트 계획. fable은 opus가 두 번 실패하거나 사용자가 요청할 때만. |
-| implementer (구현자) | sonnet, medium | TDD: 실패하는 테스트 먼저, 그다음 최소 변경. |
-| experimenter (실험가) | sonnet, medium | 실험 스크립트, smoke 테스트, 결과 parser, 공개 점수와 비교. 지표나 방법을 직접 구현하거나 공개 설정을 세부까지 맞춰야 하면 high. |
-| analyst (분석가) | sonnet, high | 원인 모르는 문제를 가설과 증거로 추적. opus, fable 순으로 올림. |
-| reviewer (검토자) | opus, high | 엄격한 검토. 위험 영역이나 설계는 xhigh. 실행으로 증명된 문제만 남김. 작은 diff에 강한 오라클이 있고, 위험 영역도 설계도 아니면 sonnet(high). |
-| aggregator (취합가) | sonnet, medium | 병렬 결과를 모아 검증. 코드 통합이나 충돌 판단은 opus(high). |
-
-## 흐름
-
-| 흐름 | 파일 |
+| Skill | 하는 일 |
 |---|---|
-| 기능 구현 (새 기능, 또는 다른 프로그램의 기능) | [feature](skills/go/flows/feature.md) |
-| 동작은 두고 구조만 변경 | [refactor](skills/go/flows/refactor.md) |
-| 버그나 낮은 수치의 원인 찾기와 수정 | [diagnose](skills/go/flows/diagnose.md) |
-| 실험 (새 run, 또는 저장된 결과의 재생) | [experiment](skills/go/flows/experiment.md) |
-| 질문에 답하기 (논문, 코드, 문서 조사) | [investigate](skills/go/flows/investigate.md) |
-| 증거로 문서 쓰기 (논문, 보고서, 심사 답변) | [write](skills/go/flows/write.md) |
-| 보여 줄 문서 만들기 (슬라이드, HTML 페이지) | [make-doc](skills/go/flows/make-doc.md) |
+| `go` | 위의 시작점. |
+| `review` | 독립 검토. 끝난 작업이면 무엇이든 직접 불러도 됩니다. |
+| `experiment` | 스크립트, smoke 테스트, 설정 승인, 실행, 비교. |
+| `watch` | 오래 도는 작업(background, launcher, 원격)을 지켜보고 성공 · 실패 · 멈춤을 알립니다. |
+| `verify-notes` | 실행으로 확인한 검증 방법(기기 id, doctor 명령)을 `.gostack/verify/`에 짧게 남깁니다. lint는 비밀값을 검사하지 않으므로, 비밀값을 적지 마세요. |
+| `audit` | `/gostack:audit [세션 id]`: 세션의 역할별 토큰과 검토 판정. 스크립트가 기록을 읽으므로 토큰을 거의 쓰지 않습니다. |
 
-`tdd`, `review`, `root-cause`, `experiment`, `swarm` skill은 흐름이 부르는 단계입니다. 직접 불러도 됩니다.
-
-experiment · feature · refactor · diagnose · write · investigate 흐름은 마지막에 `agy`로 Gemini 4 Neon 검토를 한 번 합니다(`gemini-review` skill). investigate에서는 Gemini가 답변 초안과 그 답변이 인용한 로컬 파일(프로젝트 밖 파일 포함)을 읽습니다. Claude 검토자가 각 지적을 실행으로 증명합니다. `agy`에 닿지 못하면 보고에 그렇게 적습니다.
-
-`watch` skill은 오래 도는 작업(background, 프로젝트 launcher, 원격)을 지켜보고, 성공 · 실패 · 멈춤을 대화에 알립니다.
-
-`verify-notes` skill은 검증 방법(기기 id, doctor 명령, 실행 명령)에 대해 실행으로 확인한 짧은 메모를 `.gostack/verify/`에 남깁니다. 그래서 재시도할 때 다시 찾지 않고 메모를 읽습니다. 메모는 검증을 실행하는 단계(flow, `experiment` · `review` skill, implementer · experimenter agent)가 읽습니다. 일반 대화에서 메인 세션이 직접 점검하면 읽지 않습니다(인수 시험, 2026-12-02). lint는 크기와 형식만 검사하고 비밀값은 검사하지 않으므로, 비밀값을 적지 마세요.
-
-## 토큰을 줄이는 방법
-
-- 대부분의 일은 Sonnet이 합니다. Opus와 Fable은 판단하는 지점에서만 씁니다.
-- 같은 일의 병렬 후보는 없습니다.
-- 기계적 검사(테스트, lint, 범위)는 모델이 아니라 스크립트로 합니다.
-- 하위 에이전트는 파일 경로를 받고 짧은 요약을 돌려줍니다. 자세한 내용은 `/tmp`의 notes 폴더에 쓰고, 작업이 끝나면 `summary*` 파일만 남깁니다.
-- 첫 재시도는 같은 에이전트를 이어서 씁니다. 그래서 모든 것을 다시 읽지 않습니다. 모델은 두 번째 실패 뒤에만 올립니다.
+`agy`에 닿지 못하면 Gemini 없이 검토하고, 보고에 그렇게 적습니다.
 
 ## 개발
 
 ```bash
 tests/check.sh
+```
+
+플러그인 형식, 파일 사이의 참조, 지시문의 크기를 검사하고 스크립트 테스트를 실행합니다.
+
+`tests/bench/bench.py`는 결함을 심은 과제를 처음부터 끝까지 실행하고, 두 버전의 시간 · 비용 · 잡은 결함을 비교합니다. 실제 토큰을 씁니다.
+
+```bash
+python3 tests/bench/bench.py <출력 폴더> --arm old=main --arm new=HEAD --run-cap 8 --total-cap 40
 ```
 
 ## 감사의 말

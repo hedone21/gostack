@@ -4,13 +4,13 @@
     "name": "hedone21"
   },
   "metadata": {
-    "description": "gostack: a token-lean verification stack for Claude Code"
+    "description": "gostack: a small verification stack for Claude Code"
   },
   "plugins": [
     {
       "name": "gostack",
       "source": "./",
-      "description": "A token-lean verification stack for Claude Code."
+      "description": "A small verification stack for Claude Code: one maker, one independent check."
     }
   ]
 }
