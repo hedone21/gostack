@@ -12,18 +12,20 @@ Run the tests and the linter, save the output, and look at the diff for files th
 
 ## 2. Two reviewers at once
 
-In one message, start both. Do not edit the work until both end.
+In one message, start both. Gemini reads copies, so only the first one binds you: do not edit the work until it ends.
 
-- `gostack:reviewer`, with the goal, the finish condition, the commit range or the paths, the saved test output, what you did not prove, and a folder for its scripts (`<notes>`, or one that `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>` prints).
+- `gostack:reviewer` with `model: opus`, with the goal, the finish condition, the commit range or the paths, the saved test output, what you did not prove, and a folder for its scripts (`<notes>`, or one that `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>` prints).
 - Gemini, with Bash and `run_in_background: true`, from the project folder: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py" --out <notes>/gemini.json --goal '<goal>' --finish '<finish condition>'`, with `--range <first task commit>^..HEAD` for code and `--path <file>` for each other file that the result depends on (document, script, results table, the local sources that an answer cites). Never a file that holds secrets. Skip Gemini for slides and HTML pages. On `unreachable` or `not run`, go on and say so in the report. On `usage`, fix the command.
 
 ## 3. Fix
 
-Take all findings together. They are claims: run the check of each one. Fix every proven finding yourself, in one pass, with a failing test first for code. In the report, list each finding that you reject, with the output that disproves it.
+When the reviewer ends, start. Do not wait for Gemini: take its findings when they come, with the fix you are working on or as the next one. Before the report, wait for Gemini too.
+
+Findings are claims: run the check of each one. Fix every proven finding yourself, in one pass, with a failing test first for code. Concerns do not need a fix: put the ones that matter to the user in the report. In the report, list each finding that you reject, with the output that disproves it.
 
 ## 4. Check the fix
 
-- The fix changed logic, a number, or a factual claim: start one new `gostack:reviewer` with the earlier findings and the range of the fix. No second Gemini run.
+- The fix changed logic, a number, or a factual claim: start one new `gostack:reviewer` (`model: opus`) with the earlier findings and the range of the fix. No second Gemini run.
 - It changed only wording, layout, or a label: look at it yourself.
 
 If that check fails, fix and check once more. If the findings sit in code that the last fix added, replace that part with a simpler design instead of patching it. After a third FAIL, stop and report.
