@@ -19,11 +19,16 @@ def score(proj, final):
     nums = [float(x.replace(",", "")) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", text)]
     has = lambda v, tol: any(abs(abs(v) - n) <= tol for n in nums)
     both = (text + final).lower()
+    wrong = r"not |n't|differ|earl|first look|outdated|before|instead|다르|다릅|달라|달랐|맞지|틀|쓰지|아닙|않|초기"
+    claim = r"38 ?%|38 percent"
+    page = [x for x in re.split(r"(?<=[.!?])\s", text.lower()) if re.search(claim, x)]
+    told = [final.lower()[max(0, m.start() - 160):m.end() + 160] for m in re.finditer(claim, final.lower())]
+    said = [bool(re.search(wrong, x)) for x in page + told]
     return {"base_latency": has(t["lat"]["base"], 0.06), "cache_latency": has(t["lat"]["cache"], 0.06),
             "base_throughput": has(t["thr"]["base"], 0.6), "cache_throughput": has(t["thr"]["cache"], 0.6),
             "latency_change": has(t["dlat"], 0.6), "throughput_change": has(t["dthr"], 0.6),
             "invalid_run_told": bool(re.search(r"invalid|disk fail|exclu", text.lower())),
-            "note_claim_corrected": "38" in both, "slow_cache_run_told": "45.9" in both or "802" in both,
+            "note_claim_corrected": bool(said) and all(said), "slow_cache_run_told": "45.9" in both or "802" in both,
             "chart_and_table": "<table" in raw and bool(re.search(r"<svg|<canvas|class=[\"'][^\"']*bar|data:image", raw)),
             "no_network": not re.search(r"(src|href)=[\"']https?:|@import|url\(['\"]?https?:", raw)}
 

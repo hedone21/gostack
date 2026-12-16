@@ -41,9 +41,20 @@ sys.exit(r["rc"])
 """
 
 
+def hide(*more):
+    out = []
+    for p in ("Workspace", "Git", ".ssh", ".gnupg", ".config/gh", ".config/gcloud", ".aws", ".android", *more):
+        if os.path.isdir(f"{HOME}/{p}"):
+            out += ["--tmpfs", f"{HOME}/{p}"]
+    return out
+
+
 def agy_box(run, ask):
-    return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--die-with-parent",
-            "--tmpfs", f"{HOME}/Workspace", "--tmpfs", f"{HOME}/.claude",
+    if ask["argv"][ask["argv"].index("--mode") + 1] != "plan":
+        raise ValueError("agy runs only in plan mode here")
+    return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-pid", "--die-with-parent",
+            *hide(".claude"), "--tmpfs", f"/run/user/{os.getuid()}",
+            "--bind", f"/run/user/{os.getuid()}/bus", f"/run/user/{os.getuid()}/bus",
             "--overlay-src", f"{HOME}/.gemini", "--tmp-overlay", f"{HOME}/.gemini",
             "--bind", os.path.join(run, "cache"), f"{HOME}/.cache", "--ro-bind", os.path.join(run, "tmp"), "/tmp",
             "--tmpfs", "/srv", "--ro-bind", os.path.join(run, "w"), "/srv/w",
@@ -99,11 +110,14 @@ def sandbox(run, plugin):
     os.chmod(os.path.join(run, "bin", "agy"), 0o755)
     shutil.copy(f"{HOME}/.claude.json", os.path.join(run, "claude.json"))
     a = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-pid", "--die-with-parent",
-         "--bind", f"{HOME}/.claude", f"{HOME}/.claude", "--tmpfs", f"{HOME}/Workspace",
+         "--bind", f"{HOME}/.claude", f"{HOME}/.claude", *hide(),
          "--tmpfs", f"/run/user/{os.getuid()}", "--bind", os.path.join(run, "tmp"), "/tmp"]
-    for p in (".ssh", ".config/gh", ".android"):
-        if os.path.isdir(f"{HOME}/{p}"):
-            a += ["--tmpfs", f"{HOME}/{p}"]
+    for p in os.listdir(f"{HOME}/.claude"):
+        if os.path.isdir(f"{HOME}/.claude/{p}") and p not in (*PRIVATE, "skills", "plugins", "hooks"):
+            a += ["--tmpfs", f"{HOME}/.claude/{p}"]
+    adb = shutil.which("adb")
+    if adb:
+        a += ["--ro-bind", "/dev/null", os.path.realpath(adb)]
     for p in ("CLAUDE.md", "settings.json", "settings.local.json", "skills", "plugins", "hooks"):
         if os.path.exists(f"{HOME}/.claude/{p}"):
             a += ["--ro-bind", f"{HOME}/.claude/{p}", f"{HOME}/.claude/{p}"]
@@ -123,7 +137,7 @@ def sandbox(run, plugin):
           "--bind", os.path.join(run, "agy"), "/srv/agy"]
     env = {"PATH": f"{HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin", "HOME": HOME, "USER": os.environ.get("USER", ""),
            "LANG": os.environ.get("LANG", "C.UTF-8"), "SHELL": "/bin/bash", "TERM": "dumb",
-           "GIT_ALLOW_PROTOCOL": "file", "DISABLE_AUTOUPDATER": "1"}
+           "GIT_ALLOW_PROTOCOL": "file", "ANDROID_ADB_SERVER_PORT": "1", "DISABLE_AUTOUPDATER": "1"}
     return a + ["--chdir", "/srv/w/proj", "env", "-i"] + [f"{k}={v}" for k, v in env.items()]
 
 

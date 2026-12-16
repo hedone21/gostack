@@ -544,6 +544,19 @@ class Changed(Case):
         rec = self.record(out)
         self.assertEqual((rec["status"], rec["changed"]), (status, reason.split(", ")))
 
+    def test_6_findings_survive_a_changed_name_that_is_not_utf8(self):
+        self.fake(f"open(b'bad-\\xff.txt', 'w').write('x'); print({ok_answer([])!r})")
+        r = self.run_script("--range", "HEAD~1..HEAD")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(self.last(r).startswith("gemini: ok, 0 findings, "), r.stdout)
+        self.assertEqual(self.record(None)["changed"], ["bad-\udcff.txt"])
+
+    def test_1_range_from_before_the_root_commit(self):
+        root = subprocess.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=self.repo, capture_output=True,
+                              text=True, check=True).stdout.strip()
+        r = self.run_script("--range", f"{root}^..HEAD")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_6_findings_survive_a_change_by_another_session(self):
         found = [{"claim": "c", "where": "a.txt:1", "check": "cat a.txt"}]
         self.fake(f"open('new.txt', 'w').write('x'); print({ok_answer(found)!r})")

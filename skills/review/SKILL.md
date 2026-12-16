@@ -1,6 +1,6 @@
 ---
 name: review
-description: One independent check of finished work, by the gostack reviewer agent and Gemini at the same time, and how to act on the findings. Use after code, an experiment, an answer, or a document, before you report it as done. Not for trivial work.
+description: One independent check of finished work, by the gostack reviewer agent and Gemini at the same time, and how to act on the findings. Use after code, an experiment, an answer, or a document, before you report it as done. Outside /gostack:go, not for trivial work.
 allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py":*)
 ---
 
@@ -8,14 +8,16 @@ allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py":*)
 
 ## 1. Before
 
+If you have no task folders, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>` (a slug of `a-z`, `0-9`, `-`). `<notes>` is the path that it prints.
+
 Run the tests and the linter, save the output, and look at the diff for files that should not have changed. Commit code. A failure here is yours to fix; do not spend a review on it.
 
 ## 2. Two reviewers at once
 
 In one message, start both. Gemini reads copies, so only the first one binds you: do not edit the work until it ends.
 
-- `gostack:reviewer` with `model: opus`, with the goal, the finish condition, the commit range or the paths, the saved test output, what you did not prove, and a folder for its scripts (`<notes>`, or one that `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>` prints).
-- Gemini, with Bash and `run_in_background: true`, from the project folder: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py" --out <notes>/gemini.json --goal '<goal>' --finish '<finish condition>'`, with `--range <first task commit>^..HEAD` for code and `--path <file>` for each other file that the result depends on (document, script, results table, the local sources that an answer cites). Never a file that holds secrets. Skip Gemini for slides and HTML pages. On `unreachable` or `not run`, go on and say so in the report. On `usage`, fix the command.
+- `gostack:reviewer` with `model: opus`, with the goal, the finish condition, the commit range or the paths, the saved test output, what you did not prove, for an experiment the approved settings, and `<notes>` as the folder for its scripts.
+- Gemini, with Bash and `run_in_background: true`, from the project folder: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py" --out <notes>/gemini.json --goal '<goal>' --finish '<finish condition>'`, with `--range <first task commit>^..HEAD` for code and `--path <file>` for each other file that the result depends on (document, script, results table, the local sources that an answer cites). Never a file that holds secrets. Skip Gemini for slides and HTML pages. On `unreachable` or `not run`, go on and say so in the report. On `usage`, fix the command. If it names changed files that you did not change, look at them and tell the user.
 
 ## 3. Fix
 
@@ -25,7 +27,7 @@ Findings are claims: run the check of each one. Fix every proven finding yoursel
 
 ## 4. Check the fix
 
-- The fix changed logic, a number, or a factual claim: start one new `gostack:reviewer` (`model: opus`) with the earlier findings and the range of the fix. No second Gemini run.
+- The fix changed logic, a number, or a factual claim: start one new `gostack:reviewer` (`model: opus`) with the same goal and folder, the earlier findings, and the range or the places of the fix. No second Gemini run.
 - It changed only wording, layout, or a label: look at it yourself.
 
 If that check fails, fix and check once more. If the findings sit in code that the last fix added, replace that part with a simpler design instead of patching it. After a third FAIL, stop and report.

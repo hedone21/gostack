@@ -71,6 +71,9 @@ def resolve_range(spec, cwd):
         if not x or x.startswith("-"):
             raise Usage(f"--range end {x!r} is not a revision")
         r = git(["rev-parse", "--verify", "--quiet", "--end-of-options", x + "^{commit}"], cwd, check=False)
+        if r.returncode and x.endswith("^") and git(["rev-parse", "--verify", "--quiet", "--end-of-options",
+                                                     x[:-1] + "^{commit}"], cwd, check=False).returncode == 0:
+            r = git(["hash-object", "-t", "tree", "--stdin"], cwd)
         if r.returncode:
             raise Usage(f"--range end {x!r} does not resolve to a commit")
         shas.append(r.stdout.decode().strip())
@@ -256,10 +259,11 @@ def parse(stdout_text):
 
 
 def write_out(out, record):
-    write_file(out, (json.dumps(record, indent=2, ensure_ascii=False) + "\n").encode())
+    write_file(out, (json.dumps(record, indent=2, ensure_ascii=False) + "\n").encode(errors="backslashreplace"))
 
 
 def one_line(text):
+    text = text.encode(errors="backslashreplace").decode()
     return text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
 
 

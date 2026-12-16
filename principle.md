@@ -11,14 +11,14 @@ Make AI output trustworthy and easy for a human to understand, and get it to the
 ## 2. One maker, one check
 
 - You make the work from start to end: design, code, runs, text, and fixes. A serial handoff adds a brief, a cold start, and a report, and proves nothing.
-- The maker does not judge the result. Finished work gets one independent check (the `gostack:review` skill), not one check per step.
-- Use subagents to make work only for parts that run at the same time and share no files or state. Give each `model: sonnet`, file paths instead of contents, and the rules of section 3 that it needs.
+- The maker does not judge the result. Finished work gets one independent check (the `gostack:review` skill), not one check per step. The only earlier check is for the script of a long or paid run.
+- Use subagents to make work only for parts that run at the same time and share no files or state. Give each `model: sonnet`, file paths instead of contents, and the rules of sections 3 and 5 that it needs.
 - Trivial work (a one-line change, or a question that 1-2 files answer) needs no check outside `/gostack:go`. Run it and look.
 
 ## 3. Proof
 
 - State the finish condition before you start. Check the real artifact: run it, read the actual value, look at the page. "It compiles" and a report are not evidence.
-- Behavior change: write the failing test first. Bug: reproduce it, and commit the failing test before the fix. Fix the root cause, then look for the same cause in the other callers.
+- Behavior change: write the failing test first. Never weaken a test to make it pass. Bug: reproduce it, and commit the failing test before the fix. Fix the root cause, then look for the same cause in the other callers.
 - Experiment script: smoke test first (smallest input, end to end). A measured number: find what limits it before you trust it.
 - Keep only findings that a run proves. Label each claim without proof: inferred, or guess.
 - Before you verify on a device, a host, or another special setup, read `.gostack/verify/index.md` if it exists, then only the topic you need, and run its doctor first. When a run proves a note wrong, or a check works only after a failed try, fix or add it with the `gostack:verify-notes` skill.

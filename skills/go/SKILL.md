@@ -32,7 +32,7 @@ Do not ask about your steps or about what a search or a run can settle. If somet
 
 ## 2. Make
 
-Choose a slug (`a-z`, `0-9`, `-`; at most 40 characters). From the project folder, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>`. It prints the task's folders: `notes=`, `big=`, `rust=`, `cpp=`, `prereg=`, and a `rule:` for what goes where. Below, `<notes>`, `<big>`, and `<prereg>` are these paths. If it prints `slug reused`, choose a new slug, unless you resume an earlier task. If it fails, give its output to the user and stop.
+Choose a slug (`a-z`, `0-9`, `-`; at most 40 characters). From the project folder, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" start <slug>`. It prints the task's paths: `notes=`, `big=`, `rust=`, `cpp=`, `prereg=` (a file), and a `rule:` for what goes where. Below, `<notes>`, `<big>`, and `<prereg>` are these paths. If it prints `slug reused`, choose a new slug, unless you resume an earlier task. If it fails, give its output to the user and stop.
 
 Then make the work yourself:
 
@@ -45,8 +45,8 @@ Then make the work yourself:
 
 ## 3. Check
 
-Run the `gostack:review` skill once, on the finished result.
+The reviewers see only files. If the result is an answer, write it to `<notes>/summary.md` first. Then run the `gostack:review` skill once, on the finished result.
 
 ## 4. Report
 
-Write the report to `<notes>/summary.md` and give it to the user: the result first, then what proves it, what is not proven, and the decisions that are theirs. If the finish condition is met, or the user ends the task, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" end <slug> --apply` from the same folder as `start`. It deletes the task's folders and keeps `summary*` in `<notes>`. If you stop before that, do not run `end`, and say that the folders stay.
+Write the report to `<notes>/summary.md` and give it to the user: the result first, then what proves it, what is not proven, and the decisions that are theirs. If the finish condition is met, or the user ends the task, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/work.py" end <slug> --apply` from the same folder as `start`. It deletes the task's big and build folders, and everything in `<notes>` except `summary*`. If you stop before that, do not run `end`, and say that the folders stay.

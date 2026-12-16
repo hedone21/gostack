@@ -10,4 +10,4 @@ Style: use the first that applies, and no other style skill.
 
 Make: one message per slide or section. The file opens with no network.
 
-Look: render the real file to page images in `<big>/render-<n>/` and look at every page. Fix text that is cut off, overlaps, or is too small before the check. Give the reviewer the images, the file, the style source, and the data. A place on an image counts as proof.
+Look: render the real file to page images in `<big>/render/` and look at every page. Fix text that is cut off, overlaps, or is too small before the check. Give the reviewer the images, the file, the style source, and the data. A place on an image counts as proof.
