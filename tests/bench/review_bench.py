@@ -17,6 +17,7 @@ CASES = os.path.join(bench.HERE, "review")
 NAMES = sorted(n for n in os.listdir(CASES) if os.path.exists(os.path.join(CASES, n, "case.json")))
 LEVELS = ("easy", "medium", "hard", "real")
 JUDGE = "claude-sonnet-5-6"
+PROMPTS = {"file": "Follow /srv/plugin/skills/go/reviewer.md. The brief is /tmp/review/brief.md."}
 SCHEMA = {"type": "object", "required": ["defects", "others"], "properties": {
     "defects": {"type": "array", "items": {"type": "object", "required": ["id", "status"], "properties": {
         "id": {"type": "string"}, "status": {"enum": ["finding", "concern", "missed"]}}}},
@@ -103,8 +104,8 @@ def run_one(out, name, config, rep, cap, budget):
             reply = dict(is_error=not review, total_cost_usd=0, note=(p.stdout + p.stderr)[-300:])
             verdict = "FAIL" if (json.loads(review).get("findings") if review else None) else "PASS"
         else:
-            model, effort = config.split("-")
-            reply = claude(box, "Follow /srv/plugin/skills/go/reviewer.md. The brief is /tmp/review/brief.md.", model, effort, cap,
+            model, effort, *prompt = config.split("-")
+            reply = claude(box, PROMPTS[prompt[0] if prompt else "file"], model, effort, cap,
                            "--permission-mode", "default", "--allowedTools", "Bash", "Read", "Write", "Edit", "--disallowedTools", *bench.DENY, "Agent")
             review = str(reply.get("result") or "")
             m = re.search(r"\b(PASS|FAIL)\b", review)
@@ -147,12 +148,16 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--rev")
     ap.add_argument("--config", action="append", default=[])
+    ap.add_argument("--prompt", action="append", default=[], metavar="NAME=FILE", help="use it as --config model-effort-NAME")
     ap.add_argument("--case", action="append", choices=NAMES)
     ap.add_argument("--reps", default="1")
     ap.add_argument("--run-cap", type=float, default=3)
     ap.add_argument("--total-cap", type=float, default=0)
     ap.add_argument("--jobs", type=int, default=6)
     a = ap.parse_args()
+    for name, path in (p.split("=", 1) for p in a.prompt):
+        with open(path) as f:
+            PROMPTS[name] = f.read().strip()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     if a.rev:
