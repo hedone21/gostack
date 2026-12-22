@@ -247,7 +247,7 @@ def collect(main):
         role = meta.get("agentType") or "unknown"
         add_usage(acc, role, srecs, seen)
         agents[role] += 1
-        if role == "gostack:reviewer":
+        if role == "gostack:reviewer" or str(meta.get("description") or "").startswith("gostack review"):
             reviews.append(Review(str(meta.get("description") or ""), verdicts(srecs)))
     prompt = ""
     for r in recs:

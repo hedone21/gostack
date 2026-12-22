@@ -194,6 +194,16 @@ class ReportTests(unittest.TestCase):
         self.assertIn("$0.50 total | sonnet-5-5 $0.40 | fable-5-2 $0.10", out)
 
 
+class ReviewKindTests(unittest.TestCase):
+    def test_review_by_description_is_counted(self):
+        ags = [("g", "general-purpose", "gostack review", [msg(1, "g", text="FAIL")]),
+               ("h", "general-purpose", "other work", [msg(1, "h", text="PASS")])]
+        with tempfile.TemporaryDirectory() as t:
+            out = run_cli(str(write_session(t, "s1", [msg(1, "mm")], ags))).stdout
+        self.assertIn("reviews: 1 agent, 1 result", out)
+        self.assertIn("gostack review: FAIL", out)
+
+
 class FindTests(unittest.TestCase):
     def setUp(self):
         self.a = load()

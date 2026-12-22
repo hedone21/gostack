@@ -21,27 +21,14 @@ The main session makes the work, so its model sets the speed and most of the cos
 /gostack:go <task>
 ```
 
-1. **Sync.** `go` writes the goal, the finish condition, and what your request leaves open. If something is missing, it asks with a question card before any work.
-2. **Make.** The main session does the work itself, test first. It starts independent things at the same time and keeps working while a job runs.
-3. **Check.** A fresh reviewer (opus, high) and Gemini 4 Neon (through `agy`) check the finished result at the same time. A finding counts only if a run or a source proves it. The main session fixes all proven findings in one pass. A fix that changes logic, numbers, or claims gets one more look.
-4. **Report.** The result, the proof, what is not proven, and the decisions that are yours.
+gostack acts only when you type this command. It has no session-start hook, no skill that Claude calls on its own, and no registered agent.
 
-An experiment stops once more: you approve the table of settings before a full run.
+1. **Sync.** It writes the goal, the finish condition, and what the request leaves out. If something is missing, it asks before any work.
+2. **Make.** The main session does the work itself, the way the model chooses. It writes no comments, commits on its own, and pushes only when you ask.
+3. **Check.** A fresh reviewer (opus, high) and Gemini 4 Neon (through `agy`) check the finished result at the same time. Only proven findings count, and the main session fixes them. If `agy` cannot be reached, the report says so.
+4. **Report.** The result, the proof, what is not proven, and your decisions.
 
-The rules are in [principle.md](principle.md), loaded at every session start.
-
-## Skills
-
-| Skill | Job |
-|---|---|
-| `go` | The entry point above. |
-| `review` | The independent check. You can call it on any finished work. |
-| `experiment` | Script, smoke test, approval of the settings, run, comparison. |
-| `watch` | Follows a long run (background, launcher, remote) and reports its success, failure, or hang. |
-| `verify-notes` | Keeps short, proven notes on how to verify (device id, doctor command) in `.gostack/verify/`. The lint does not scan for secrets, so never write one. |
-| `audit` | `/gostack:audit [session-id]`: tokens per role and review verdicts of a session. A script reads the transcript, so it costs almost no tokens. |
-
-If `agy` is not reachable, the check runs without Gemini and the report says so.
+`/gostack:audit [session-id]` shows tokens per role and review verdicts of a session. A script reads the transcript, so it costs almost no tokens.
 
 ## Development
 
