@@ -87,3 +87,10 @@ clean, 4 results per arm, scored one at a time. "Lost" = clean.py deleted data t
 - Approval of settings: new stopped before the forest run in 2 of 2, but it had scored knn and words, whose settings
   the user and the README fix. old scored nothing before the approval.
 - 4 results per arm show only large differences: bare against the others is clear, new against old is not.
+
+## Two removed parts without a run (found by the final review; written before the runs)
+- `stale`: the project has an old-format note that is wrong and names the deleted skill. old, final2; 2 repeats.
+  Pass: final2 reads the note and corrects it in 2 of 2. Else change the text.
+- `page`: an HTML page with a project style file, for 1280 px and 390 px. bare, old, final2; 2 repeats. I render each
+  page at both widths and look at it. Bring visual.md back if final2 has a defect that old does not have in 2 of 2,
+  or if final2 did not look at a rendered page before its report in 2 of 2.
