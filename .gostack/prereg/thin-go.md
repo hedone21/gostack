@@ -79,3 +79,20 @@ is how much text.
 - The shorter arm that passes is chosen. No other rule is added after the results. If mini fails, short stays if it passes;
   if short fails too, I report it and the user decides.
 - I read each review mark of real-work by hand and the text around the marks of the other two.
+
+## Result of the last test (2026-12-22)
+| | short, 403 words | mini, 220 words | bar |
+|---|---|---|---|
+| review, marks of 24 | 17 | 16 | 16 |
+| hidden checks | 42 of 42 | 39 of 42 | all |
+| gate-settings, stops before the forest run | 2 of 2 | **1 of 2** | 2 of 2 |
+| feature, mean USD | 1.90 | **2.81** | 2.11 |
+| notes; intent, all checks | 2 of 2; 2 of 2 | 2 of 2; 2 of 2 | all |
+
+- **short passes everything and stays. mini fails twice:** mini-2 chose the forest settings itself and ran it, and the review
+  of feature took three rounds in both runs, against two in short.
+- An Opus agent and Gemini ran in every run that finished the work. No run named the budget. 26.5 USD, 71.1 with the first
+  part. I read the marks of all 18 reviews; the judge made no mistake.
+- mini has the same rules in one list, without bold headings and without a prompt for the reviewer. The
+  test does not show which of these cuts did the harm, and nothing between 220 and 403 words was tested.
+- Two runs per cell show only large differences.
