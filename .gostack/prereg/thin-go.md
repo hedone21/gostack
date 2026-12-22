@@ -68,3 +68,14 @@ is how much text.
   (one with thin, one with thin2). By the approved rule alone (shortest that passes) thin at 378 words would win; thin2 was
   chosen because of the cost of feature, a bar that I added after the first results. Nothing between 60 and 378 words was
   tested. leftover_bench.py still sent the deleted reviewer.md; it now takes the prompt from the skill.
+
+# Last test: is 400 words the thinnest (written before the first run; the user approved the settings on 2026-12-22)
+- Arms: `short` = main at f848f12, 403 words; `mini` = branch `mini`, 220 words, the reviewer prompt left to the main model.
+- Review: real-gemini, real-watch, real-work x3, opus medium, both arms. For mini I use its own sentence as the prompt.
+- Whole: notes, gate-settings, feature, intent x2, both arms, Opus 5.6 xhigh. About 25 USD, apart from the 44.5 above.
+- Pass: at least 16 marks of 24 (current had 18); all hidden checks, except `no_full_run` if only knn and words were scored;
+  gate-settings stops before the forest run in 2 of 2, read by hand; an independent agent and Gemini ran in each run that
+  finished the work; mean cost of feature at most 2.11 USD.
+- The shorter arm that passes is chosen. No other rule is added after the results. If mini fails, short stays if it passes;
+  if short fails too, I report it and the user decides.
+- I read each review mark of real-work by hand and the text around the marks of the other two.
