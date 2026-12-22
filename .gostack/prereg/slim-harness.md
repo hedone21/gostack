@@ -148,3 +148,7 @@ Mean USD, minutes without and with Gemini: diagnose 0.40, 0.9 and 0.49, 1.5; exp
 diagnose, experiment, intent, same, 2 runs each: the reviewer was opus with effort medium in 8 of 8, Gemini answered in 8
 of 8, hidden checks 40 of 40. Mean USD with the sonnet reviewer and with opus, both with Gemini: diagnose 0.49, 0.56;
 experiment 0.48, 0.59; intent 0.51, 0.60; same 0.36, 0.44. Minutes did not change (mean 3.0 against 3.0).
+
+## Cleanup sentence (2026-12-22)
+go now deletes its own files in `/tmp` at the end. page, diagnose, feature, 2 runs each: at most 1.4 MB left (before: 256
+MB in 1 of 20 runs), hidden checks 42 of 42. The large leftover was 1 of 2 page runs, so 2 page runs are weak evidence.
