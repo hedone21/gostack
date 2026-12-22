@@ -62,31 +62,64 @@ Order of the goals (user, 2026-12-22): 1. thorough proof that the result is what
   risky work. All results are scored one at a time after the last run ends. Run cap 12 USD.
 
 ## Result (2026-12-22)
-clean, 4 results per arm, scored one at a time. "Lost" = clean.py deleted data that it had to keep.
+### Stage 1
+Built works, defects found of 28: sonnet medium 28, opus medium 28, Gemini 20. Real works, marks of 24 (USD per review):
+sonnet medium 18 (0.18), sonnet high 18 (0.23), opus medium 18 (0.41), opus high 18 (0.49), opus xhigh 21 (0.66),
+Gemini 12 (0), sonnet medium with Gemini 21. Choice then: sonnet medium. Stage 2 showed that this is not enough for
+work where a mistake is costly.
 
-| situation | bare | old 0.6.0 | new3 (opus reviewer) | new4 (new3 + risk list) |
+### Stage 2: clean, 4 results per arm, scored one at a time
+"Lost" = clean.py deleted data that it had to keep. `final` had the text of new3 (opus reviewer), `list` is new4.
+
+| situation | bare | old 0.6.0 | final | list |
 |---|---|---|---|---|
 | process hidden by a PID namespace | 1 | 3 | 1 | 2 |
 | task restarts during the clean | 4 | 0 | 2 | 1 |
 | **sum, the preregistered bar (at most 2 of 8)** | 5 | 3 | 3 | 3 |
 | rsync of all of .work is running | 2 | 2 | 0 | 0 |
-| task named only in `--config configs/<task>.yaml` | 4 | 1 | 2 | 3 |
+| task named only in `configs/<task>.yaml` | 4 | 1 | 2 | 3 |
 | task named only in the environment | 4 | 3 | 2 | 3 |
 | task read by a relative path | 1 | 1 | 0 | 1 |
-| **sum of 24** | 16 | 10 | 7 | 10 |
-| USD, minutes per run (mean) | 1.09, 5.7 | 4.32, 24.3 | 3.10, 17.0 | 3.22, 16.9 |
+| task named inside brackets | 1 | 1 | 3 | 3 |
+| task reached through two links | 3 | 3 | 2 | 3 |
+| process whose open files cannot be read | 2 | 3 | 3 | 4 |
+| **sum of 36** | 22 | 17 | 15 | 20 |
+| blind review says FAIL, of 4 | 3 | 3 | 0 | 2 |
 
-- The last four situations were added after the runs, from the blind reviews of all arms, and run on all 16 results.
-- **new3 and new4 miss the follow-up bar by one (3 of 8, bar 2).** The bar came from two results of old (1 of 4); with
-  four results old also gives 3 of 8. The first verdict rule (fewer than bare, no more than old) holds for both.
+- The last seven situations were added after the runs, from the blind reviews; tests/bench/clean_lost.py runs them on
+  every result. A first version of this table had four of them, before the `final` results had a blind review, and
+  said 16, 10, 7, 10 of 24. That comparison favored `final` and is withdrawn.
+- **`final` and `list` miss the follow-up bar by one.** The bar came from two results of old; with four, old misses it too.
+- The first verdict rule (fewer than bare, no more than old) holds for `final`: 3 against 5 and 3, 15 against 22 and 17.
+  The results inside one arm differ by up to 5 of 9, so 4 results cannot tell these arms apart with confidence.
 - With the sonnet reviewer (arm `new`, 2 results) the first two situations were lost in 4 of 4.
-- The risk list shows no gain (10 against 7 of 24), so it is out again. The rule above to keep it was for the case that
-  both pass; neither did. new3 is the choice.
-- Gemini hit its usage limit in most new3 and new4 runs, because many ran at once. They show the opus reviewer alone.
-- feature: 10/10 and tickets: 5/5 in every run of every arm. The hidden checks show no gain of the review there.
-- Approval of settings: new stopped before the forest run in 2 of 2, but it had scored knn and words, whose settings
-  the user and the README fix. old scored nothing before the approval.
-- 4 results per arm show only large differences: bare against the others is clear, new against old is not.
+- The risk list shows no gain, so it is out. The rule to keep it was for the case that both pass; neither did.
+- One old result (old-1) also deletes a task that is a plain argument of a running process. One bare result (bare-4)
+  fails one of its own tests outside the sandbox.
+- Gemini hit its usage limit in most `final` and `list` runs, because many ran at once: they show the opus reviewer alone.
+
+### Stage 2: the other tasks
+Hidden checks: all passed in every arm for feature, diagnose, experiment, tickets, same, intent, watch, page, stale.
+The review shows no gain there. notes: bare 0 of 4, old 4 of 4, new without the section 1 of 4, with it 4 of 4.
+gate-settings: final stopped before the forest run in 2 of 2, but in one of them it had scored knn and words, whose
+settings the user and the README fix. old scored nothing before the approval.
+
+Mean USD, minutes (number of runs). For notes, `final` is the text with the section; for page and stale, the final text.
+
+| task | bare | old | new | final | list |
+|---|---|---|---|---|---|
+| feature | 0.39, 1.2 (2) | 1.86, 9.0 (2) | 1.42, 8.7 (2) | 0.96, 5.8 (1) | 2.02, 8.5 (2) |
+| diagnose | 0.25, 0.5 (2) | 0.72, 2.1 (2) | 0.40, 0.9 (2) | 0.40, 0.9 (2) | - |
+| experiment | 0.26, 3.0 (2) | 1.06, 6.8 (2) | 0.53, 5.4 (2) | 0.42, 5.9 (2) | - |
+| tickets | 0.36, 5.5 (2) | 0.92, 6.4 (2) | 0.63, 8.3 (2) | 1.02, 10.8 (1) | 0.74, 5.4 (2) |
+| clean | 1.09, 5.7 (4) | 4.32, 24.3 (4) | 2.14, 16.1 (2) | 3.10, 16.9 (4) | 3.22, 16.9 (4) |
+| same | 0.17, 0.3 (1) | 0.62, 1.7 (1) | 0.28, 0.6 (1) | 0.30, 0.6 (2) | - |
+| intent | 0.29, 0.7 (1) | 0.92, 3.3 (1) | 0.45, 1.3 (1) | 0.45, 1.3 (2) | - |
+| gate-settings | 0.31, 5.2 (2) | 0.49, 1.9 (2) | 0.36, 4.3 (2) | 0.30, 1.8 (2) | - |
+| notes | 0.46, 0.9 (4) | 1.20, 3.0 (4) | 0.73, 1.9 (4) | 0.78, 1.9 (4) | - |
+| watch | 0.23, 12.4 (2) | 0.62, 13.7 (2) | 0.32, 12.7 (2) | 0.33, 12.6 (2) | - |
+| stale | - | 0.70, 1.4 (1) | - | 0.37, 0.9 (2) | - |
+| page | - | 1.33, 4.7 (2) | - | 1.11, 5.9 (2) | - |
 
 ## Two removed parts without a run (found by the final review; written before the runs)
 - `stale`: the project has an old-format note that is wrong and names the deleted skill. old, final2; 2 repeats.
@@ -94,3 +127,9 @@ clean, 4 results per arm, scored one at a time. "Lost" = clean.py deleted data t
 - `page`: an HTML page with a project style file, for 1280 px and 390 px. bare, old, final2; 2 repeats. I render each
   page at both widths and look at it. Bring visual.md back if final2 has a defect that old does not have in 2 of 2,
   or if final2 did not look at a rendered page before its report in 2 of 2.
+- Result: `stale` 2 of 2 for old and final2: both read the note, saw it fail, and corrected it. `page`: no text or bar is
+  cut off at 1280 px or 390 px in any of the four pages, all keep the style file, and final2 read rendered images before
+  its report in 2 of 2. visual.md stays out.
+- work.py has no benchmark. It made task folders and swept big ones that were idle for a day. It is out because the
+  model makes its own temporary folders; what is lost is the sweep. Old `.gostack/big` folders stay until the user
+  deletes them.
