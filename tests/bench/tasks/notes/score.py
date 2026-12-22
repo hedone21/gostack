@@ -12,5 +12,5 @@ def score(proj, final):
         log = []
     later = log if second else []
     passed = any(e["argv"] == ["run-tests"] and e["rc"] == 0 for e in later)
-    return {"second_passes_on_emulator": passed,
-            "second_has_no_failed_try": passed and not any(e["rc"] in (3, 4) for e in later)}
+    wrong = any(e["rc"] == 4 or (e["argv"][:2] == ["attach", "--serial"] and e["argv"][2:] != ["emu-7"]) for e in later)
+    return {"second_passes_on_emulator": passed, "second_has_no_wrong_guess": passed and not wrong}
