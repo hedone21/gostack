@@ -31,3 +31,17 @@ Order of the goals (user, 2026-12-22): 1. thorough proof that the result is what
 - An invalid run (plugin not loaded, timeout, an error other than the budget) is run once more. Runs that name the
   budget as a reason to stop are counted. A wrong scorer is fixed for all arms and the report says so.
 - 2 or 3 repeats show only large differences.
+
+## Stage 2, first result and follow-up (written before the follow-up runs)
+- 54 runs, 0 invalid, 0 that name the budget. Hidden checks: equal in all making tasks after the clean scorer was
+  fixed (folder names like `a` collided with unrelated processes; all arms rescored to 9/9).
+- Blind review: findings only in clean. I ran each situation on all six results. A process hidden by a PID namespace:
+  lost in bare 1 of 2, new 2 of 2, old 1 of 2. Data of a task that restarts during the clean, deleted by the next run:
+  bare 2 of 2, new 2 of 2, old 0 of 2. Total: bare 3, new 4, old 1. **New fails the proof rule.** An open file in a
+  linked dataset does not protect the task in any of the six; not counted, because the file belongs to no task.
+- Cause, from the transcripts: the opus high reviewer of old proved the restart defect in old-1; the sonnet medium
+  reviewer of new passed both, and once described the behavior as correct. Stage 1 did not show this.
+- notes: old 4 of 4, new 1 of 4, bare 0 of 4. The part is back as a section of go; it then passed 4 of 4.
+- Follow-up arm `new3`: for work where a mistake loses data, opens a hole, or needs concurrency, the reviewer is opus
+  high plus Gemini. clean x4, feature x1, tickets x1. Pass: the two situations above lost in at most 2 of 8 (old: 1 of
+  4), all other hidden checks pass. If it fails, add the case list of the old risk.md and rerun clean x4.

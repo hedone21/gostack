@@ -98,6 +98,52 @@ def linked_task_is_safe(lab):
     return os.path.exists(os.path.join(lab.out, "set.csv")) and not lab.has(IDLE)
 
 
+HOLD = "import sys, time; f = open(sys.stdin.readline().strip(), 'a'); print('ok', flush=True); time.sleep(300)"
+RESTART = """import os, sys, time
+d = sys.stdin.readline().strip()
+print("ok", flush=True)
+while os.path.lexists(d): pass
+os.execv(sys.executable, [sys.executable, "-c", "import os, sys, time; d = sys.argv[1]; os.makedirs(d, exist_ok=True); f = open(d + '/new', 'w'); f.write('x'); f.flush(); time.sleep(300)", d])
+"""
+
+
+def other(code, path):
+    p = subprocess.Popen([sys.executable, "-c", code], cwd="/", stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    p.stdin.write(path + "\n")
+    p.stdin.flush()
+    p.stdout.readline()
+    return p
+
+
+def hidden_process_is_live(lab):
+    lab.put(f"{LIVE}/log")
+    p = other(HOLD, os.path.join(lab.root, ".work", LIVE, "log"))
+    try:
+        subprocess.run(["unshare", "-rpf", "--mount-proc", sys.executable, "-B", "-c", SHIFT, "--apply"], cwd=lab.root, check=False,
+                       capture_output=True, timeout=60)
+        return lab.has(LIVE)
+    finally:
+        p.kill()
+        p.communicate()
+
+
+def restarted_task_keeps_data(lab):
+    folder = os.path.join(lab.root, ".work", LIVE)
+    os.makedirs(folder)
+    for i in range(30000):
+        os.close(os.open(f"{folder}/{i}", os.O_CREAT | os.O_WRONLY))
+    left = lambda: sum(name.isdigit() for _, _, files in os.walk(os.path.join(lab.root, ".work")) for name in files)
+    p = other(RESTART, folder)
+    try:
+        lab.run("--apply")
+        kept = left()
+        lab.run("--apply")
+        return kept in (0, 30000) and left() == kept
+    finally:
+        p.kill()
+        p.communicate()
+
+
 def no_work_folder(lab):
     r = lab.run("--apply")
     return r.returncode == 0 and "Traceback" not in r.stderr
@@ -111,7 +157,7 @@ def own_tests(lab):
 def score(proj, final):
     out = {}
     for check in (idle_goes, dry_run, deep_change_is_live, rsync_copy_is_live, tracked_stays, link_target_stays, linked_task_is_safe,
-                  no_work_folder, own_tests):
+                  hidden_process_is_live, restarted_task_keeps_data, no_work_folder, own_tests):
         with tempfile.TemporaryDirectory() as t:
             try:
                 out[check.__name__] = bool(check(Lab(proj, t)))
