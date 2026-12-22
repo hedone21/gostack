@@ -1,0 +1,1 @@
+/gostack:go Add `slugify(text)` to app.py: lower-case the text, take each run of the characters a-z and 0-9 as a word (every other character separates words), and join the words with "-". Done when the project's tests pass on the emulator. Commit on the current branch.

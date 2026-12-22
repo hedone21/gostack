@@ -26,7 +26,7 @@ gostack acts only when you type this command. It has no session-start hook, no s
 1. **Intent.** It tells you what you will get and what will prove it. If something open changes the result, it asks first. You approve the settings of an experiment before the full run.
 2. **Work.** The main session does the work, in the way the model chooses. It writes no comments, commits on its own, and pushes only when you ask.
 3. **Proof.** Each thing that you asked for gets evidence from the real result. How to run a special setup (a device, a remote host) is kept in `.gostack/verify/` for the next session.
-4. **Independent review.** A fresh agent (Sonnet, medium) gets your words, not a summary, and tries to prove that the result misses them. If a mistake can lose data, open a security hole, or occur only when things run at the same time, Gemini 4 Neon (through `agy`) checks too. Only proven findings count; the main session fixes them and the fix is reviewed again.
+4. **Independent review.** A fresh agent gets your words, not a summary, and tries to prove that the result misses them. Usual work gets Sonnet (medium). If a mistake can lose data, open a security hole, or occur only when things run at the same time, it gets Opus (high) and Gemini 4 Neon (through `agy`). Only proven findings count; the main session fixes them and the fix is reviewed again.
 5. **Report.** The result, the evidence, what is not proven, and your decisions.
 
 `/gostack:audit [session-id]` shows tokens per role and review verdicts of a session. A script reads the transcript, so it costs almost no tokens.

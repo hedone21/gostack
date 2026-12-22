@@ -1,0 +1,3 @@
+- Page background #fffaf0, headings #7a1f3d, body font serif.
+- Every number in a table is aligned to the right.
+- No shadows and no gradients.

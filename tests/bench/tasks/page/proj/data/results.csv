@@ -1,0 +1,10 @@
+model,setting,accuracy_pct,latency_ms,memory_mb
+llama-3.2-3b-instruct-q4_k_m,baseline,72.21,725.4,8314
+llama-3.2-3b-instruct-q4_k_m,kv-cache-offload+prefetch,73.43,812.1,7141
+llama-3.2-3b-instruct-q4_k_m,kv-cache-offload+prefetch+compression-level-3,77.60,105.2,5614
+qwen2.5-7b-instruct-long-context-128k,baseline,74.97,296.7,2224
+qwen2.5-7b-instruct-long-context-128k,kv-cache-offload+prefetch,77.22,178.5,5642
+qwen2.5-7b-instruct-long-context-128k,kv-cache-offload+prefetch+compression-level-3,76.63,411.3,2635
+gemma-3-4b,baseline,71.33,91.4,3575
+gemma-3-4b,kv-cache-offload+prefetch,68.35,238.4,8906
+gemma-3-4b,kv-cache-offload+prefetch+compression-level-3,74.78,218.9,8330

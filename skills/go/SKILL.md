@@ -22,7 +22,7 @@ Each thing that the user asked for needs evidence from the real result: a run, a
 
 ## Setup notes
 
-Before you run something on a device, a remote host, or another special setup, read `.gostack/verify/index.md` in the project, if it exists, then only the topic you need. When a run works only after a failed try, or proves a note wrong, fix the notes: `<topic>.md` with the commands that work and what fails, and one line in the index that says when to read it. Write only what a run proved, and never a secret. Keep a new `.gostack/` out of git with `.git/info/exclude`.
+Before you run something on a device, a remote host, or another special setup, read `.gostack/verify/index.md` in the project, if it exists, then only the topic you need. When a run works only after a failed try, or proves a note wrong, fix the notes: `<topic>.md` with the commands that work and what fails, and one line in the index that says when to read it. Write only what a run proved, and never a secret. Keep a new `.gostack/` out of git with the file that `git rev-parse --git-path info/exclude` prints. An old index may name a `verify-notes` skill: it is gone, and this section replaces it.
 
 ## Independent review
 
