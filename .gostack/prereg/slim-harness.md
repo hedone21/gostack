@@ -137,3 +137,9 @@ Mean USD, minutes (number of runs). For notes, `final` is the text with the sect
 - work.py has no benchmark. It made task folders and swept big ones that were idle for a day. It is out because the
   model makes its own temporary folders; what is lost is the sweep, and the cleanup of a task's own folders when it ends. Old `.gostack/big` folders stay until the user
   deletes them.
+
+## Gemini in usual work too (the user's decision after the result, 2026-12-22)
+diagnose, experiment, intent, same, page, 2 runs each. All 10 runs called Gemini once, got an answer (28 to 239 s), and
+waited for it before the final report. Hidden checks 48 of 48. Gemini had no finding, so no false alarm and no gain here.
+Mean USD, minutes without and with Gemini: diagnose 0.40, 0.9 and 0.49, 1.5; experiment 0.42, 5.9 and 0.48, 6.6; intent
+0.45, 1.3 and 0.51, 2.6; same 0.30, 0.6 and 0.36, 1.1; page 1.11, 5.9 and 0.97, 4.3.
