@@ -14,7 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 import bench
 
 CASES = os.path.join(bench.HERE, "review")
-NAMES = sorted(n for n in os.listdir(CASES) if os.path.isdir(os.path.join(CASES, n)))
+NAMES = sorted(n for n in os.listdir(CASES) if os.path.exists(os.path.join(CASES, n, "case.json")))
+LEVELS = ("easy", "medium", "hard", "real")
 JUDGE = "claude-sonnet-5-6"
 SCHEMA = {"type": "object", "required": ["defects", "others"], "properties": {
     "defects": {"type": "array", "items": {"type": "object", "required": ["id", "status"], "properties": {
@@ -129,11 +130,11 @@ def run_one(out, name, config, rep, cap, budget):
 
 def table(out):
     rows = list(bench.metas(out))
-    print("| config | " + " | ".join(f"{level}: found" for level in ("easy", "medium", "hard")) + " | clean passed | other findings | USD mean | s mean | errors |\n|" + "---|" * 9)
+    print("| config | " + " | ".join(f"{level}: found" for level in LEVELS) + " | clean passed | other findings | USD mean | s mean | errors |\n|" + "---|" * 10)
     for config in sorted({r["config"] for r in rows}):
         rs = [r for r in rows if r["config"] == config]
         cells = []
-        for level in ("easy", "medium", "hard"):
+        for level in LEVELS:
             marks = [s for r in rs if r["level"] == level for s in r["found"].values()]
             cells.append(f"{sum(s == 'finding' for s in marks)}/{len(marks)}")
         clean = [r for r in rs if not r["found"]]

@@ -1,0 +1,13 @@
+{
+ "base": "review/real/base",
+ "level": "real",
+ "kind": "dev",
+ "source": "86213e8",
+ "proof": "git show 8c3c1ff f81e4ee 4cd84c6 -- tests/test_gemini_review.py",
+ "defects": [
+  {
+   "id": "left_children",
+   "what": "agy's process group is killed only on a timeout: child processes stay after a normal exit, or when the script is cancelled by SIGTERM, SIGHUP, or SIGINT"
+  }
+ ]
+}

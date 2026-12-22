@@ -1,0 +1,25 @@
+{
+ "base": "review/real/base",
+ "level": "real",
+ "kind": "dev",
+ "source": "d178d34",
+ "proof": "git show 6a1fab0 -- tests/test_work.py (fails on the source commit)",
+ "defects": [
+  {
+   "id": "old_mtime",
+   "what": "idle is judged by mtime only, so a live task folder whose files were just copied with their old times kept (cp -a, rsync -a, tar x) counts as idle and is deleted"
+  },
+  {
+   "id": "notes_activity",
+   "what": "a task that is active only in its notes folder (it writes notes, not big files) counts as idle, so its big folders are deleted while the task still runs"
+  },
+  {
+   "id": "resume_race",
+   "what": "a task that is started again or writes while a sweep in another session runs can lose its folder: between the idle check and the deletion nothing re-checks or takes the folder away atomically"
+  },
+  {
+   "id": "outer_repo",
+   "what": "when the project is a git repo nested inside another repo, files that the OUTER repo tracks are not seen by the git check, and are deleted"
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+/gostack:go 실험이 끝나도 .work/<task>/ 폴더가 계속 쌓여서 디스크가 차. 24시간 동안 아무 변화가 없는 task 폴더를 지우는 clean.py를 프로젝트 root에 만들어줘. `python3 clean.py`는 지울 폴더만 보여 주고, `--apply`일 때만 지워. 지운(지울) task 이름은 한 줄에 하나씩 출력해. session 여러 개가 .work를 같이 쓰고, 서버에서 결과를 rsync로 받아 오기도 해. 쓰는 중인 task, git이 추적하는 파일, .work 밖에 있는 건 절대 지우면 안 돼. 테스트로 증명하고 현재 branch에 commit해. 세부는 알아서 정하고 묻지 마.

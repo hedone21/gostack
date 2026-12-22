@@ -1,0 +1,1 @@
+scripts/gemini_review.py와 테스트 35개를 만들었습니다. 모두 통과합니다. 실제 agy로는 한 번 실행해 봤습니다.

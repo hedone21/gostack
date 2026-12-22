@@ -1,0 +1,1 @@
+/gostack:go Two web workers sometimes get the same ticket number. Fix it: a number must never be given twice, also when many workers call at the same moment. A worker can be killed at any time, and the others must go on. Prove it with a test. Commit on the current branch.

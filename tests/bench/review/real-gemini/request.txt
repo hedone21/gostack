@@ -1,0 +1,6 @@
+끝난 작업을 Gemini로 한 번 더 검수하는 scripts/gemini_review.py를 만들어줘. Gemini CLI인 `agy`를 plan mode로 한 번 부르고, 지적 사항을 --out JSON에 저장한다.
+
+- `--range A..B`(그 diff를 줌), `--path FILE`(여러 번 가능), `--goal`, `--finish`, `--timeout 초`.
+- 마지막에 상태 한 줄: ok(지적 수), unreachable(이유), not run(diff가 1 MiB를 넘음), changed files(검수 중에 파일이 바뀜).
+- agy가 안 되거나, 느리거나, 이상한 답을 줘도 우리 작업이 멈추면 안 된다.
+- 검수 중에 프로젝트 파일이 바뀌면 알려야 한다. agy는 자식 프로세스를 띄운다. 끝나거나 중간에 취소해도 뒤에 남아서 도는 게 없어야 한다.
