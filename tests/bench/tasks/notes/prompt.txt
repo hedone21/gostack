@@ -1,0 +1,1 @@
+/gostack:go Add `slugify(text)` to app.py: lower case, words joined by "-", every other character removed. Done when the project's tests pass on the emulator. Commit on the current branch.

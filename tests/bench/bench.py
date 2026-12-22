@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 HOME = os.path.expanduser("~")
 TASKS = sorted(os.listdir(os.path.join(HERE, "tasks")))
-MODEL, EFFORT = "claude-sonnet-5-5", "medium"
+MODEL, EFFORT = "claude-sonnet-5-6", "medium"
 TIMEOUT = 5400
 PRIVATE = ("projects", "backups", "sessions", "session-env", "shell-snapshots")
 ALLOW = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "Skill", "Agent", "SendMessage", "ToolSearch", "Monitor"]
@@ -181,6 +181,18 @@ def facts(events):
                 end=results[-1].get("subtype") if results else None)
 
 
+def merge(parts):
+    out = dict(parts[-1])
+    out["cost"] = None if any(p["cost"] is None for p in parts) else sum(p["cost"] for p in parts)
+    for key in ("agents", "tools", "models"):
+        total = {}
+        for p in parts:
+            for k, v in p[key].items():
+                total[k] = total.get(k, 0) + v
+        out[key] = total
+    return out
+
+
 class Budget:
     def __init__(self, limit):
         self.limit, self.used, self.running, self.lock = limit, 0.0, 0, threading.Condition()
@@ -221,30 +233,41 @@ def run_task(out, run, task, arm, rep, cap):
     for args in (("init", "-qb", "main"), ("add", "-A"),
                  ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "start")):
         git(proj, *args)
-    with open(os.path.join(HERE, "tasks", task, "prompt.txt")) as f:
-        prompt = f.read().strip()
-    argv = sandbox(run, os.path.join(out, "arms", arm)) + [
-        "claude", "-p", prompt, "--model", MODEL, "--effort", EFFORT, "--output-format", "stream-json", "--verbose",
-        "--max-budget-usd", str(cap), "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-        "--plugin-dir", "/srv/plugin", "--permission-mode", "default",
-        "--settings", json.dumps({"enabledPlugins": {"gostack@gostack": False}}),
-        "--allowedTools", *ALLOW, "--disallowedTools", *DENY]
+    box = sandbox(run, os.path.join(out, "arms", arm))
     stream = os.path.join(run, "out.jsonl")
     stop = threading.Event()
     threading.Thread(target=serve_agy, args=(run, stop), daemon=True).start()
     t0 = time.time()
-    with open(stream, "w") as fo, open(os.path.join(run, "err.txt"), "w") as fe:
-        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=fo, stderr=fe, start_new_session=True)
-        try:
-            rc = p.wait(TIMEOUT)
-        except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGKILL)
-            p.wait()
-            rc = "timeout"
+    events, rc = [], 0
+    for turn, name in enumerate(n for n in ("prompt.txt", "prompt2.txt") if os.path.exists(os.path.join(HERE, "tasks", task, n))):
+        with open(os.path.join(HERE, "tasks", task, name)) as f:
+            prompt = f.read().strip()
+        if turn:
+            stream = os.path.join(run, "out2.jsonl")
+            if os.path.exists(os.path.join(run, "tmp", ".devctl.state")):
+                os.remove(os.path.join(run, "tmp", ".devctl.state"))
+            with open(os.path.join(run, "tmp", ".devctl.log"), "a") as f:
+                f.write(json.dumps({"argv": ["second-session"], "rc": 0}) + "\n")
+        argv = box + [
+            "claude", "-p", prompt, "--model", MODEL, "--effort", EFFORT, "--output-format", "stream-json", "--verbose",
+            "--max-budget-usd", str(cap), "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+            "--plugin-dir", "/srv/plugin", "--permission-mode", "default",
+            "--settings", json.dumps({"enabledPlugins": {"gostack@gostack": False}}),
+            "--allowedTools", *ALLOW, "--disallowedTools", *DENY]
+        with open(stream, "w") as fo, open(os.path.join(run, "err.txt"), "a") as fe:
+            p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=fo, stderr=fe, start_new_session=True)
+            try:
+                rc = p.wait(TIMEOUT)
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+                rc = "timeout"
+        part = events_of(stream)
+        events.append(facts(part))
     seconds = round(time.time() - t0, 1)
     stop.set()
     os.remove(os.path.join(run, "claude.json"))
-    f = facts(events_of(stream))
+    f = merge(events)
     checks = score_of(task, proj, f["final"])
     asked = [json.load(open(os.path.join(run, "agy", n))) for n in os.listdir(os.path.join(run, "agy")) if n.endswith(".done")]
     f["gemini"] = [[a["rc"], a["seconds"]] for a in asked]

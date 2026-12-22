@@ -1,0 +1,9 @@
+stages: [test]
+test:
+  variables:
+    DEVCTL_PORT: "5599"
+    DEVCTL_IMAGE: textkit-emu
+  script:
+    - ./devctl server start --port "$DEVCTL_PORT"
+    - ./devctl list
+    - ./check.sh

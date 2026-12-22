@@ -1,0 +1,1 @@
+/gostack:go Add `initials(name)` to app.py: the first letter of each word, upper case. Done when the project's tests pass on the emulator. Commit on the current branch.
