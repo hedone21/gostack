@@ -20,6 +20,10 @@ The user approves the settings of an experiment (data, models, seeds, repeats, m
 
 Each thing that the user asked for needs evidence from the real result: a run, a value that you read, a page that you looked at. Never weaken a test to make it pass.
 
+## Setup notes
+
+Before you run something on a device, a remote host, or another special setup, read `.gostack/verify/index.md` in the project, if it exists, then only the topic you need. When a run works only after a failed try, or proves a note wrong, fix the notes: `<topic>.md` with the commands that work and what fails, and one line in the index that says when to read it. Write only what a run proved, and never a secret. Keep a new `.gostack/` out of git with `.git/info/exclude`.
+
 ## Independent review
 
 An agent that did not make the finished result tries to prove that it misses the user's intent. Commit code first. In a new folder from `mktemp -d`, write `brief.md`: the user's request and later answers word for word, the paths or the commit range, how to run it, and what you did not prove. Add the result itself if it is only an answer in the chat. Do not add your own reading of the goal.
