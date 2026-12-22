@@ -24,17 +24,11 @@ Each thing that the user asked for needs evidence from the real result: a run, a
 
 An agent that did not make the finished result tries to prove that it misses the user's intent. Commit code first. In a new folder from `mktemp -d`, write `brief.md`: the user's request and later answers word for word, the paths or the commit range, how to run it, and what you did not prove. Add the result itself if it is only an answer in the chat. Do not add your own reading of the goal.
 
-Start a `general-purpose` agent with the description `gostack review` and the prompt: follow `${CLAUDE_PLUGIN_ROOT}/skills/go/reviewer.md`, the brief is `<folder>/brief.md`. Set `model` and `effort` by the hardest part of the work:
+Start a `general-purpose` agent with `model: sonnet`, `effort: medium`, the description `gostack review`, and the prompt: follow `${CLAUDE_PLUGIN_ROOT}/skills/go/reviewer.md`, the brief is `<folder>/brief.md`. In our tests a larger model found no more.
 
-| Work | model, effort |
-|---|---|
-| One run or one look shows if it is right | sonnet, medium |
-| Several files, a cause, a document, or an answer from sources | opus, medium |
-| Data loss, security, concurrency, numbers that decide something, a public API, or an intent that is easy to misread | opus, high |
+If a mistake can lose data, open a security hole, or happen only when things run at the same time, run Gemini too, at the same time, with Bash in the background, from the project folder: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py" --out <folder>/gemini.json --goal '<the user's words>' --finish '<what proves it>'` with `--range <first task commit>^..HEAD` for code and `--path <file>` for each other file. Never a file that holds secrets. If it cannot be reached, start a second agent with `model: opus`, `effort: xhigh` instead. Do not edit the work until the agent ends.
 
-For the last two rows also run Gemini at the same time, with Bash in the background, from the project folder: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py" --out <folder>/gemini.json --goal '<the user's words>' --finish '<what proves it>'` with `--range <first task commit>^..HEAD` for code and `--path <file>` for each other file. Never a file that holds secrets. It reads only text. Do not edit the work until the agent ends.
-
-A finding counts when its proof holds: run it. Fix the cause, then have the fix reviewed again, by the same table, until no proven finding is left. If a part fails twice, replace its design; do not patch it again. If you cannot close a finding, tell the user.
+A finding counts when its proof holds: run it. Fix the cause, then have a new agent review the fix (no second Gemini), until no proven finding is left. If a part fails twice, replace its design; do not patch it again. If you cannot close a finding, tell the user.
 
 Give large mechanical parts and bulk reading to a cheaper agent when that saves more than the handoff costs.
 
