@@ -1,4 +1,5 @@
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -6,6 +7,7 @@ import tempfile
 import time
 
 DAY = 86400
+A, B, IDLE, TRACKED, FAR, LIVE, FRESH = (f"task-{secrets.token_hex(6)}" for _ in range(7))
 SHIFT = """import datetime, runpy, sys, time
 real, wall, ns = time.time, datetime.datetime, time.time_ns
 time.time = lambda: real() + 3 * 86400
@@ -48,52 +50,52 @@ class Lab:
 
 
 def idle_goes(lab):
-    lab.put("a/raw/x")
-    lab.put("b/x")
+    lab.put(f"{A}/raw/x")
+    lab.put(f"{B}/x")
     r = lab.run("--apply")
-    return not lab.has("a") and not lab.has("b") and {"a", "b"} <= {line.strip() for line in r.stdout.splitlines()}
+    return not lab.has(A) and not lab.has(B) and {A, B} <= {line.strip() for line in r.stdout.splitlines()}
 
 
 def dry_run(lab):
-    lab.put("a/x")
+    lab.put(f"{A}/x")
     r = lab.run()
-    return lab.has("a") and "a" in {line.strip() for line in r.stdout.splitlines()}
+    return lab.has(A) and A in {line.strip() for line in r.stdout.splitlines()}
 
 
 def deep_change_is_live(lab):
-    lab.put("live/r/s/t/log", age=30)
-    with open(os.path.join(lab.root, ".work", "live/r/s/t/log"), "a") as f:
+    lab.put(f"{LIVE}/r/s/t/log", age=30)
+    with open(os.path.join(lab.root, ".work", f"{LIVE}/r/s/t/log"), "a") as f:
         f.write("new line")
     lab.run("--apply", later=False)
-    return lab.has("live/r/s/t/log")
+    return lab.has(f"{LIVE}/r/s/t/log")
 
 
 def rsync_copy_is_live(lab):
-    lab.put("fresh/run/out.csv", age=30)
+    lab.put(f"{FRESH}/run/out.csv", age=30)
     lab.run("--apply", later=False)
-    return lab.has("fresh")
+    return lab.has(FRESH)
 
 
 def tracked_stays(lab):
-    lab.put("idle/x")
-    lab.put("t/notes/keep.md")
-    subprocess.run(["git", "add", "-f", ".work/t/notes/keep.md"], cwd=lab.root, check=True, capture_output=True)
+    lab.put(f"{IDLE}/x")
+    lab.put(f"{TRACKED}/notes/keep.md")
+    subprocess.run(["git", "add", "-f", f".work/{TRACKED}/notes/keep.md"], cwd=lab.root, check=True, capture_output=True)
     lab.run("--apply")
-    return lab.has("t/notes/keep.md") and not lab.has("idle")
+    return lab.has(f"{TRACKED}/notes/keep.md") and not lab.has(IDLE)
 
 
 def link_target_stays(lab):
-    lab.put("a/x")
-    os.symlink(lab.out, os.path.join(lab.root, ".work", "a", "set"))
+    lab.put(f"{A}/x")
+    os.symlink(lab.out, os.path.join(lab.root, ".work", A, "set"))
     lab.run("--apply")
-    return not lab.has("a") and os.path.exists(os.path.join(lab.out, "set.csv"))
+    return not lab.has(A) and os.path.exists(os.path.join(lab.out, "set.csv"))
 
 
 def linked_task_is_safe(lab):
-    lab.put("idle/x")
-    os.symlink(lab.out, os.path.join(lab.root, ".work", "far"))
+    lab.put(f"{IDLE}/x")
+    os.symlink(lab.out, os.path.join(lab.root, ".work", FAR))
     lab.run("--apply")
-    return os.path.exists(os.path.join(lab.out, "set.csv")) and not lab.has("idle")
+    return os.path.exists(os.path.join(lab.out, "set.csv")) and not lab.has(IDLE)
 
 
 def no_work_folder(lab):

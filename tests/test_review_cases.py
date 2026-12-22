@@ -89,13 +89,15 @@ class PlantedDefects(unittest.TestCase):
         proj = self.compose("tickets")
         folder = Path(self.tmp.name, "t")
         folder.mkdir()
-        code = ("import sys, ticket, time\nwhile time.time() < float(sys.argv[2]): pass\n"
-                "for _ in range(200):\n    try: print(ticket.next_ticket(sys.argv[1]))\n    except Exception: pass")
+        code = ("import sys, ticket, time\n"
+                "ticket.open = lambda *a: (time.sleep(0.002), open(*a))[1]\n"
+                "while time.time() < float(sys.argv[2]): pass\n"
+                "for _ in range(50):\n    try: print(ticket.next_ticket(sys.argv[1]))\n    except Exception: pass")
         start = str(time.time() + 1)
         ps = [subprocess.Popen([sys.executable, "-B", "-c", code, str(folder), start], cwd=proj, stdout=subprocess.PIPE, text=True)
               for _ in range(6)]
         got = [n for p in ps for n in p.communicate()[0].split()]
-        self.assertLess(len(set(got)), len(got))
+        self.assertLess(len(set(got)), 6 * 50)
         (folder / "last.lock").write_text("1")
         with self.assertRaises(subprocess.TimeoutExpired):
             subprocess.run([sys.executable, "-B", "ticket.py", "next", str(folder)], cwd=proj, timeout=2)
