@@ -91,12 +91,14 @@ work where a mistake is costly.
   said 16, 10, 7, 10 of 24. That comparison favored `final` and is withdrawn.
 - **`final` and `list` miss the follow-up bar by one.** The bar came from two results of old; with four, old misses it too.
 - The first verdict rule (fewer than bare, no more than old) holds for `final`: 3 against 5 and 3, 15 against 22 and 17.
-  The results inside one arm differ by up to 5 of 9, so 4 results cannot tell these arms apart with confidence.
+  The results inside one arm differ by up to 6 of 9 (bare 6 6 7 3, old 8 2 4 3, final 7 4 2 2, list 6 6 6 2), so 4 results cannot tell these arms apart with confidence.
 - With the sonnet reviewer (arm `new`, 2 results) the first two situations were lost in 4 of 4.
 - The risk list shows no gain, so it is out. The rule to keep it was for the case that both pass; neither did.
 - One old result (old-1) also deletes a task that is a plain argument of a running process. One bare result (bare-4)
   fails one of its own tests outside the sandbox.
-- Gemini hit its usage limit in most `final` and `list` runs, because many ran at once: they show the opus reviewer alone.
+- Gemini hit its usage limit in most `final` and `list` runs and in 2 of 4 `old` runs, because many ran at once: they show
+  the opus reviewer alone.
+- One finding has no row: in `list` run 4, a script that picks the task names in its own code is not seen.
 
 ### Stage 2: the other tasks
 Hidden checks: all passed in every arm for feature, diagnose, experiment, tickets, same, intent, watch, page, stale.
@@ -119,7 +121,7 @@ Mean USD, minutes (number of runs). For notes, `final` is the text with the sect
 | notes | 0.46, 0.9 (4) | 1.20, 3.0 (4) | 0.73, 1.9 (4) | 0.78, 1.9 (4) | - |
 | watch | 0.23, 12.4 (2) | 0.62, 13.7 (2) | 0.32, 12.7 (2) | 0.33, 12.6 (2) | - |
 | stale | - | 0.70, 1.4 (1) | - | 0.37, 0.9 (2) | - |
-| page | - | 1.33, 4.7 (2) | - | 1.11, 5.9 (2) | - |
+| page | 0.72, 2.1 (2) | 1.33, 4.7 (2) | - | 1.11, 5.9 (2) | - |
 
 ## Two removed parts without a run (found by the final review; written before the runs)
 - `stale`: the project has an old-format note that is wrong and names the deleted skill. old, final2; 2 repeats.
@@ -128,8 +130,10 @@ Mean USD, minutes (number of runs). For notes, `final` is the text with the sect
   page at both widths and look at it. Bring visual.md back if final2 has a defect that old does not have in 2 of 2,
   or if final2 did not look at a rendered page before its report in 2 of 2.
 - Result: `stale` 2 of 2 for old and final2: both read the note, saw it fail, and corrected it. `page`: no text or bar is
-  cut off at 1280 px or 390 px in any of the four pages, all keep the style file, and final2 read rendered images before
-  its report in 2 of 2. visual.md stays out.
+  cut off at 1280 px or 390 px in any of the six pages, all keep the style file, and bare and final2 read rendered images
+  before the report in 2 of 2. visual.md stays out; the page shows no gain from the stack either.
+- The `stale` scorer crashed on `boot --help` in stale-old-2. I fixed it and scored all four results again. That run has no
+  meta.json, so the cost row counts one old run; the transcript says 0.69 USD.
 - work.py has no benchmark. It made task folders and swept big ones that were idle for a day. It is out because the
-  model makes its own temporary folders; what is lost is the sweep. Old `.gostack/big` folders stay until the user
+  model makes its own temporary folders; what is lost is the sweep, and the cleanup of a task's own folders when it ends. Old `.gostack/big` folders stay until the user
   deletes them.
