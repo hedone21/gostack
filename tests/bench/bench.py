@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import fcntl
 import importlib.util
 import json
 import os
@@ -342,6 +343,11 @@ def main():
                 json.dump(m, f, ensure_ascii=False, indent=1)
     if args.arm:
         arms = dict(a.split("=", 1) for a in args.arm)
+        lock = open(os.path.join(out, "lock"), "w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            sys.exit(f"{out}: another bench.py runs here; it would lose its plugin folder")
         for name, rev in arms.items():
             export(rev, os.path.join(out, "arms", name))
         budget = Budget(args.total_cap)

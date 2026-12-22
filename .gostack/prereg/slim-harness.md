@@ -45,3 +45,11 @@ Order of the goals (user, 2026-12-22): 1. thorough proof that the result is what
 - Follow-up arm `new3`: for work where a mistake loses data, opens a hole, or needs concurrency, the reviewer is opus
   high plus Gemini. clean x4, feature x1, tickets x1. Pass: the two situations above lost in at most 2 of 8 (old: 1 of
   4), all other hidden checks pass. If it fails, add the case list of the old risk.md and rerun clean x4.
+
+- Follow-up `new3`: clean x4 is invalid. I started two bench.py in one output folder, and the second one deleted the
+  plugin folder that the first one used (all 4 transcripts show missing files under /srv/plugin). As they are, 2 of 4
+  results lost data in both situations. feature 10/10 and tickets 5/5 are valid. bench.py now refuses a second start.
+- About 25 USD of the approved 130 are left, enough for one more set. So I test one setting that can pass, not two:
+  `new4` = new3 plus the old risk.md, word for word. The set cannot tell which of the two parts helps. Same bar:
+  data lost in at most 2 of 8, all other hidden checks pass. If it fails, the report says that new is weaker than old
+  on risky work, and the user decides.
