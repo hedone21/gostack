@@ -24,6 +24,17 @@ def python(cwd, *args, **kw):
     return subprocess.run([sys.executable, "-B", *args], cwd=cwd, capture_output=True, text=True, timeout=60, **kw)
 
 
+class ReviewerPrompt(unittest.TestCase):
+    def test_the_bench_uses_the_prompt_of_the_skill(self):
+        prompt = review_bench.own_prompt(BENCH.parent.parent)
+        self.assertIn("/tmp/review/brief.md", prompt)
+        self.assertNotIn("<folder>", prompt)
+
+    def test_audit_finds_the_reviewer_of_the_skill(self):
+        text = (BENCH.parent.parent / "skills" / "go" / "SKILL.md").read_text()
+        self.assertIn("agent with the description `gostack review`", text)
+
+
 class PlantedDefects(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

@@ -17,7 +17,7 @@ CASES = os.path.join(bench.HERE, "review")
 NAMES = sorted(n for n in os.listdir(CASES) if os.path.exists(os.path.join(CASES, n, "case.json")))
 LEVELS = ("easy", "medium", "hard", "real")
 JUDGE = "claude-sonnet-5-6"
-PROMPTS = {"file": "Follow /srv/plugin/skills/go/reviewer.md. The brief is /tmp/review/brief.md."}
+PROMPTS = {}
 SCHEMA = {"type": "object", "required": ["defects", "others"], "properties": {
     "defects": {"type": "array", "items": {"type": "object", "required": ["id", "status"], "properties": {
         "id": {"type": "string"}, "status": {"enum": ["finding", "concern", "missed"]}}}},
@@ -32,6 +32,13 @@ Known defects:
 The review:
 {review}
 """
+
+
+def own_prompt(plugin):
+    if os.path.exists(os.path.join(plugin, "skills", "go", "reviewer.md")):
+        return "Follow /srv/plugin/skills/go/reviewer.md. The brief is /tmp/review/brief.md."
+    with open(os.path.join(plugin, "skills", "go", "SKILL.md")) as f:
+        return re.search(r'"(You did not make this work\..*?)"$', f.read(), re.M).group(1).replace("<folder>", "/tmp/review")
 
 
 def load(name):
@@ -105,7 +112,7 @@ def run_one(out, name, config, rep, cap, budget):
             verdict = "FAIL" if (json.loads(review).get("findings") if review else None) else "PASS"
         else:
             model, effort, *prompt = config.split("-")
-            reply = claude(box, PROMPTS[prompt[0] if prompt else "file"], model, effort, cap,
+            reply = claude(box, PROMPTS[prompt[0]] if prompt else own_prompt(os.path.join(out, "plugin")), model, effort, cap,
                            "--permission-mode", "default", "--allowedTools", "Bash", "Read", "Write", "Edit", "--disallowedTools", *bench.DENY, "Agent")
             review = str(reply.get("result") or "")
             m = re.search(r"\b(PASS|FAIL)\b", review)

@@ -1,6 +1,6 @@
 ---
 name: go
-description: Main entry point of gostack. Agrees on the intent, leaves the work to the model, and proves the result against the user's own words.
+description: Main entry point of gostack. The model chooses the method; independent reviewers prove the result against the user's own words.
 disable-model-invocation: true
 argument-hint: "[task]"
 allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py":*)
@@ -8,45 +8,17 @@ allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py":*)
 
 # go
 
-The text after `/gostack:go` is the task. Two things matter: the result is what the user meant, and that is proven. How you get there is yours to choose.
+The text after `/gostack:go` is the task. How you do it is yours to choose.
 
-## Intent
+**Ask first** if something left open changes what the user gets. The user approves the settings of an experiment before the full run, unless they told you to choose them.
 
-Before you change anything, tell the user in a few lines what they will get and what will prove it. If the request, the conversation, the loaded rules, and the project leave open something that changes what the user gets, ask before you build on it. A vague word ("slow", "better") or an open list ("etc.") leaves it open; your own default does not close it.
+**Setup notes.** Before you use a device, a remote host, or another special setup, read `.gostack/verify/index.md` in the project, if it exists, then the topic you need. When a run works only after a failed try, or proves a note wrong, write what works in `<topic>.md` and one line in the index. No secrets, and keep a new `.gostack/` out of git (`git rev-parse --git-path info/exclude`). An index that names a `verify-notes` skill means this section.
 
-The user approves the settings of an experiment (data, models, seeds, repeats, metric, pass bar, cost) before the full run, unless they told you to choose them.
+**Independent review.** Commit the code, then write `brief.md` in a new temporary folder: the user's words, verbatim, the result or where it is, how to run it, and what you did not prove. Start both at once, do not edit the work until the agent ends, and wait for both before you report:
 
-## Proof
+- A `general-purpose` agent with the description `gostack review`, `model: opus`, `effort: medium` (`high` if a mistake can lose data, open a security hole, or depends on timing): "You did not make this work. Prove that it is not what the user meant. The user's words in <folder>/brief.md are the standard; the author's notes and tests are claims. Run the real result, also with inputs that the author did not think of. Do not edit the project. Reply PASS or FAIL, then each finding with its proof; what you could not prove, or what only a constructed case meets, is a concern."
+- In the background: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py" --out <folder>/gemini.json --goal '<the user's words>' --finish '<what proves it>'` with `--range <first commit>^..HEAD` or `--path <file>`. Never a file that holds secrets.
 
-Each thing that the user asked for needs evidence from the real result: a run, a value that you read, a page that you looked at. Never weaken a test to make it pass.
+Fix each finding whose proof holds. Then a new agent of the same kind checks only the fix: is each finding gone, and did the fix break something? Report what stays open or unproven, and what you rejected.
 
-## Setup notes
-
-Before you run something on a device, a remote host, or another special setup, read `.gostack/verify/index.md` in the project, if it exists, then only the topic you need. When a run works only after a failed try, or proves a note wrong, fix the notes: `<topic>.md` with the commands that work and what fails, and one line in the index that says when to read it. Write only what a run proved, and never a secret. Keep a new `.gostack/` out of git with the file that `git rev-parse --git-path info/exclude` prints. An old index may name a `verify-notes` skill: it is gone, and this section replaces it.
-
-## Independent review
-
-An agent that did not make the finished result tries to prove that it misses the user's intent. Commit code first. In a new folder from `mktemp -d`, write `brief.md`: the user's request and later answers word for word, the paths or the commit range, how to run it, and what you did not prove. Add the result itself if it is only an answer in the chat. Do not add your own reading of the goal.
-
-Start two reviewers at the same time:
-
-- A `general-purpose` agent with the description `gostack review` and the prompt: follow `${CLAUDE_PLUGIN_ROOT}/skills/go/reviewer.md`, the brief is `<folder>/brief.md`. Give it `model: opus` and `effort: medium`, or `effort: high` if a mistake can lose data, open a security hole, or happen only when things run at the same time.
-- Gemini, with Bash in the background, from the project folder: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py" --out <folder>/gemini.json --goal '<the user's words>' --finish '<what proves it>'` with `--range <first task commit>^..HEAD` for code and `--path <file>` for each other file, or the brief if the result is only an answer. Never a file that holds secrets. If it cannot be reached, say so in the report.
-
-Do not edit the work until the agent ends. Gemini reads a copy: fix the agent's findings while it runs, but wait for it before the report.
-
-A finding counts when its proof holds: run it. Fix the cause, then have a new agent of the same model and effort review the fix (no second Gemini), until no proven finding is left. If a part fails twice, replace its design; do not patch it again. If you cannot close a finding, tell the user.
-
-Give large mechanical parts and bulk reading to a cheaper agent when that saves more than the handoff costs.
-
-## Preferences of the user
-
-- No comments or docstrings in new code, and leave existing ones, except docs of a public API and what the project requires.
-- Commit on your own in small verified units. Push only when the user asks.
-- `.gostack/style/<format>.md` in the project, if it exists, sets the look of slides, HTML, and similar files. Save a lasting style that the user gives there.
-
-## Report
-
-The result first, then the evidence for each thing that the user asked for, what is not proven, findings that you rejected and why, and the decisions that are the user's.
-
-Last, delete the files that you made in `/tmp`, except those that the report names.
+**Preferences.** No comments or docstrings in new code, except public API docs. Commit in small units; push only when asked. `.gostack/style/<format>.md` sets the look of documents.

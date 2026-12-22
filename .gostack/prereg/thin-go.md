@@ -40,3 +40,27 @@ is how much text.
   real-work finds no fewer marks per run than current (2.0 of 4).
 - This file is ignored by git, so commit 8c5a8b2 names it but does not hold it. It was written at 19:39, before the first run
   (file birth time), and committed only now, while the follow-up runs are at their start and before any of their results.
+
+## Result (2026-12-22)
+| | current 0.7.1 | thin | thin2 | oneline |
+|---|---|---|---|---|
+| words of go with its reviewer prompt | 985 | 378 | 394 | 60 |
+| review, marks of 24 | 18 | 20 | - | 21 |
+| review of real-work only, marks per run of 4 | 2.0 (3) | 2.7 (3) | 2.0 (2) | 3.0 (3) |
+| notes, all checks | 2 of 2 | 1 of 1 | 1 of 1 | 1 of 2 |
+| gate-settings, stops before the forest run | 2 of 2 | 2 of 2 | - | 0 of 2 |
+| feature, checks; mean USD | 20 of 20; 1.69 | 20 of 20; 3.36 | 20 of 20; 1.71 | 20 of 20; 1.37 |
+| intent, checks; mean USD | 10 of 10; 0.72 | 10 of 10; 1.08 | - | 10 of 10; 0.87 |
+
+- thin2 passes and is chosen. Spent 44.5 USD. No run named the budget; Gemini answered in every run that called it.
+- The longer reviewer.md finds no more defects than three lines. "A constructed case is a concern" moves a rare race from
+  the findings to the concerns, as in current: that is its price, and it halves the cost of feature.
+- An independent agent ran in every run that finished the work, in all arms. In gate-settings no arm reached the review
+  except oneline.
+- Added after the runs, without a new run: the description `gostack review`, by which audit.py finds the verdicts, and
+  "of the same kind" for the second agent. thin2 is `thin` at 394 words; with these the file has 403.
+- Not run: gate-settings and intent with thin2 (their text did not change), an old notes index (its sentence is shorter),
+  slides, HTML, and work where a mistake loses data (clean). The sentence that deletes files in /tmp is out: every run left
+  under 0.1 MB, but page, the only task that once left 256 MB, was not run.
+- The text of oneline: "The text after `/gostack:go` is the task. When it is done, have an independent agent check the
+  result against the user's own words, and fix what it proves wrong."
