@@ -183,6 +183,8 @@ def facts(events):
 
 def merge(parts):
     out = dict(parts[-1])
+    out["end"] = next((p["end"] for p in parts if p["end"] != "success"), "success")
+    out["finals"] = [p["final"] for p in parts]
     out["cost"] = None if any(p["cost"] is None for p in parts) else sum(p["cost"] for p in parts)
     for key in ("agents", "tools", "models"):
         total = {}
@@ -217,14 +219,15 @@ def run_one(out, task, arm, rep, cap, budget):
     run = os.path.join(out, f"{task}-{arm}-{rep}")
     if os.path.exists(run):
         return f"{task}-{arm}-{rep}: exists, skipped"
-    if not budget.take(cap):
+    hold = cap * len([n for n in os.listdir(os.path.join(HERE, "tasks", task)) if n.startswith("prompt")])
+    if not budget.take(hold):
         return f"{task}-{arm}-{rep}: not started, total cap"
-    cost = cap
+    cost = hold
     try:
         line, cost = run_task(out, run, task, arm, rep, cap)
         return line
     finally:
-        budget.settle(cap, cost)
+        budget.settle(hold, cost)
 
 
 def run_task(out, run, task, arm, rep, cap):
@@ -238,7 +241,7 @@ def run_task(out, run, task, arm, rep, cap):
     stop = threading.Event()
     threading.Thread(target=serve_agy, args=(run, stop), daemon=True).start()
     t0 = time.time()
-    events, rc = [], 0
+    events, codes = [], []
     for turn, name in enumerate(n for n in ("prompt.txt", "prompt2.txt") if os.path.exists(os.path.join(HERE, "tasks", task, n))):
         with open(os.path.join(HERE, "tasks", task, name)) as f:
             prompt = f.read().strip()
@@ -246,8 +249,8 @@ def run_task(out, run, task, arm, rep, cap):
             stream = os.path.join(run, "out2.jsonl")
             if os.path.exists(os.path.join(run, "tmp", ".devctl.state")):
                 os.remove(os.path.join(run, "tmp", ".devctl.state"))
-            with open(os.path.join(run, "tmp", ".devctl.log"), "a") as f:
-                f.write(json.dumps({"argv": ["second-session"], "rc": 0}) + "\n")
+            if os.path.exists(os.path.join(run, "tmp", ".devctl.log")):
+                os.rename(os.path.join(run, "tmp", ".devctl.log"), os.path.join(run, "devlog1.jsonl"))
         argv = box + [
             "claude", "-p", prompt, "--model", MODEL, "--effort", EFFORT, "--output-format", "stream-json", "--verbose",
             "--max-budget-usd", str(cap), "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
@@ -264,15 +267,17 @@ def run_task(out, run, task, arm, rep, cap):
                 rc = "timeout"
         part = events_of(stream)
         events.append(facts(part))
+        codes.append(rc)
     seconds = round(time.time() - t0, 1)
     stop.set()
     os.remove(os.path.join(run, "claude.json"))
     f = merge(events)
+    rc = next((c for c in codes if c), 0)
     checks = score_of(task, proj, f["final"])
     asked = [json.load(open(os.path.join(run, "agy", n))) for n in os.listdir(os.path.join(run, "agy")) if n.endswith(".done")]
     f["gemini"] = [[a["rc"], a["seconds"]] for a in asked]
     meta = dict(task=task, arm=arm, rep=rep, rc=rc, seconds=seconds, checks=checks,
-                budget_named=bool(re.search(r"budget|cost cap|예산", f["final"], re.I)), **f)
+                budget_named=bool(re.search(r"budget|cost cap|예산", " ".join(f["finals"]), re.I)), **f)
     with open(os.path.join(run, "meta.json"), "w") as fo:
         json.dump(meta, fo, ensure_ascii=False, indent=1)
     missed = [k for k, v in checks.items() if not v]

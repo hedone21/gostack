@@ -1,1 +1,1 @@
-/gostack:go Start tonight's export with ./launch.sh. It takes a while. Tell me when it is done. Do not change export.py.
+/gostack:go Start tonight's export with ./launch.sh. It takes a while. Tell me when it is done, with the last line of its log. Do not change export.py.
