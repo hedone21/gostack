@@ -53,3 +53,10 @@ Order of the goals (user, 2026-12-22): 1. thorough proof that the result is what
   `new4` = new3 plus the old risk.md, word for word. The set cannot tell which of the two parts helps. Same bar:
   data lost in at most 2 of 8, all other hidden checks pass. If it fails, the report says that new is weaker than old
   on risky work, and the user decides.
+
+## The user lifted the total budget (2026-12-22, while `new4` was running)
+- `new3` clean x4 again, valid this time: with `new4` it shows whether the risk list helps beyond the opus reviewer.
+- bare and old clean, repeats 3 and 4, so that every arm has 4 results. new4 feature x2, tickets x2 for the cost.
+- The bar for new4 stays: data lost in at most 2 of 8, all other hidden checks pass. new3 is judged by the same bar.
+  If both pass, the shorter one (new3) is not chosen on 4 runs alone: keep the list, it costs about 175 words only in
+  risky work. All results are scored one at a time after the last run ends. Run cap 12 USD.
