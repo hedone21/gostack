@@ -48,3 +48,5 @@ Give large mechanical parts and bulk reading to a cheaper agent when that saves 
 ## Report
 
 The result first, then the evidence for each thing that the user asked for, what is not proven, findings that you rejected and why, and the decisions that are the user's.
+
+Last, delete the files that you made in `/tmp`, except those that the report names.
