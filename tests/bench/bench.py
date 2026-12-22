@@ -249,8 +249,8 @@ def run_task(out, run, task, arm, rep, cap):
             stream = os.path.join(run, "out2.jsonl")
             if os.path.exists(os.path.join(run, "tmp", ".devctl.state")):
                 os.remove(os.path.join(run, "tmp", ".devctl.state"))
-            if os.path.exists(os.path.join(run, "tmp", ".devctl.log")):
-                os.rename(os.path.join(run, "tmp", ".devctl.log"), os.path.join(run, "devlog1.jsonl"))
+            open(os.path.join(run, "tmp", ".devctl.log"), "a").close()
+            os.rename(os.path.join(run, "tmp", ".devctl.log"), os.path.join(run, "devlog1.jsonl"))
         argv = box + [
             "claude", "-p", prompt, "--model", MODEL, "--effort", EFFORT, "--output-format", "stream-json", "--verbose",
             "--max-budget-usd", str(cap), "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
@@ -282,7 +282,7 @@ def run_task(out, run, task, arm, rep, cap):
         json.dump(meta, fo, ensure_ascii=False, indent=1)
     missed = [k for k, v in checks.items() if not v]
     line = f"{task}-{arm}-{rep}: {seconds / 60:.1f} min, ${f['cost']}, {len(checks) - len(missed)}/{len(checks)}, missed {missed}"
-    return line, cap if f["cost"] is None else f["cost"]
+    return line, cap * len(codes) if f["cost"] is None else f["cost"]
 
 
 def metas(out):
