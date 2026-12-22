@@ -143,3 +143,8 @@ diagnose, experiment, intent, same, page, 2 runs each. All 10 runs called Gemini
 waited for it before the final report. Hidden checks 48 of 48. Gemini had no finding, so no false alarm and no gain here.
 Mean USD, minutes without and with Gemini: diagnose 0.40, 0.9 and 0.49, 1.5; experiment 0.42, 5.9 and 0.48, 6.6; intent
 0.45, 1.3 and 0.51, 2.6; same 0.30, 0.6 and 0.36, 1.1; page 1.11, 5.9 and 0.97, 4.3.
+
+## Opus reviews usual work too (the user's decision, 2026-12-22)
+diagnose, experiment, intent, same, 2 runs each: the reviewer was opus with effort medium in 8 of 8, Gemini answered in 8
+of 8, hidden checks 40 of 40. Mean USD with the sonnet reviewer and with opus, both with Gemini: diagnose 0.49, 0.56;
+experiment 0.48, 0.59; intent 0.51, 0.60; same 0.36, 0.44. Minutes did not change (mean 3.0 against 3.0).
