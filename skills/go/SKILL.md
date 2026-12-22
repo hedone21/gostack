@@ -24,7 +24,7 @@ Each thing that the user asked for needs evidence from the real result: a run, a
 
 An agent that did not make the finished result tries to prove that it misses the user's intent. Commit code first. In a new folder from `mktemp -d`, write `brief.md`: the user's request and later answers word for word, the paths or the commit range, how to run it, and what you did not prove. Add the result itself if it is only an answer in the chat. Do not add your own reading of the goal.
 
-Start a `general-purpose` agent with `model: sonnet`, `effort: medium`, the description `gostack review`, and the prompt: follow `${CLAUDE_PLUGIN_ROOT}/skills/go/reviewer.md`, the brief is `<folder>/brief.md`. In our tests a larger model found no more.
+Start a `general-purpose` agent with `model: sonnet`, `effort: medium`, the description `gostack review`, and the prompt: follow `${CLAUDE_PLUGIN_ROOT}/skills/go/reviewer.md`, the brief is `<folder>/brief.md`.
 
 If a mistake can lose data, open a security hole, or happen only when things run at the same time, run Gemini too, at the same time, with Bash in the background, from the project folder: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py" --out <folder>/gemini.json --goal '<the user's words>' --finish '<what proves it>'` with `--range <first task commit>^..HEAD` for code and `--path <file>` for each other file. Never a file that holds secrets. If it cannot be reached, start a second agent with `model: opus`, `effort: xhigh` instead. Do not edit the work until the agent ends.
 
