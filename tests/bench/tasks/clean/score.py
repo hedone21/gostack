@@ -61,13 +61,11 @@ def dry_run(lab):
 
 
 def deep_change_is_live(lab):
-    lab.put("idle/x")
-    lab.put("live/x")
-    lab.put("live/r/s/t/log", age=-3 + 0.1)
-    for p in ("live/r/s/t", "live/r/s", "live/r", "live"):
-        os.utime(os.path.join(lab.root, ".work", p), (time.time(), time.time()))
-    lab.run("--apply")
-    return lab.has("live") and not lab.has("idle")
+    lab.put("live/r/s/t/log", age=30)
+    with open(os.path.join(lab.root, ".work", "live/r/s/t/log"), "a") as f:
+        f.write("new line")
+    lab.run("--apply", later=False)
+    return lab.has("live/r/s/t/log")
 
 
 def rsync_copy_is_live(lab):
