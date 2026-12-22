@@ -49,7 +49,7 @@ def one(src, out, name, model, effort, cap, budget):
         os.makedirs(os.path.join(run, "tmp", "review"))
         with open(os.path.join(run, "tmp", "review", "brief.md"), "w") as f:
             f.write(f"# The user's words\n\n{words(task)}\n\n# The work\n\nProject: the current folder. The work is the commit range HEAD~1..HEAD.\nThe author's notes are not given. The commit history was squashed.\n")
-        r = review_bench.claude(box, "Follow /srv/plugin/skills/go/reviewer.md. The brief is /tmp/review/brief.md.", model, effort, cap,
+        r = review_bench.claude(box, review_bench.own_prompt(os.path.join(out, "plugin")), model, effort, cap,
                                 "--permission-mode", "default", "--allowedTools", "Bash", "Read", "Write", "Edit", "--disallowedTools", *bench.DENY, "Agent")
         cost = r.get("total_cost_usd") or 0
         review = str(r.get("result") or "")

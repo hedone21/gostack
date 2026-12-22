@@ -64,3 +64,7 @@ is how much text.
   under 0.1 MB, but page, the only task that once left 256 MB, was not run.
 - The text of oneline: "The text after `/gostack:go` is the task. When it is done, have an independent agent check the
   result against the user's own words, and fix what it proves wrong."
+- Found by the final review: the committed text has no run of its own, and no short text has the approved two runs of notes
+  (one with thin, one with thin2). By the approved rule alone (shortest that passes) thin at 378 words would win; thin2 was
+  chosen because of the cost of feature, a bar that I added after the first results. Nothing between 60 and 378 words was
+  tested. leftover_bench.py still sent the deleted reviewer.md; it now takes the prompt from the skill.

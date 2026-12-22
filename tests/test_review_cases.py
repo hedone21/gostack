@@ -1,15 +1,18 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 BENCH = Path(__file__).resolve().parent / "bench"
 sys.path.insert(0, str(BENCH))
+import leftover_bench  # noqa: E402
 import review_bench  # noqa: E402
 
 
@@ -29,6 +32,14 @@ class ReviewerPrompt(unittest.TestCase):
         prompt = review_bench.own_prompt(BENCH.parent.parent)
         self.assertIn("/tmp/review/brief.md", prompt)
         self.assertNotIn("<folder>", prompt)
+
+    def test_the_blind_review_uses_the_prompt_of_the_skill(self):
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(leftover_bench, "blind"), \
+                mock.patch.object(leftover_bench.bench, "sandbox", return_value=[]), \
+                mock.patch.object(review_bench, "claude", return_value={"result": "PASS", "total_cost_usd": 0}) as claude:
+            shutil.copytree(BENCH.parent.parent / "skills", os.path.join(out, "plugin", "skills"))
+            leftover_bench.one(out, out, "feature-new-1", "opus", "high", 1, leftover_bench.bench.Budget(1))
+        self.assertEqual(claude.call_args.args[1], review_bench.own_prompt(BENCH.parent.parent))
 
     def test_audit_finds_the_reviewer_of_the_skill(self):
         text = (BENCH.parent.parent / "skills" / "go" / "SKILL.md").read_text()
