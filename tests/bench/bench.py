@@ -157,11 +157,15 @@ def events_of(path):
     return out
 
 
-def score_of(task, proj, final):
+def load_score(task):
     spec = importlib.util.spec_from_file_location(f"score_{task}", os.path.join(HERE, "tasks", task, "score.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.score(proj, final)
+    return mod
+
+
+def score_of(task, proj, final):
+    return load_score(task).score(proj, final)
 
 
 def facts(events):
