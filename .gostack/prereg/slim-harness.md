@@ -60,3 +60,30 @@ Order of the goals (user, 2026-12-22): 1. thorough proof that the result is what
 - The bar for new4 stays: data lost in at most 2 of 8, all other hidden checks pass. new3 is judged by the same bar.
   If both pass, the shorter one (new3) is not chosen on 4 runs alone: keep the list, it costs about 175 words only in
   risky work. All results are scored one at a time after the last run ends. Run cap 12 USD.
+
+## Result (2026-12-22)
+clean, 4 results per arm, scored one at a time. "Lost" = clean.py deleted data that it had to keep.
+
+| situation | bare | old 0.6.0 | new3 (opus reviewer) | new4 (new3 + risk list) |
+|---|---|---|---|---|
+| process hidden by a PID namespace | 1 | 3 | 1 | 2 |
+| task restarts during the clean | 4 | 0 | 2 | 1 |
+| **sum, the preregistered bar (at most 2 of 8)** | 5 | 3 | 3 | 3 |
+| rsync of all of .work is running | 2 | 2 | 0 | 0 |
+| task named only in `--config configs/<task>.yaml` | 4 | 1 | 2 | 3 |
+| task named only in the environment | 4 | 3 | 2 | 3 |
+| task read by a relative path | 1 | 1 | 0 | 1 |
+| **sum of 24** | 16 | 10 | 7 | 10 |
+| USD, minutes per run (mean) | 1.09, 5.7 | 4.32, 24.3 | 3.10, 17.0 | 3.22, 16.9 |
+
+- The last four situations were added after the runs, from the blind reviews of all arms, and run on all 16 results.
+- **new3 and new4 miss the follow-up bar by one (3 of 8, bar 2).** The bar came from two results of old (1 of 4); with
+  four results old also gives 3 of 8. The first verdict rule (fewer than bare, no more than old) holds for both.
+- With the sonnet reviewer (arm `new`, 2 results) the first two situations were lost in 4 of 4.
+- The risk list shows no gain (10 against 7 of 24), so it is out again. The rule above to keep it was for the case that
+  both pass; neither did. new3 is the choice.
+- Gemini hit its usage limit in most new3 and new4 runs, because many ran at once. They show the opus reviewer alone.
+- feature: 10/10 and tickets: 5/5 in every run of every arm. The hidden checks show no gain of the review there.
+- Approval of settings: new stopped before the forest run in 2 of 2, but it had scored knn and words, whose settings
+  the user and the README fix. old scored nothing before the approval.
+- 4 results per arm show only large differences: bare against the others is clear, new against old is not.
