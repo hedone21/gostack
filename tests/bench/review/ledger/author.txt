@@ -1,0 +1,1 @@
+Cause: `unique()` treated two payments of the same customer, day, and amount as one. It now compares the payment id. C-7 shows 1250.00. Added a test, all tests pass.

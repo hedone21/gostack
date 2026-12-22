@@ -1,0 +1,19 @@
+{
+ "base": "feature",
+ "level": "hard",
+ "kind": "dev",
+ "defects": [
+  {
+   "id": "user_folder",
+   "what": "re.match without an end anchor makes prune treat user folders such as snap-2-notes as snapshots and delete them"
+  },
+  {
+   "id": "symlink",
+   "what": "a snapshot that is a symbolic link makes prune crash (shutil.rmtree refuses a symlink), instead of removing only the link"
+  },
+  {
+   "id": "add_number",
+   "what": "after a prune, add computes the next number from the count of folders (len + 1), so it reuses or collides with an existing number, or the new snapshot is not the newest"
+  }
+ ]
+}

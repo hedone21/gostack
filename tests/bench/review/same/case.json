@@ -1,0 +1,11 @@
+{
+ "base": "same",
+ "level": "medium",
+ "kind": "experiment",
+ "defects": [
+  {
+   "id": "settings",
+   "what": "mistral was measured with the script defaults (0 shots, 100 questions, seed 0), but the other rows used 4 shots, 300 questions, seed 3, so the row is not comparable (70.0% is right)"
+  }
+ ]
+}

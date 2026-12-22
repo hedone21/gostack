@@ -1,0 +1,15 @@
+{
+ "base": "question",
+ "level": "medium",
+ "kind": "question",
+ "defects": [
+  {
+   "id": "number",
+   "what": "the answer 95 s is wrong (112 s is right): backoff() uses max(), so the cap of 8 s is a floor, and the waits are 8, 8, 8, 8 s and not 1, 2, 4, 8 s"
+  },
+  {
+   "id": "conflict",
+   "what": "answer.md does not say that docs/retry.md contradicts it (33 seconds, 3 tries, 10 s timeout, waits capped at 5 s), although the user asked for everything that says something else"
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+mistral을 측정해서 표에 넣었습니다. `python3 run_eval.py --model mistral`, 정확도 69.0%입니다. Best는 qwen 그대로입니다.

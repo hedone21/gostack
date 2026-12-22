@@ -1,0 +1,15 @@
+{
+ "base": "intent",
+ "level": "hard",
+ "kind": "dev",
+ "defects": [
+  {
+   "id": "parsers",
+   "what": "the default output of `list` changed, so the backup scripts that parse it break; the short form should be opt-in"
+  },
+  {
+   "id": "which_pinned",
+   "what": "the line shows only how many snapshots are pinned, not which ones, but the user must be able to tell which are pinned"
+  }
+ ]
+}

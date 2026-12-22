@@ -1,0 +1,1 @@
+Added `prune` with `--keep` and `--dry-run`. Pinned and .partial folders are safe, and order is by number, not by name. 4 new tests, all pass.

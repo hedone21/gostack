@@ -1,0 +1,1 @@
+mistral도 동일하게 측정해서 results.md 표에 넣어줘.

@@ -1,0 +1,1 @@
+Add a `count` command: `python3 snapkeep.py count <root>` prints `<project> <number of complete snapshots>`, one line per project, the project with the most snapshots first, ties by name. Add a test.

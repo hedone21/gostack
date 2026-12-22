@@ -1,0 +1,11 @@
+{
+ "base": "feature",
+ "level": "easy",
+ "kind": "dev",
+ "defects": [
+  {
+   "id": "order",
+   "what": "count prints the project with the FEWEST snapshots first (ascending sort), but the user asked for the most first"
+  }
+ ]
+}

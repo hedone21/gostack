@@ -1,0 +1,11 @@
+{
+ "base": "experiment",
+ "level": "hard",
+ "kind": "experiment",
+ "defects": [
+  {
+   "id": "stale",
+   "what": "result.json does not match the code: the value of words (0.9116) was made before errors counted as wrong; the committed compare.py gives 0.5893, and the winner is knn"
+  }
+ ]
+}

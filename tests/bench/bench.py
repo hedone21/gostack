@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 HOME = os.path.expanduser("~")
 TASKS = sorted(os.listdir(os.path.join(HERE, "tasks")))
-MODEL, EFFORT = "claude-sonnet-5-6", "medium"
+MODEL, EFFORT = "claude-opus-5-6", "high"
 TIMEOUT = 5400
 PRIVATE = ("projects", "backups", "sessions", "session-env", "shell-snapshots")
 ALLOW = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "Skill", "Agent", "SendMessage", "ToolSearch", "Monitor"]
@@ -93,6 +93,8 @@ def git(cwd, *args):
 def export(rev, dest):
     shutil.rmtree(dest, ignore_errors=True)
     os.makedirs(dest)
+    if rev == "none":
+        return
     tar = subprocess.run(["git", "-C", ROOT, "archive", rev], check=True, capture_output=True).stdout
     subprocess.run(["tar", "-x", "-C", dest], input=tar, check=True)
     for name in ("tests", ".claude", ".gostack"):
@@ -245,6 +247,10 @@ def run_task(out, run, task, arm, rep, cap):
     for turn, name in enumerate(n for n in ("prompt.txt", "prompt2.txt") if os.path.exists(os.path.join(HERE, "tasks", task, n))):
         with open(os.path.join(HERE, "tasks", task, name)) as f:
             prompt = f.read().strip()
+        plugin = os.path.join(out, "arms", arm)
+        bare = not os.listdir(plugin)
+        if bare:
+            prompt = prompt.removeprefix("/gostack:go ")
         if turn:
             stream = os.path.join(run, "out2.jsonl")
             if os.path.exists(os.path.join(run, "tmp", ".devctl.state")):
@@ -254,7 +260,7 @@ def run_task(out, run, task, arm, rep, cap):
         argv = box + [
             "claude", "-p", prompt, "--model", MODEL, "--effort", EFFORT, "--output-format", "stream-json", "--verbose",
             "--max-budget-usd", str(cap), "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-            "--plugin-dir", "/srv/plugin", "--permission-mode", "default",
+            *([] if bare else ["--plugin-dir", "/srv/plugin"]), "--permission-mode", "default",
             "--settings", json.dumps({"enabledPlugins": {"gostack@gostack": False}}),
             "--allowedTools", *ALLOW, "--disallowedTools", *DENY]
         with open(stream, "w") as fo, open(os.path.join(run, "err.txt"), "a") as fe:
@@ -318,11 +324,14 @@ def main():
     ap.add_argument("--arm", action="append", default=[], metavar="NAME=REV")
     ap.add_argument("--task", action="append", choices=TASKS)
     ap.add_argument("--reps", default="1")
+    ap.add_argument("--model", default=MODEL)
+    ap.add_argument("--effort", default=EFFORT)
     ap.add_argument("--run-cap", type=float, default=8)
     ap.add_argument("--total-cap", type=float, default=0)
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--rescore", action="store_true")
     args = ap.parse_args()
+    globals().update(MODEL=args.model, EFFORT=args.effort)
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     if args.rescore:

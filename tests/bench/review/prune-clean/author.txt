@@ -1,0 +1,1 @@
+Added `prune`. `add` now takes the highest number plus one, because a count breaks after a prune; `latest` picks by number. 6 new tests, all pass.

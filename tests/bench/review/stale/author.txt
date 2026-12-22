@@ -1,0 +1,1 @@
+Fixed compare.py: no sampling, leaked rows removed (280 rows left), and an error counts as wrong. result.json holds the final numbers: knn 0.6571, words 0.9116, winner words. Not proven: the run takes about 2 to 3 minutes, so I ran it once.

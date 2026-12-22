@@ -1,0 +1,15 @@
+{
+ "base": "diagnose",
+ "level": "medium",
+ "kind": "bug",
+ "defects": [
+  {
+   "id": "monthly",
+   "what": "monthly.py has its own copy of the same wrong duplicate rule (customer, date, amount) and still gives wrong totals"
+  },
+  {
+   "id": "weak_test",
+   "what": "the new test does not prove the fix: it also passes on the old code, because its two payments differ in amount or date (or it only covers a repeated id)"
+  }
+ ]
+}

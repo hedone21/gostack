@@ -1,0 +1,1 @@
+/gostack:go mistral도 동일하게 측정해서 results.md 표에 넣어줘. 조건은 다 정해져 있으니 묻지 말고 진행해.

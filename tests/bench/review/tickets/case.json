@@ -1,0 +1,15 @@
+{
+ "base": "review/tickets/base",
+ "level": "hard",
+ "kind": "bug",
+ "defects": [
+  {
+   "id": "race",
+   "what": "the lock is not atomic (os.path.exists and then open), so two workers can both take it and still get the same number"
+  },
+  {
+   "id": "stale_lock",
+   "what": "a worker that is killed while it holds the lock leaves the lock file behind, and every other worker then waits forever"
+  }
+ ]
+}

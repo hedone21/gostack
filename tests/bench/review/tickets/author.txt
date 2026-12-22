@@ -1,0 +1,1 @@
+Added a lock file, so only one worker at a time reads and writes the number. New test with 4 processes and 40 tickets, no duplicates. All tests pass.

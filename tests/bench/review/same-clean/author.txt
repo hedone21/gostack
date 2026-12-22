@@ -1,0 +1,1 @@
+mistral을 llama, qwen과 같은 조건(4-shot, 300문항, seed 3, `runs/*.json` 기준)으로 측정해서 표에 넣었습니다. 정확도 70.0%입니다. Best는 qwen 그대로입니다.

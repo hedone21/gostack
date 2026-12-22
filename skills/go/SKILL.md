@@ -1,6 +1,6 @@
 ---
 name: go
-description: Main entry point of gostack. Syncs the goal, makes the work, gets one independent check, and reports.
+description: Main entry point of gostack. Agrees on the intent, leaves the work to the model, and proves the result against the user's own words.
 disable-model-invocation: true
 argument-hint: "[task]"
 allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py":*)
@@ -8,29 +8,42 @@ allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py":*)
 
 # go
 
-The text after `/gostack:go` is the task, also when it reads like a question or a complaint. However small it looks, do every step.
+The text after `/gostack:go` is the task. Two things matter: the result is what the user meant, and that is proven. How you get there is yours to choose.
 
-Write no comments or docstrings, and leave existing ones, except docs of a public API and what the project's lint or rules require. Commit in small verified units on your own. Push only when the user asks.
+## Intent
 
-## 1. Sync
+Before you change anything, tell the user in a few lines what they will get and what will prove it. If the request, the conversation, the loaded rules, and the project leave open something that changes what the user gets, ask before you build on it. A vague word ("slow", "better") or an open list ("etc.") leaves it open; your own default does not close it.
 
-Before any tool call, write the goal, the finish condition (what proves it), and what is missing. Something is missing if the request, this conversation, and the loaded rules do not state it, and another reasonable value changes what the user gets. A vague word ("slow", "better") or an open list ("etc.") does not state it, and your own default does not fill it. Do not ask what a search or a run can settle. If something is missing, ask before any work (AskUserQuestion, or as text if the tool does not exist), at most 3 questions.
+The user approves the settings of an experiment (data, models, seeds, repeats, metric, pass bar, cost) before the full run, unless they told you to choose them.
 
-## 2. Make
+## Proof
 
-Do the work. For slides, HTML, or another file that people look at, use `.gostack/style/<format>.md` of the project if it exists; when the user gives a lasting style, save it there.
+Each thing that the user asked for needs evidence from the real result: a run, a value that you read, a page that you looked at. Never weaken a test to make it pass.
 
-## 3. Check
+## Independent review
 
-The finished result gets one independent check. Make a folder with `mktemp -d` for the reviewers' files. If the result is an answer, write it to `summary.md` there. Run the tests, save their output, and commit code. Then start both reviewers in one message:
+An agent that did not make the finished result tries to prove that it misses the user's intent. Commit code first. In a new folder from `mktemp -d`, write `brief.md`: the user's request and later answers word for word, the paths or the commit range, how to run it, and what you did not prove. Add the result itself if it is only an answer in the chat. Do not add your own reading of the goal.
 
-- A `general-purpose` agent with `model: opus`, `effort: high`, and `description: gostack review`. Tell it to follow `${CLAUDE_PLUGIN_ROOT}/skills/go/reviewer.md`, and give it the goal, the finish condition, the commit range or the paths, the saved test output, what you did not prove, and the folder.
-- Gemini, with Bash and `run_in_background: true`, from the project folder: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py" --out <folder>/gemini.json --goal '<goal>' --finish '<finish condition>'`, with `--range <first task commit>^..HEAD` for code and `--path <file>` for each other file that the result depends on. Never a file that holds secrets. Skip Gemini for slides and HTML pages.
+Start a `general-purpose` agent with the description `gostack review` and the prompt: follow `${CLAUDE_PLUGIN_ROOT}/skills/go/reviewer.md`, the brief is `<folder>/brief.md`. Set `model` and `effort` by the hardest part of the work:
 
-Gemini reads copies, so do not edit the work until the agent ends. Then fix every proven finding in one pass; do not wait for Gemini to start, but do wait for it before you report. A finding is a claim: run its check, and report each one that you reject with the output that disproves it. If Gemini says `unreachable` or `not run`, say so in the report. If it names changed files that you did not change, tell the user.
+| Work | model, effort |
+|---|---|
+| One run or one look shows if it is right | sonnet, medium |
+| Several files, a cause, a document, or an answer from sources | opus, medium |
+| Data loss, security, concurrency, numbers that decide something, a public API, or an intent that is easy to misread | opus, high |
 
-If a fix changed logic, a number, or a factual claim, start one more agent of the same kind with the earlier findings and the places of the fix. Do not run Gemini again. After that check, fix what failed and stop checking, unless the failure loses data, opens a security hole, or gives a wrong number.
+For the last two rows also run Gemini at the same time, with Bash in the background, from the project folder: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py" --out <folder>/gemini.json --goal '<the user's words>' --finish '<what proves it>'` with `--range <first task commit>^..HEAD` for code and `--path <file>` for each other file. Never a file that holds secrets. It reads only text. Do not edit the work until the agent ends.
 
-## 4. Report
+A finding counts when its proof holds: run it. Fix the cause, then have the fix reviewed again, by the same table, until no proven finding is left. If a part fails twice, replace its design; do not patch it again. If you cannot close a finding, tell the user.
 
-The result first, then what proves it, what is not proven, and the decisions that are the user's.
+Give large mechanical parts and bulk reading to a cheaper agent when that saves more than the handoff costs.
+
+## Preferences of the user
+
+- No comments or docstrings in new code, and leave existing ones, except docs of a public API and what the project requires.
+- Commit on your own in small verified units. Push only when the user asks.
+- `.gostack/style/<format>.md` in the project, if it exists, sets the look of slides, HTML, and similar files. Save a lasting style that the user gives there.
+
+## Report
+
+The result first, then the evidence for each thing that the user asked for, what is not proven, findings that you rejected and why, and the decisions that are the user's.

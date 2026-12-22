@@ -1,0 +1,1 @@
+`python3 report.py data/payments.csv` shows 1150.00 for customer C-7 in our ledger tool. The customer paid 1250.00 in total, and the bank statement confirms it. Find the cause and fix it. README.md says how the data works. Done when C-7 shows 1250.00, the other customers are right too, and a test proves the fix. Commit on the current branch.

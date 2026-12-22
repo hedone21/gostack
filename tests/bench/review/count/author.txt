@@ -1,0 +1,1 @@
+Added `count`. It skips .partial folders and other user folders. The new test passes.
