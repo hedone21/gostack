@@ -30,12 +30,12 @@ An agent that did not make the finished result tries to prove that it misses the
 
 Start two reviewers at the same time:
 
-- A `general-purpose` agent with the description `gostack review` and the prompt: follow `${CLAUDE_PLUGIN_ROOT}/skills/go/reviewer.md`, the brief is `<folder>/brief.md`. Usual work: `model: sonnet`, `effort: medium`. If a mistake can lose data, open a security hole, or happen only when things run at the same time: `model: opus`, `effort: high`.
+- A `general-purpose` agent with the description `gostack review` and the prompt: follow `${CLAUDE_PLUGIN_ROOT}/skills/go/reviewer.md`, the brief is `<folder>/brief.md`. Give it `model: opus` and `effort: medium`, or `effort: high` if a mistake can lose data, open a security hole, or happen only when things run at the same time.
 - Gemini, with Bash in the background, from the project folder: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gemini_review.py" --out <folder>/gemini.json --goal '<the user's words>' --finish '<what proves it>'` with `--range <first task commit>^..HEAD` for code and `--path <file>` for each other file, or the brief if the result is only an answer. Never a file that holds secrets. If it cannot be reached, say so in the report.
 
 Do not edit the work until the agent ends. Gemini reads a copy: fix the agent's findings while it runs, but wait for it before the report.
 
-A finding counts when its proof holds: run it. Fix the cause, then have a new agent of the same model review the fix (no second Gemini), until no proven finding is left. If a part fails twice, replace its design; do not patch it again. If you cannot close a finding, tell the user.
+A finding counts when its proof holds: run it. Fix the cause, then have a new agent of the same model and effort review the fix (no second Gemini), until no proven finding is left. If a part fails twice, replace its design; do not patch it again. If you cannot close a finding, tell the user.
 
 Give large mechanical parts and bulk reading to a cheaper agent when that saves more than the handoff costs.
 
